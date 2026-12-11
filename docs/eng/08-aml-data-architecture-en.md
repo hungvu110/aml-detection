@@ -1,0 +1,588 @@
+# AML: Overall Data Architecture
+
+Document 08. It gathers the decisions made in documents 02–07 into one complete architecture, going from the big picture down to each module, and adds a new module, **data governance and data quality** (DataHub + Great Expectations). New tables, buckets and tools are marked "(new)"; all of them were approved and applied to the other documents on 10 Dec 2026 (section 12).
+
+How to read it: section 1 is the overall picture; sections 2–8 cover the modules one by one; sections 9–10 are the missing pieces I added and the resource budget; sections 11–12 list what is not yet verified and the approved proposals.
+
+## 1. Overview
+
+### 1.1 Problem and constraints
+
+| Constraint | Consequence for the architecture |
+|---|---|
+| One laptop: 16 cores, 32 GB RAM, about 300 GB SSD | Everything is batch; at most one large Spark job at a time; every service needs resource limits (section 10) |
+| No machine running 24/7 | Airflow `catchup=True`: switch the laptop off for a few days, and the missed days run in order when it comes back |
+| The data is static files (AMLGentex, IBM, OpenSanctions) | A "replayer" is needed to simulate a source sending files every day (section 2) |
+| Open source only, running on Docker Desktop k8s | No managed services; every component runs in a single-node cluster |
+| Must port to Databricks Free Edition for demos | Keep the three-level catalog.schema.table model and Delta; depend on nothing specific to UC OSS |
+| AML: labels are the most sensitive right; investigators do not use the lakehouse | Labels live in their own catalog; investigators only work through the Case API |
+
+### 1.2 Six architecture principles
+
+1. **One business day is the unit of processing.** Every job takes a `business_date` and overwrites exactly that partition (`replaceWhere`). Re-running a day always gives the same result; this is what makes UC6 backtesting possible.
+2. **Source at the catalog level, layer at the schema level** (document 03). Code only refers to tables through `tbl(source, layer, name)`.
+3. **No path for labels into features.** Labels are split off from bronze as soon as data is standardised into silver, and live in `aml_labels`; only the measurement and training identities may read them.
+4. **Check before publishing.** Every table is checked with GX before its partition is overwritten; on a blocking failure the old data stays (write–audit–publish).
+5. **Everything is declared in Git.** The access policy (`policy.yaml`), data contracts, DAGs and infrastructure config all live in two repos, `aml-app` and `aml-gitops`; Argo CD syncs them into the cluster.
+6. **Batch is enough.** No online serving, streaming or online store. Model scores are computed in the DAG and stored in gold.
+
+### 1.3 Overall diagram
+
+![overall architecture](../images/arch-01-overview-en.png)
+
+*Figure: overall architecture · data flow in the middle, security on the left, MLOps and governance on the right, platform at the bottom*
+
+### 1.4 Component list
+
+| Module | Components | Role | Status |
+|---|---|---|---|
+| Ingestion | Replayer (Spark job), Airflow sensor | Simulates a source sending daily files; loads landing → bronze | New (designed here) |
+| Storage | MinIO, Delta Lake 3.2.x, Unity Catalog OSS | Object storage, table format, catalog | Decided; UC version in section 3.5 |
+| Processing | Spark 3.5.2 on k8s (Kubeflow Spark Operator), Airflow (KubernetesExecutor) | Batch compute, orchestration | Decided; version set in section 3.5 |
+| Serving | Case API + Postgres, Kyuubi, Superset, gold tables | Investigation queue, SQL, dashboards | Superset is a new proposal |
+| MLOps | Feast, MLflow, Postgres `model_gov` | Features, training, registry, validation, scoring | Decided (document 07) |
+| Security | Keycloak, OPA, Spark extension, MinIO policies, Postgres RLS | Authentication, authorisation | Decided (document 06) |
+| Governance + DQ | DataHub, GX Core 1.x, ODCS v3 data contracts, Data Contract CLI | Business catalog, lineage, contracts, quality | New |
+| Platform | Docker Desktop k8s, Argo CD, GitHub Actions + GHCR, Sealed Secrets | Deployment | Decided |
+| Operations | kube-prometheus-stack, Grafana, backups | Monitoring, recovery | Added (section 9) |
+
+## 2. Ingestion from sources
+
+![ingestion](../images/arch-02-ingestion-en.png)
+
+*Figure: ingestion · four sources, three ways in*
+
+### 2.1 Sources and how they come in
+
+| Source | Format | Cadence | Path in | Identity |
+|---|---|---|---|---|
+| AMLGentex | Parquet (`tx_log`, `accounts`, `alert_models`, `normal_models`) | Generated once, replayed daily | Replayer → `aml-landing` → bronze | `svc-pipeline` |
+| IBM AMLworld (HI-Large, LI-Large, HI-Small) | CSV (`trans`, `patterns`, `accounts`) | Available once, replayed daily | Replayer → `aml-landing` → bronze | `svc-pipeline` |
+| OpenSanctions | Bulk JSON/CSV | Weekly | Download DAG → `aml-landing` → `aml_shared.reference` | `svc-pipeline` |
+| Postgres `case_mgmt` | Operational tables | Daily | Incremental JDBC extract → gold | `svc-case` |
+
+### 2.2 The replayer: the boundary between "source system" and platform
+
+A real bank receives end-of-day files from its core banking system. Here the data for the whole year already exists, so if the bronze job read the source files directly there would be no notion of "data arriving": no way to test sensors, late files, catch-up runs or row-count checks. The replayer takes over that role:
+
+- It is a separate DAG, `source_replayer`, that runs once per calendar day and **stands in for the source system**. It splits the source files by `business_date` (AMLGentex by its simulated day step; IBM by the date of `Timestamp`) and drops them into `aml-landing/<src>/<dataset>/business_date=D/`.
+- It adds a `_manifest.json` file: row counts, the sha256 of each file, the schema version and the drop time. The manifest is written **last**, so a manifest means all files are there.
+- The processing DAG `aml_daily` does not know the replayer exists; it only waits for the manifest. To test "a late file", pause the replayer for a day.
+- Customer names also belong to the source side: a job that runs once, with a fixed seed, generates Faker names for AMLGentex and plants about 500 names from the OpenSanctions snapshot S0 into each source (`customer_name_seed`, `entity_name_seed`). These two tables hold UC2's answer key, so they are dropped into landing with the account master and split into `aml_labels.screening_truth` at the silver step (document 02, UC2).
+- `aml-landing` is immutable: nobody overwrites a dropped file. Re-dropping a day writes into a new folder with a drop suffix, and a new manifest points to it.
+
+### 2.3 Landing → bronze
+
+- Read exactly the folder for day D as listed in the manifest, **with the schema declared in the data contract**, never inferring a schema. Unknown or missing columns are blocked by the bronze gate.
+- Keep the structure of the source file (document 03), adding `ingest_date`, `run_id`, `source_file`, `loaded_at`.
+- Overwrite the `ingest_date = D` partition (`replaceWhere`), never append. Re-running a day does not duplicate rows.
+- Bronze gate: row count matches the manifest, hashes match, schema matches, dates in the file fall on D.
+
+### 2.4 Bronze → silver
+
+Designed in document 03: build `txn_id` (sha256) and `account_key`, standardise amounts to `DECIMAL(18,4)`, convert currencies, split core and `_ext` tables. The architectural point worth repeating: **labels are split into `aml_labels` at this very step**, and this is the only job that reads bronze (D3 in document 06).
+
+### 2.5 Postgres → lakehouse (writing investigation decisions back)
+
+- `svc-case` reads rows whose `updated_at` is later than the previous run's watermark and `MERGE`s them into `gold.aml_case` and `gold.case_decision` on `case_id`. The watermark lives in the small table `aml_shared.config.ingest_watermark` (new).
+- No CDC (Debezium, Kafka): the volume is a few hundred cases a day, and adding Kafka for this costs more RAM than it is worth.
+- The other direction (gold → Postgres: pushing new cases into the queue) is done by UC5 in the daily DAG.
+
+### 2.6 What is not done
+
+Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external systems. To add a real-time flow later, the plug-in point is landing: a consumer writes files into the same folder layout, and nothing downstream changes.
+
+## 3. Data processing
+
+![daily DAG](../images/arch-03-dag-en.png)
+
+*Figure: the daily DAG and the other DAGs · ◆ is a GX gate*
+
+### 3.1 Orchestration
+
+| DAG | Schedule | Work |
+|---|---|---|
+| `source_replayer` | Daily | Drops day D's files into landing (plays the source) |
+| `aml_daily` | Daily, `catchup=True`, `max_active_runs=1` | Bronze → silver → features → UC1–UC5 → sync |
+| `aml_weekly` | Weekly | UC6, OpenSanctions download and full re-screening, OPTIMIZE and VACUUM |
+| `model_train_submit` | Monthly or manual | Train, automatic gate, submit (document 07) |
+| `model_promote` | When a `VALIDATED` version appears | Sets the `champion` alias |
+| `access_sync` | When `policy.yaml` changes, and daily | Generates access config and checks drift (document 06) |
+| `metadata_sync` (new) | Daily | Pushes UC OSS metadata, owners and tags into DataHub (section 8) |
+
+`max_active_runs=1` is not only about saving RAM: day D's 30-day window needs partition D−1 to be finished, so days must run in order.
+
+### 3.2 Running Spark
+
+- Each task is a `SparkApplication` that Airflow submits to the Kubeflow Spark Operator, using **one shared image** (Spark 3.5.2) with Delta, the UC connector, S3A, the OPA extension jar, the DataHub lineage plugin and the GX library. The versions of these jars must fit together; this is the most fragile spot in the whole system (section 3.5).
+- Default sizing for the laptop: driver 1 core 2 GB, 2 executors with 2 cores and 3 GB each. An Airflow pool `spark` with 1 slot guarantees that no two large Spark jobs run at once. Small jobs (reading Postgres, metadata) run as plain Python pods, without Spark.
+- Every job follows the same shape: read inputs for its window → compute → **GX validate** → `replaceWhere` partition D → record run measures (row counts, duration) in `aml_analysis.dq.dq_result`.
+- Job identity: each DAG runs under its own k8s service account, mapped to a machine identity (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); MinIO keys and Keycloak client secrets are bound to that identity.
+
+### 3.3 Catch-up and re-runs
+
+- Catch-up: when the laptop comes back on, Airflow runs the missed days by itself, in order.
+- Re-running a range of days (logic change, bug fix): `airflow dags backfill` with `--reset-dagruns`. Since every job overwrites its partition, nothing needs cleaning up first.
+- UC6 threshold tests: re-run only the UC3 task over a range of days, writing to `gold.threshold_experiment` instead of `alert_raw` (document 02).
+
+### 3.4 Table maintenance
+
+`OPTIMIZE` per partition with a target file size of about 128 MB, and `VACUUM` keeping 7 days, run in `aml_weekly` per source catalog. Keeping 7 days means time travel only reaches back 7 days; reproducing a training set relies on `trainset_manifest` (the set is built and stored separately), not on time travel.
+
+### 3.5 Version set for Spark 3.5
+
+The version set decided for Spark 3.5, following Delta Lake's official compatibility table.
+
+| Component | Version | Reason |
+|---|---|---|
+| Spark | **3.5.2** (Scala 2.12, Java 17) | Delta 3.3.x does not run on 3.5.1; 3.5.2 keeps the path to Delta 3.3 open |
+| Delta Lake | 3.2.1 | Runs on both 3.5.1 and 3.5.2; Delta 3.3 is built on Spark 3.5.3 |
+| UC connector for Spark (`unitycatalog-spark`) | 0.2.0 | According to Delta's table, the UC release paired with Delta 3.2.x |
+| hadoop-aws (S3A) | 3.3.4 | Matches the Hadoop that Spark 3.5 is built with |
+| Spark Operator | Kubeflow Spark Operator | Apache Spark Kubernetes Operator 1.0 dropped Spark 3.5 support (found earlier) |
+| Kyuubi, GX, Feast, DataHub plugin | Releases supporting Spark 3.5 / PySpark 3.5 | Exact versions not chosen yet; fixed when building the image |
+
+**Version conflict: Spark 3.5 and UC OSS 0.8.** Delta's compatibility table shows that the Delta 3.x line (Spark 3.5) is paired with UC only up to 0.2.1; from UC 0.3 onwards it is Delta 4 and Spark 4. Meanwhile decision D4 in document 06 relies on the UC 0.8 **server**, because the OPA provider only exists from 0.8. So the system runs a 0.2.x connector (on the Spark side) talking to a 0.8 server. The OPA part lives on the server and is not directly affected, but whether the old connector can read, write and receive temporary credentials from the new server **has not been confirmed by anyone**. Three options:
+
+| Option | Gain | Loss |
+|---|---|---|
+| A. Spark 3.5.2 + connector 0.2.x + UC 0.8 server | Keeps Spark 3.5 and D4 | Unverified risk; if it breaks, switch to B or C |
+| B. Spark 3.5.2 + UC 0.2.x server | A version set published as working together | Loses the OPA provider in UC; D4 must change, and catalog rights remain only in the Spark extension and MinIO |
+| C. Spark 4.x + Delta 4 and a newer UC | Matches the 0.8 server, closer to Databricks Free Edition | Gives up Spark 3.5 |
+
+**Decided (10 Dec 2026): option A.** The first thing to do when building the image is to run a job that reads and writes one table through UC 0.8, with temporary credentials. If that fails, choose between B and C again. D4 in document 06 stays as it is.
+
+Additional note: Databricks Free Edition is serverless with a recent runtime, which as far as I know is Spark 4 (not re-checked), so PySpark code written for 3.5 should avoid APIs removed in Spark 4 to remain portable.
+
+## 4. Storage
+
+![storage](../images/arch-04-storage-en.png)
+
+*Figure: MinIO buckets, Unity Catalog catalogs and the other stores*
+
+### 4.1 Three kinds of store
+
+| Store | Holds | Why |
+|---|---|---|
+| MinIO + Delta + UC OSS | All analytical data, labels, config, model artifacts, evidence | The lakehouse; same model as Databricks |
+| Postgres (one instance, several databases) | Metadata for Airflow, MLflow, Keycloak, UC, the Feast registry, DataHub; `case_mgmt`; `model_gov` | Operational data that needs transactions, RLS, four eyes |
+| DataHub's own stores | OpenSearch (search), Kafka (metadata stream) | Required by DataHub; holds no business data |
+
+### 4.2 Buckets
+
+| Bucket | Contents | Writers |
+|---|---|---|
+| `aml-landing` | Raw source files, immutable | The replayer, the OpenSanctions DAG |
+| `aml-bronze` | The `bronze` schema of both source catalogs | `svc-pipeline` |
+| `aml-lake` | `silver`, `features`, `gold`, `ml`, `aml_analysis` | Per the matrix in document 06 |
+| `aml-labels` | `aml_labels.*`, including the 8-week holdout | `svc-pipeline`; readers: measurement, training, validator |
+| `aml-config` | `aml_shared.*` | `access_sync` after a pull request is approved |
+| `aml-audit` | Access logs, object lock | The log sources |
+| `aml-mlflow` (new) | MLflow artifacts | `svc-mlops`, `analyst` (dev) |
+| `aml-evidence` (new) | Validation reports, versioning on (document 07) | `validator` |
+
+Buckets are split by sensitivity, not by layer: MinIO policies apply at bucket and prefix level, and "hard-blocking labels with a 403" (document 06) is only trustworthy when labels sit in their own bucket.
+
+### 4.3 Catalogs
+
+As in document 03: `aml_amlgentex`, `aml_ibm` (each with `bronze`, `silver`, `features`, `gold`, `ml`), `aml_labels`, `aml_shared` (`config`, `reference`), `aml_analysis` (`reporting`, `evaluation`). Two new schemas are added to `aml_analysis`: `dq` (quality results, section 8) and `audit` (already proposed in document 06).
+
+### 4.4 Data lifecycle
+
+| Data | Kept for | How it is removed |
+|---|---|---|
+| `aml-landing` | 30 days after bronze loads successfully | MinIO lifecycle rule |
+| Bronze | Forever (synthetic data, no real people) | — |
+| Old Delta versions | 7 days | `VACUUM` |
+| MLflow artifacts | `ACTIVE` and `RETIRED` versions forever; `REJECTED` versions 90 days | A clean-up script driven by `model_gov` |
+| Logs (`aml-audit`) | Per object lock | Cannot be deleted within the lock period |
+
+The data is synthetic, so there is no deletion duty under Law 14/2022; the design still leaves room for it (PII only in the name column of `silver.account_ext`, per D2), so that with real data it is clear where deletion must happen.
+
+## 5. Serving
+
+![serving](../images/arch-05-serving-en.png)
+
+*Figure: four serving paths from gold*
+
+| Path | Users | How it works | Access control |
+|---|---|---|---|
+| Case API (FastAPI) + Postgres `case_mgmt` | `investigator`, `mlro` | UC5 pushes new cases to Postgres; investigators read and write through the API; decisions flow back to gold (section 2.5) | RLS + the `transition` function (document 06) |
+| Kyuubi → Spark | `analyst`, `auditor` | Interactive SQL on the lakehouse | OPA + Spark extension: column masks, row filters |
+| Superset (new proposal) | `mlro`, `auditor` | UC6 dashboards, risk-band distribution, data quality | Keycloak login; queries go through Kyuubi, so the extension still applies |
+| Gold tables read directly | Other jobs, Databricks Free Edition | Sample Delta exported for demos | Machine identities |
+
+Two design points:
+
+- **Superset must go through Kyuubi, never read Delta directly.** If Superset held MinIO keys, every OPA mask would be bypassed. Kyuubi runs a Spark engine per user, so Superset's user name must be passed down (impersonation). Whether the Superset–Kyuubi connection can do this is **not verified**; if it cannot, dashboards only use C6 aggregate tables through a shared identity that sees C6 only.
+- **No scoring API.** M1 scores are computed in UC5 with the `champion` version and stored with the case. KServe is deferred (P3).
+
+## 6. MLOps
+
+![MLOps](../images/arch-06-mlops-en.png)
+
+*Figure: from features to scoring and monitoring*
+
+| Step | Component | Details |
+|---|---|---|
+| Features | `features.*` Delta tables | Computed by Spark in the daily DAG; Feast does **not** compute features |
+| Feature definitions | Feast (registry in Postgres, Spark offline store) | `feast apply` in CI; no feature server, no online store |
+| Training set | `get_historical_features` in a Spark job | Point-in-time join with a 1-day lag; writes `ml.trainset_<model>_<version>` and a `trainset_manifest` row |
+| Training | Python pod (LightGBM or XGBoost) | Reads the built training set; logs runs, metrics and artifacts to MLflow |
+| Automatic gate | A task in `model_train_submit` | Minimum PR-AUC, label-leak check (T13), data tests |
+| Validation and activation | Postgres `model_gov` (document 07) | `SUBMITTED` → `VALIDATED` (validator, 8-week holdout) → `ACTIVE` (`champion` alias) |
+| Scoring | UC5, identity `svc-case` | Loads the model by the `champion` alias, scores alerts, stores the score and model version with the case |
+| Monitoring | Daily DAG | Per-feature PSI (from `features.feature_stats_daily`), score distribution, alert rate → `gold.model_monitoring` |
+| Cross-domain evaluation | UC6 | M1–M4 → `aml_analysis.evaluation.cross_domain_eval` |
+
+The boundary to keep: MLflow is **where** models and aliases are stored; the **governance state** lives in `model_gov`. If someone sets an alias by hand without going through `model_gov`, test G12 (document 07) must catch it.
+
+## 7. Authentication and authorisation
+
+Fully designed in documents 06 and 07. This section only summarises it and lists what the new modules need.
+
+![access-control architecture](../images/access-01-architecture-en.png)
+
+*Figure: access-control architecture (from document 06)*
+
+| Layer | Component | Decides |
+|---|---|---|
+| Identity | Keycloak (OIDC) | Users log in; machine identities use client credentials; groups by role |
+| Data decisions | OPA | Tables, columns, rows, masks; one source for both UC and the Spark extension |
+| Hard barriers | MinIO policies, Postgres RLS | Which buckets a machine identity can touch; who sees which case, four eyes |
+| Applications | Airflow, MLflow, Superset, DataHub | Rights taken from Keycloak groups |
+| Source of truth | `policy.yaml` in Git → DAG `access_sync` | Generates config for all of the above, detects drift |
+
+What the new modules add to `policy.yaml`:
+
+- **DataHub:** Keycloak OIDC login; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags and glossary; `investigator` has no access. The ingestion client is a separate machine identity, `svc-metadata` (new), which writes metadata only and reads no data.
+- **Superset:** the `mlro` and `auditor` groups view dashboards; only `analyst` has SQL Lab.
+- **GX:** runs inside the Spark job under the job's own identity, so it needs no rights of its own.
+
+A risk that is easy to miss: **DataHub can leak data through profiling**. DataHub ingestion sources can collect sample values and column statistics. If that is turned on for `aml_labels` or the customer-name column, DataHub becomes a path to labels and PII that bypasses OPA. Rule: **turn profiling and sample values off for every source**; DataHub only holds names, schemas, descriptions, lineage and check results. Test G13 is added (section 8.7).
+
+## 8. Data governance and data quality
+
+![governance and DQ](../images/arch-07-dq-gov-en.png)
+
+*Figure: ODCS contracts are linted in CI and converted into GX suites; results and metadata flow into DataHub*
+
+### 8.1 Division of work between the tools
+
+| Question | Tool |
+|---|---|
+| Where are a table's schema, quality rules and metadata defined | A data contract in the **ODCS v3** standard (Open Data Contract Standard), a YAML file in the `aml-app` repo. This is the single source: DDL, `TableSpec`, GX suites, DataHub metadata, the ERD and the Excel file are all generated from it (decided on 10 Dec 2026; details in document 03) |
+| Is the contract valid, does this change break consumers | **Data Contract CLI** in CI (`lint`, `changelog`) |
+| Is day D's data correct, may it be published | **GX Core**, running inside the Spark job, with suites generated by the **ODCS → GX converter** |
+| What is this table, who owns it, how sensitive is it, where does it come from, how has its quality been lately | **DataHub** |
+
+The contract is the only thing people edit, including when a table's columns change. Data Contract CLI checks contracts, not data; GX checks data but is not where rules are defined; DataHub only displays and never blocks the pipeline.
+
+Why ODCS rather than a home-made YAML format: ODCS is an open standard of the Bitol project under the Linux Foundation AI & Data, licensed Apache 2.0, so it comes with a JSON Schema for linting, tools that read it (Data Contract CLI, DataHub's `odcs` source), and portfolio readers recognise the format straight away. Why GX is kept: it was the original choice, and DataHub has a ready-made action that receives GX results. The price is writing the ODCS → GX converter (section 8.3).
+
+### 8.2 Data contracts in ODCS v3
+
+Every table, in every layer, has one contract file. A core table shared by both sources has **one** file `contracts/<schema>/<table>.odcs.yaml` that declares both catalogs; `_ext` tables and single-source tables have their own file `contracts/<schema>/<table>.<source>.odcs.yaml`. The current ODCS version is v3.2.0. A shortened example for the core table `silver.transaction`:
+
+```yaml
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.transaction
+name: silver_transaction
+version: 1.0.0                    # contract version; a breaking change bumps the major number
+status: active
+domain: aml-core
+description:
+  purpose: Standardised transactions, one row per transaction, no labels.
+  usage: Input to features and UC1–UC4.
+team:
+  name: aml-platform
+  members:
+    - username: svc-pipeline
+      role: producer
+slaProperties:
+  - property: latency
+    value: 1
+    unit: d
+    element: transaction.business_date
+customProperties:
+  - property: catalogs          # DDL for both catalogs from one contract
+    value: [aml_amlgentex, aml_ibm]
+  - property: kind
+    value: core
+  - property: zorder_by
+    value: [shard_id, from_account_key]
+  - property: gx_suite_name
+    value: silver_transaction
+schema:
+  - name: transaction
+    physicalName: transaction     # the catalog comes from customProperties.catalogs
+    physicalType: table
+    logicalType: object
+    dataGranularityDescription: One transaction
+    quality:
+      - id: rows_match_manifest
+        type: custom
+        engine: aml                # a project-specific check, see section 8.3
+        implementation: |
+          check: row_count_vs_manifest
+          tolerance: 0
+        severity: error
+      - id: volume_vs_7d
+        type: custom
+        engine: aml
+        implementation: |
+          check: volume_vs_avg_7d
+          max_change_pct: 50
+        severity: warning
+      - id: no_label_columns       # T13
+        type: custom
+        engine: aml
+        implementation: |
+          check: no_label_columns
+        severity: error
+    properties:
+      - name: txn_id
+        logicalType: string
+        physicalType: string
+        required: true
+        unique: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        classification: C2
+      - name: business_date
+        logicalType: date
+        physicalType: date
+        required: true
+        partitioned: true
+        partitionKeyPosition: 1
+        classification: C2
+      - name: amount
+        logicalType: number
+        physicalType: decimal(18,4)
+        required: true
+        classification: C2
+        quality:
+          - id: amount_non_negative
+            type: sql
+            query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+            mustBe: 0
+            severity: error
+      - name: payment_type
+        logicalType: string
+        physicalType: string
+        required: true
+        classification: C2
+        quality:
+          - id: payment_type_valid
+            metric: invalidValues
+            arguments:
+              validValues: [CASH, WIRE, ACH, CARD, CHEQUE, CRYPTO, REINVEST]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+```
+
+Notes on the example:
+
+- The fields `apiVersion`, `kind`, `team`, `slaProperties`, `customProperties`, `schema`, `properties`, and `quality` with `metric`, `type: sql`, `type: custom` with `engine` and `implementation` all follow the ODCS documentation. The `validValues` list for `payment_type` is only an illustration; the real list comes from document 03.
+- `classification` in ODCS is a free string; the project uses exactly the C0–C6 codes of document 06, so the `policy.yaml` generator and DataHub read the same value.
+- `severity: error` means **block**; any other value means **warn**. This is a project convention, not an ODCS rule.
+- `engine: aml` is a name chosen for project-specific checks. I have not confirmed whether the ODCS JSON Schema restricts the values of `engine`; `datacontract lint` will tell on the first run. If it does, switch to `type: custom`, `engine: greatExpectations` with a custom expectation.
+
+**In CI (GitHub Actions, `aml-app` repo):**
+
+1. `datacontract lint` on every changed `.odcs.yaml` file: a malformed contract blocks the pull request.
+2. `datacontract changelog <version on main> <version in the PR>`: lists the changes. A breaking change (dropped column, changed type, relaxed `required`) without a bumped major version fails CI.
+3. Run the generators from the contracts: Unity Catalog DDL, `TableSpec`, GX suites; check that the generated files match the committed ones (so they can be reviewed in the PR).
+4. Check that the real DDL in UC matches the contract's `schema` part (CI tier B, on Docker Compose).
+5. `datacontract export --format html`: a documentation page per table, optional.
+
+Data Contract CLI's `test` command is **not** used in this project: checking data is GX's job.
+
+### 8.3 ODCS → GX converter (own code)
+
+A small Python module in `aml-app`: it reads an ODCS file and generates one GX 1.x `ExpectationSuite` per table, saved as JSON next to the contract. The Spark job loads the generated suite and never reads ODCS at runtime, so converter bugs show up in CI rather than in the pipeline.
+
+| ODCS | GX expectation | Notes |
+|---|---|---|
+| The list of `properties` | `ExpectTableColumnsToMatchSet` | Unknown or missing columns both block |
+| `physicalType` | `ExpectColumnValuesToBeOfType` | Compared with Spark types (`decimal(18,4)`, `date`…) |
+| `required: true` | `ExpectColumnValuesToNotBeNull` | |
+| `unique: true` or a single-column primary key | `ExpectColumnValuesToBeUnique` | Delta does not enforce keys, so this is the only place keys are checked |
+| A multi-column primary key, or `metric: duplicateValues` with `arguments.properties` | `ExpectCompoundColumnsToBeUnique` | |
+| `metric: nullValues`, `unit: percent` | `ExpectColumnValuesToNotBeNull` with `mostly` | `mostly = 1 − threshold/100` |
+| `metric: invalidValues` + `arguments.validValues` | `ExpectColumnValuesToBeInSet` | |
+| `metric: invalidValues` + `arguments.pattern` | `ExpectColumnValuesToMatchRegex` | |
+| `metric: rowCount` + `mustBeBetween` | `ExpectTableRowCountToBeBetween` | |
+| `type: sql` | `UnexpectedRowsExpectation` with `{object}` and `{property}` substituted | Only "count of bad rows must be 0" is recognised; any other shape makes the converter fail |
+| `type: custom`, `engine: greatExpectations` | `implementation` copied into the suite | |
+| `type: custom`, `engine: aml` | A project Python function (manifest match, 7-day volume, label leak) | Runs next to the GX suite; results go to `dq_result` too |
+| `type: text` | Skipped | Description for human readers only |
+| `severity` | Block or warn level | Stored in each expectation's `meta` |
+| The rule's `id` | `meta.rule_id` | So `dq_result` and DataHub can trace back to the contract |
+
+The converter's rule: **when it meets something it does not understand, it fails rather than skipping it**. A rule in a contract that is silently not checked is worse than no rule, because everyone reading the contract believes it is being checked.
+
+The expectation class names above are the GX 1.x names as far as I know; `UnexpectedRowsExpectation` and how GX 1.x handles `mostly` need re-checking when writing the converter.
+
+### 8.4 Types of check
+
+| Type | Example | Default level |
+|---|---|---|
+| Schema | Columns and types match the contract's `properties` | Block |
+| Completeness | No nulls in keys or amounts | Block |
+| Uniqueness | Primary key (Delta does not enforce keys) | Block |
+| Validity | Code-list `CHECK`s, amount ≥ 0 | Block |
+| Referential | `account_key` in transaction exists in account | Warn |
+| Reconciliation | Bronze ↔ silver row counts; landing ↔ bronze manifest match | Block |
+| Volume | Row count against the 7-day average | Warn |
+| Freshness | Partition D exists before the agreed time | Warn (separate daily run) |
+| Label leak | Feature and detection gold tables have no label columns (T13) | Block |
+| Distribution | Feature PSI (reusing `feature_stats_daily`) | Warn; part of model monitoring |
+
+How to choose the level: **block** when wrong data would distort UC6 measurements or investigation decisions; **warn** when it is only an anomaly someone should look at.
+
+### 8.5 The quality gate inside a job
+
+1. The job computes the result DataFrame for day D.
+2. It runs the GX suite on that DataFrame (nothing written yet).
+3. On a blocking failure: the task fails, **the old partition D stays**, and the failing results are still written to `dq_result`. Downstream tasks do not run, since they depend on it.
+4. With warnings only: overwrite partition D and record the warnings.
+5. For a table with quarantine turned on (for example transactions missing an `account_key`): failing rows are split off into `aml_analysis.dq.dq_quarantine_<table>`, and the rest continues. Quarantine is **off** by default, because AML data with a part missing easily leads to silently missed alerts; only turn it on for tables where you accept that.
+
+Validating the DataFrame before writing is simpler than writing to a staging table and renaming, and is enough for `replaceWhere`. The price: without `cache` the DataFrame is computed twice (once to validate, once to write); for the large IBM tables, `persist` before validating.
+
+### 8.6 Quality results table (new)
+
+`aml_analysis.dq.dq_result`, grain: one check on one table in one run.
+
+| Columns | Meaning |
+|---|---|
+| `table_name`, `business_date`, `run_id` | Table, day, run |
+| `check_type`, `engine`, `level` | Type of check, the engine that ran it (`gx` or `aml`), block or warn |
+| `success`, `observed_value`, `expected`, `unexpected_count`, `published` | The result, and whether the partition was written after the gate |
+| `contract_id`, `contract_version`, `rule_id` | Contract, version, and the `id` of the rule in the contract (traces which rule produced the check) |
+| `checked_at` | When |
+
+This table feeds the quality dashboard in Superset and is the source for DataHub if the GX action cannot be used (section 8.8).
+
+### 8.7 DataHub: where metadata comes from
+
+| Kind of metadata | Source | How |
+|---|---|---|
+| Datasets, schemas | UC OSS | The `metadata_sync` script calls the UC OSS REST API and pushes into DataHub with the Python SDK |
+| Owners, domain, descriptions, C0–C6 tags | ODCS contracts (`team`, `domain`, `description`, `classification`) + `policy.yaml` | The same script, reading the ODCS files from Git |
+| The contracts themselves | ODCS files | DataHub's `odcs` source, **only once** it leaves beta (section 8.8) |
+| Table and column lineage | Spark jobs | DataHub's Spark plugin (based on OpenLineage) in the Spark image |
+| Pipelines, tasks, runs | Airflow | DataHub's Airflow plugin |
+| Check results | GX | `DataHubValidationAction` for GX 1.x, or a script reading `dq_result` |
+| Models | MLflow | DataHub's MLflow source (optional) |
+| Business terms | Glossary YAML in Git | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
+
+Why DataHub's built-in `unity-catalog` source is not used: according to DataHub's documentation, it is written for Databricks and its configuration needs the `workspace_url` and `warehouse_id` of a Databricks workspace, so it most likely does not work with UC OSS. I **have not tried it**; if it does work, drop the custom script. After moving to Databricks Free Edition, use that source.
+
+The biggest risk in this module is **mismatched identifiers (URNs)**. The Spark plugin may name a table by its S3 path (`s3a://aml-lake/...`) while the metadata script names it `catalog.schema.table`. DataHub then shows two different datasets for the same table and lineage breaks. The first thing to do when building this module is to run one job, see which URN DataHub receives, and make the metadata script emit exactly that URN.
+
+Additional negative tests for this module:
+
+| # | Identity | Action | Correct result |
+|---|---|---|---|
+| G13 | Any DataHub user | View sample values or column statistics of `aml_labels.*` or `customer_name` | No data (profiling off) |
+| G14 | `investigator` | Log in to DataHub | Denied |
+| G15 | `svc-metadata` | Read a data table through Spark or MinIO | Denied |
+| G16 | Any job | Write a partition when GX reports a blocking failure | The old partition stays |
+
+### 8.8 State of the GX–DataHub integration
+
+DataHub's documentation says the `acryl-datahub-gx-plugin` plugin has a separate `DataHubValidationAction` class for GX 1.x (`datahub_gx_plugin.action_v1`) and supports the Spark engine; but its note on Spark says Spark testing was done on GX 0.18. So the combination GX 1.x + Spark DataFrame + DataHub **may not work**. The fallback is already in the design: GX always writes `dq_result`, and `metadata_sync` reads that table and pushes assertions into DataHub with the SDK.
+
+On putting the contracts themselves into DataHub: DataHub has an `odcs` source that reads ODCS v3.0–v3.2 files, but it models each contract as a logical dataset, and these only appear in the UI when the `LOGICAL_MODELS_ENABLED` flag is on (off by default, in beta). DataHub's API for creating data contracts is only in the Cloud edition. So on DataHub Core the project only pushes **metadata taken from the contracts** (owners, descriptions, classification) and **check results**, not the contracts themselves; add them once the `odcs` source is stable.
+
+## 9. Missing pieces I added
+
+| Piece | Why it is needed | Minimal proposal |
+|---|---|---|
+| System monitoring | Otherwise you cannot tell whether a job died from lack of RAM or from data | kube-prometheus-stack (already P2); dashboards for DAG run time, how many days behind, executor memory, GX results |
+| Alerting | Nobody is watching | Airflow notifies on DAG failure (email or Telegram); alert only on task failure and when more than 2 days behind |
+| Backup and restore | One node, one disk; if it breaks, everything is gone | `mc mirror` MinIO (except `aml-landing`) and `pg_dump` every database to a disk outside the cluster, daily; test a restore once |
+| Secret management | MinIO keys and Keycloak client secrets would sit in the gitops repo | Sealed Secrets (decided); rotate a machine identity's MinIO keys when revoking it |
+| Dev environment | Never test code on prod | Docker Compose with small sample data (CI tier B); only `analyst` has rights in dev |
+| Data contracts | DQ and the catalog need one shared definition | ODCS v3 + Data Contract CLI, section 8.2 |
+| Timeliness commitment | "When is it done" decides the freshness alert | Gold for day D exists before 9 am on D+1 when the laptop is on; no commitment while it is off |
+| Runbook | When something breaks, know what to do | One page per common failure: gate blocked, Spark out of memory, OPA not responding, DataHub not receiving lineage |
+| Architecture decision records (ADRs) | Many decisions changed back and forth (Ranger → OPA, automatic → validated) | One short file per decision in the repo; the existing D1–D6 and Q1–Q4 tables are the starting point |
+
+## 10. Resource budget
+
+The figures below are **my own estimates, not measured**, except DataHub, which is sourced.
+
+| Group | Estimated RAM |
+|---|---|
+| Base: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
+| Airflow (scheduler, API server, triggerer) | 2 GB |
+| MLflow, Kyuubi server (its engine counts as Spark) | 1 GB |
+| Monitoring (Prometheus, Grafana) | 1.5–2 GB |
+| Superset | 1 GB |
+| DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
+| One Spark job (driver + 2 executors) | 8 GB |
+| **Total** | **about 22–26 GB** |
+
+On DataHub: DataHub's support page recommends at least 8 GB of RAM for Docker when running the quickstart, and one user reported version 0.12.1 using a little over 5 GB. It is the heaviest component after Spark.
+
+Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just fits, with no headroom**. Three ways to stay safe:
+
+1. Set an explicit WSL2 memory limit in `.wslconfig` (for example 26 GB) and set `requests`/`limits` on every pod.
+2. When running a large IBM backfill, scale DataHub and Superset to 0 replicas. Lineage from jobs that run while DataHub is down is not recorded (the Spark plugin sends directly to DataHub); accept that for backfills, or re-run `metadata_sync` to at least get datasets and schemas.
+3. If it is still not enough, drop Superset first (Grafana reads `dq_result` and `rule_performance` through aggregates exported to Postgres), and only then consider DataHub.
+
+## 11. Not verified
+
+| Item | Impact if wrong | How to check |
+|---|---|---|
+| DataHub's `unity-catalog` source works with UC OSS | None: the custom script already exists | Try a recipe pointing at UC OSS |
+| The Spark plugin's URNs match the catalog names | Broken lineage | Run one job and look at the URN |
+| GX 1.x + Spark + DataHub action | Results not visible in DataHub | Use the `dq_result` fallback |
+| `engine: aml` is valid under the ODCS JSON Schema | Project-specific checks must be declared differently | Run `datacontract lint` on a sample file |
+| Data Contract CLI works in CI with ODCS v3.2 | No linting or breaking-change detection | Run it on a sample contract |
+| Superset → Kyuubi passes the right user | Dashboards bypass OPA | Test with `auditor` and a masked column |
+| UC connector 0.2.x (Spark 3.5) works with the UC 0.8 server | Must switch to option B or C in section 3.5 | A job that reads and writes one table through UC, with temporary credentials |
+| Spark 3.5.2 + Delta 3.2.1 + UC connector + OPA extension + DataHub plugin jars run together | Nothing runs | Build the image first |
+| Which Kubeflow Spark Operator release uses a 3.5 spark-submit | Must build the operator image ourselves | Read the operator's version matrix |
+| The OPA input shape of UC OSS 0.8, MLflow OSS alias permissions | Covered in documents 06, 07 | As in those documents |
+| The RAM budget in section 10 | Pods get OOM-killed | Measure with Prometheus once the base is up |
+
+## 12. Approved proposals (10 Dec 2026)
+
+| Proposal | Applied to |
+|---|---|
+| New buckets `aml-mlflow`, `aml-evidence` | Document 06 (bucket table) |
+| Schema `aml_analysis.dq` (`dq_result`, `dq_quarantine_<table>` when enabled), table `aml_shared.config.ingest_watermark` | Documents 03, 04, both Excel files, both SQL files |
+| Machine identities `svc-metadata`, `svc-mlops` | Document 06 (section 2.2, machine matrix) |
+| New tools: DataHub, GX Core, Data Contract CLI (CI only), Superset | This document; rights in document 06 |
+| Versions: option A | Section 3.5 |
+| DataHub, Superset and `svc-metadata` rights; tests G13–G16 | Document 06 |
+| From document 07: the `validator` role, the 8-week holdout in C5 and how it is blocked, the "to `champion`" row in the four-eyes table, G1–G12, the Postgres `model_gov` schema | Documents 06, 07, 03, 04 |
+| ODCS contracts are the source of table schemas | Section 8.2, documents 03, 04 |
+| Fix foreign keys referencing multi-column primary keys | Both SQL files |
+
+## Sources
+
+- Open Data Contract Standard (ODCS), v3.2.0: https://bitol-io.github.io/open-data-contract-standard/latest/home
+- ODCS: schema, data quality, full example: https://bitol-io.github.io/open-data-contract-standard/latest/data-quality/
+- Data Contract CLI: https://github.com/datacontract/datacontract-cli
+- DataHub ODCS source (beta, needs the `LOGICAL_MODELS_ENABLED` flag): https://docs.datahub.com/docs/generated/ingestion/sources/odcs
+
+- Delta Lake compatibility with Spark and Unity Catalog: https://docs.delta.io/releases/
+- Delta Lake 3.3 built on Spark 3.5.3: https://delta.io/blog/delta-lake-3-3
+- Delta 3.3 on Spark 3.5.1 (NoClassDefFoundError): https://docs.acceldata.io/odp/documentation/delta-lake-with-spark
+- Kubeflow Spark Operator: https://github.com/kubeflow/spark-operator
+
+- DataHub Great Expectations plugin: https://docs.datahub.com/docs/metadata-ingestion-modules/gx-plugin
+- DataHub Great Expectations integration (Spark version note): https://docs.datahub.com/docs/metadata-ingestion/integration_docs/great-expectations
+- DataHub Databricks / Unity Catalog source: https://docs.datahub.com/docs/generated/ingestion/sources/databricks
+- DataHub Delta Lake source (with `aws_endpoint_url` for MinIO): https://docs.datahub.com/docs/generated/ingestion/sources/delta-lake
+- DataHub and OpenLineage, Spark plugin: https://docs.datahub.com/docs/lineage/openlineage
+- DataHub: Docker resource requirements: https://support.datahub.com/hc/en-us/articles/41912048523163-Docker-Compose-Deployment-Issues
+- DataHub forum, real quickstart RAM usage: https://forum.datahubproject.io/t/recommended-vm-specs-for-deploying-datahub-for-a-poc/755

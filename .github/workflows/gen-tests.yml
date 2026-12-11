@@ -1,0 +1,16 @@
+name: gen-tests
+on: [push, pull_request]
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - name: AMLGentex checkout (not vendored; gitignored)
+        run: git clone --depth 1 https://github.com/aidotse/AMLGentex.git AMLGentex && (cd AMLGentex && uv sync)
+      - name: IBM HI-Small slice
+        # dataset/ is gitignored; CI needs HI-Small files from your own storage. Without them the IBM-dependent
+        # tests skip, and D1/D4/D5/D8/D9/D10/D12 only run where the files exist.
+        run: echo "provide dataset/ibm/small/HI-Small_{Trans.csv,accounts.csv,Patterns.txt} here"
+      - run: uv sync --all-packages --extra dev
+      - run: uv run pytest tests -q --cov=aml --cov=aml --cov-report=term-missing

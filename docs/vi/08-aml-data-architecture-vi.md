@@ -1,0 +1,588 @@
+# AML: Kiến trúc dữ liệu tổng thể
+
+Tài liệu 08. Gom các quyết định đã chốt ở tài liệu 02–07 thành một kiến trúc hoàn chỉnh, đi từ tổng thể xuống chi tiết từng module, và thêm module mới **quản trị dữ liệu và chất lượng dữ liệu** (DataHub + Great Expectations). Các bảng, bucket và công cụ mới được đánh dấu "(mới)"; tất cả đã được duyệt và áp dụng vào các tài liệu khác ngày 10/12/2026 (mục 12).
+
+Cách đọc: mục 1 là bức tranh chung; mục 2–8 là từng module; mục 9–10 là những phần còn thiếu mà tôi bổ sung và ngân sách tài nguyên; mục 11–12 là việc chưa kiểm chứng và các đề xuất đã duyệt.
+
+## 1. Tổng thể
+
+### 1.1 Bài toán và ràng buộc
+
+| Ràng buộc | Hệ quả cho kiến trúc |
+|---|---|
+| Một laptop: 16 core, 32 GB RAM, khoảng 300 GB SSD | Mọi thứ batch; tối đa một job Spark lớn chạy cùng lúc; mỗi dịch vụ phải có giới hạn tài nguyên (mục 10) |
+| Không có máy chạy 24/7 | Airflow `catchup=True`: tắt máy vài ngày, bật lại thì các ngày bị lỡ tự chạy bù theo thứ tự |
+| Dữ liệu là file tĩnh (AMLGentex, IBM, OpenSanctions) | Cần một bộ "phát lại" (replayer) để giả lập nguồn gửi file mỗi ngày (mục 2) |
+| Chỉ dùng mã nguồn mở, chạy trên k8s Docker Desktop | Không có dịch vụ quản lý; mọi thành phần tự chạy trong cụm một node |
+| Phải mang sang Databricks Free Edition để trình diễn | Giữ đúng mô hình ba cấp catalog.schema.table và Delta; không phụ thuộc tính năng riêng của UC OSS |
+| AML: nhãn là quyền nhạy cảm nhất; điều tra viên không vào lakehouse | Nhãn nằm ở catalog riêng; điều tra viên chỉ làm việc qua Case API |
+
+### 1.2 Sáu nguyên tắc kiến trúc
+
+1. **Một ngày nghiệp vụ là đơn vị xử lý.** Mọi job nhận `business_date` và ghi đè đúng partition đó (`replaceWhere`). Chạy lại một ngày luôn cho cùng kết quả; đây là điều kiện để UC6 backtest được.
+2. **Nguồn ở cấp catalog, tầng ở cấp schema** (tài liệu 03). Code chỉ gọi bảng qua hàm `tbl(source, layer, name)`.
+3. **Không có đường nào để nhãn đi vào feature.** Nhãn tách ra khỏi bronze ngay khi chuẩn hoá sang silver, rồi nằm ở `aml_labels`; chỉ các danh tính đo lường và huấn luyện được đọc.
+4. **Kiểm tra trước khi công bố.** Mỗi bảng được kiểm bằng GX trước khi ghi đè partition; lỗi mức chặn thì bản cũ vẫn giữ nguyên (write–audit–publish).
+5. **Mọi thứ khai báo trong Git.** Chính sách quyền (`policy.yaml`), data contract, DAG, cấu hình hạ tầng đều ở hai repo `aml-app` và `aml-gitops`; Argo CD đồng bộ vào cụm.
+6. **Batch là đủ.** Không có online serving, streaming hay online store. Điểm mô hình tính trong DAG và lưu ở gold.
+
+### 1.3 Sơ đồ tổng thể
+
+![kiến trúc tổng thể](../images/arch-01-tong-the.png)
+
+*Hình: kiến trúc tổng thể · luồng dữ liệu ở giữa, bảo mật bên trái, MLOps và governance bên phải, nền tảng ở dưới*
+
+### 1.4 Danh mục thành phần
+
+| Module | Thành phần | Vai trò | Trạng thái |
+|---|---|---|---|
+| Ingestion | Replayer (job Spark), Airflow sensor | Giả lập nguồn gửi file theo ngày; nạp landing → bronze | Mới (thiết kế ở đây) |
+| Lưu trữ | MinIO, Delta Lake 3.2.x, Unity Catalog OSS | Object storage, định dạng bảng, catalog | Đã chốt; phiên bản UC xem mục 3.5 |
+| Xử lý | Spark 3.5.2 trên k8s (Kubeflow Spark Operator), Airflow (KubernetesExecutor) | Tính toán batch, điều phối | Đã chốt; bộ phiên bản ở mục 3.5 |
+| Serving | Case API + Postgres, Kyuubi, Superset, bảng gold | Hàng đợi điều tra, SQL, dashboard | Superset là đề xuất mới |
+| MLOps | Feast, MLflow, Postgres `model_gov` | Feature, huấn luyện, đăng ký, kiểm định, scoring | Đã chốt (tài liệu 07) |
+| Bảo mật | Keycloak, OPA, extension Spark, policy MinIO, Postgres RLS | Xác thực, phân quyền | Đã chốt (tài liệu 06) |
+| Governance + DQ | DataHub, GX Core 1.x, data contract ODCS v3, Data Contract CLI | Catalog nghiệp vụ, lineage, contract, chất lượng | Mới |
+| Nền tảng | k8s Docker Desktop, Argo CD, GitHub Actions + GHCR, Sealed Secrets | Triển khai | Đã chốt |
+| Vận hành | kube-prometheus-stack, Grafana, sao lưu | Giám sát, khôi phục | Bổ sung (mục 9) |
+
+## 2. Ingestion từ nguồn
+
+![ingestion](../images/arch-02-ingestion.png)
+
+*Hình: ingestion · bốn nguồn, ba đường vào*
+
+### 2.1 Nguồn và cách vào
+
+| Nguồn | Định dạng | Nhịp | Đường vào | Danh tính |
+|---|---|---|---|---|
+| AMLGentex | Parquet (`tx_log`, `accounts`, `alert_models`, `normal_models`) | Sinh một lần, phát lại theo ngày | Replayer → `aml-landing` → bronze | `svc-pipeline` |
+| IBM AMLworld (HI-Large, LI-Large, HI-Small) | CSV (`trans`, `patterns`, `accounts`) | Có sẵn một lần, phát lại theo ngày | Replayer → `aml-landing` → bronze | `svc-pipeline` |
+| OpenSanctions | Bulk JSON/CSV | Hằng tuần | DAG tải → `aml-landing` → `aml_shared.reference` | `svc-pipeline` |
+| Postgres `case_mgmt` | Bảng vận hành | Hằng ngày | Trích xuất tăng dần qua JDBC → gold | `svc-case` |
+
+### 2.2 Replayer: ranh giới giữa "hệ thống nguồn" và nền tảng
+
+Một ngân hàng thật nhận file cuối ngày từ core banking. Ở đây dữ liệu đã có sẵn cho cả năm, nên nếu job bronze đọc thẳng file gốc thì không còn khái niệm "dữ liệu đến": không thử được sensor, file đến trễ, chạy bù hay kiểm số dòng. Replayer tách vai đó ra:
+
+- Là một DAG riêng `source_replayer`, chạy mỗi ngày lịch, **đại diện cho hệ thống nguồn**. Nó cắt file gốc theo `business_date` (AMLGentex theo bước ngày mô phỏng; IBM theo ngày của `Timestamp`) và thả vào `aml-landing/<src>/<dataset>/business_date=D/`.
+- Kèm theo một file `_manifest.json`: số dòng, sha256 từng file, phiên bản schema, thời điểm thả. Manifest được ghi **sau cùng**, nên có manifest nghĩa là đủ file.
+- DAG xử lý `aml_daily` không biết replayer tồn tại; nó chỉ chờ manifest. Muốn thử "file đến trễ" thì dừng replayer một ngày.
+- Tên khách hàng cũng thuộc phía nguồn: một job chạy một lần, seed cố định, sinh tên Faker cho AMLGentex và cấy khoảng 500 tên từ snapshot OpenSanctions S0 vào mỗi nguồn (`customer_name_seed`, `entity_name_seed`). Hai bảng này chứa đáp án của UC2, nên được thả vào landing cùng danh mục tài khoản và tách sang `aml_labels.screening_truth` ở bước silver (tài liệu 02, UC2).
+- `aml-landing` bất biến: không ai ghi đè file đã thả. Thả lại một ngày thì ghi vào thư mục mới có hậu tố lần thả, và manifest mới trỏ tới đó.
+
+### 2.3 Landing → bronze
+
+- Đọc đúng thư mục ngày D theo manifest, **với schema khai báo trong data contract**, không suy luận schema. Cột lạ hoặc thiếu cột thì gate bronze chặn.
+- Giữ nguyên cấu trúc file gốc (tài liệu 03), thêm cột `ingest_date`, `run_id`, `source_file`, `loaded_at`.
+- Ghi đè partition `ingest_date = D` (`replaceWhere`), không append. Chạy lại một ngày không nhân đôi dòng.
+- Gate bronze: số dòng khớp manifest, hash khớp, schema khớp, ngày trong file nằm đúng D.
+
+### 2.4 Bronze → silver
+
+Đã thiết kế ở tài liệu 03: tạo `txn_id` (sha256), `account_key`, chuẩn hoá tiền về `DECIMAL(18,4)`, quy đổi tỷ giá, tách bảng lõi và `_ext`. Điểm kiến trúc cần nhắc lại: **nhãn được tách sang `aml_labels` ngay ở bước này**, và đây là job duy nhất đọc bronze (D3 ở tài liệu 06).
+
+### 2.5 Postgres → lakehouse (ghi ngược quyết định điều tra)
+
+- `svc-case` đọc các dòng có `updated_at` lớn hơn mốc của lần chạy trước, `MERGE` vào `gold.aml_case` và `gold.case_decision` theo `case_id`. Mốc lưu trong bảng nhỏ `aml_shared.config.ingest_watermark` (mới).
+- Không dùng CDC (Debezium, Kafka): khối lượng vài trăm case mỗi ngày, và thêm Kafka cho việc này tốn RAM hơn giá trị nó mang lại.
+- Chiều ngược lại (gold → Postgres: đẩy case mới vào hàng đợi) do UC5 làm trong DAG ngày.
+
+### 2.6 Cái không làm
+
+Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống ngoài. Nếu muốn thêm luồng thời gian thực sau này, điểm cắm là landing: một consumer ghi file vào cùng cấu trúc thư mục, phần sau không đổi.
+
+## 3. Xử lý dữ liệu
+
+![DAG hằng ngày](../images/arch-03-dag.png)
+
+*Hình: DAG hằng ngày và các DAG phụ · ◆ là GX gate*
+
+### 3.1 Điều phối
+
+| DAG | Lịch | Việc |
+|---|---|---|
+| `source_replayer` | Ngày | Thả file ngày D vào landing (đóng vai nguồn) |
+| `aml_daily` | Ngày, `catchup=True`, `max_active_runs=1` | Bronze → silver → features → UC1–UC5 → đồng bộ |
+| `aml_weekly` | Tuần | UC6, tải OpenSanctions và sàng lọc lại toàn bộ, OPTIMIZE và VACUUM |
+| `model_train_submit` | Tháng hoặc tay | Train, gate tự động, nộp (tài liệu 07) |
+| `model_promote` | Khi có bản `VALIDATED` | Kích hoạt alias `champion` |
+| `access_sync` | Khi `policy.yaml` đổi, và hằng ngày | Sinh và kiểm lệch cấu hình quyền (tài liệu 06) |
+| `metadata_sync` (mới) | Ngày | Đẩy metadata UC OSS, owner, tag vào DataHub (mục 8) |
+
+`max_active_runs=1` không chỉ để tiết kiệm RAM: cửa sổ 30 ngày của ngày D cần partition D−1 đã xong, nên các ngày phải chạy tuần tự.
+
+### 3.2 Thực thi Spark
+
+- Mỗi task là một `SparkApplication` do Airflow gửi lên Kubeflow Spark Operator, dùng **một image** chung (Spark 3.5.2) có Delta, connector UC, S3A, jar extension OPA, plugin lineage DataHub, thư viện GX. Phiên bản các jar này phải khớp nhau; đây là chỗ dễ vỡ nhất của cả hệ thống (mục 3.5).
+- Cấu hình mặc định cho laptop: driver 1 core 2 GB, 2 executor 2 core 3 GB. Một Airflow pool `spark` với 1 slot đảm bảo không có hai job Spark lớn cùng chạy. Job nhỏ (đọc Postgres, metadata) chạy dạng pod Python thường, không qua Spark.
+- Mỗi job theo cùng một khuôn: đọc đầu vào theo cửa sổ → tính → **GX validate** → `replaceWhere` partition D → ghi số đo chạy (số dòng, thời gian) vào `aml_analysis.dq.dq_result`.
+- Danh tính job: mỗi DAG chạy bằng service account k8s riêng, ánh xạ sang danh tính máy (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); khoá MinIO và client secret Keycloak gắn theo danh tính đó.
+
+### 3.3 Chạy bù và chạy lại
+
+- Chạy bù: bật máy là Airflow tự chạy các ngày lỡ, tuần tự.
+- Chạy lại một khoảng ngày (đổi logic, sửa lỗi): `airflow dags backfill` với `--reset-dagruns`. Vì mọi job ghi đè partition nên không cần dọn dữ liệu trước.
+- Thử ngưỡng UC6: chạy lại riêng task UC3 trên một khoảng ngày, ghi vào `gold.threshold_experiment` thay vì `alert_raw` (tài liệu 02).
+
+### 3.4 Bảo trì bảng
+
+`OPTIMIZE` theo partition, kích thước file đích khoảng 128 MB, và `VACUUM` giữ 7 ngày, chạy trong `aml_weekly` theo từng catalog nguồn. Giữ 7 ngày nghĩa là time travel chỉ lùi được 7 ngày; tính tái lập của tập train dựa vào `trainset_manifest` (bảng được dựng lại và lưu riêng), không dựa vào time travel.
+
+### 3.5 Bộ phiên bản cho Spark 3.5
+
+Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính thức của Delta Lake.
+
+| Thành phần | Phiên bản | Lý do |
+|---|---|---|
+| Spark | **3.5.2** (Scala 2.12, Java 17) | Delta 3.3.x không chạy trên 3.5.1; chọn 3.5.2 để còn đường lên Delta 3.3 |
+| Delta Lake | 3.2.1 | Chạy được trên cả 3.5.1 và 3.5.2; Delta 3.3 được build trên Spark 3.5.3 |
+| Connector UC cho Spark (`unitycatalog-spark`) | 0.2.0 | Theo bảng của Delta, đây là bản UC đi cùng Delta 3.2.x |
+| hadoop-aws (S3A) | 3.3.4 | Khớp Hadoop mà Spark 3.5 được build cùng |
+| Spark Operator | Kubeflow Spark Operator | Apache Spark Kubernetes Operator 1.0 đã bỏ hỗ trợ Spark 3.5 (tìm ở phần trước) |
+| Kyuubi, GX, Feast, plugin DataHub | Bản hỗ trợ Spark 3.5 / PySpark 3.5 | Chưa chọn số cụ thể; chốt khi dựng image |
+
+**Xung đột phiên bản: Spark 3.5 và UC OSS 0.8.** Bảng tương thích của Delta cho thấy dòng Delta 3.x (Spark 3.5) chỉ đi cùng UC đến 0.2.1; từ UC 0.3 trở đi là Delta 4 và Spark 4. Trong khi đó quyết định D4 ở tài liệu 06 dựa vào **máy chủ** UC 0.8, vì provider OPA chỉ có từ 0.8. Như vậy hệ thống sẽ chạy connector 0.2.x (phía Spark) nói chuyện với máy chủ 0.8. Phần OPA nằm ở máy chủ nên không bị ảnh hưởng trực tiếp, nhưng việc connector cũ đọc, ghi và nhận khoá tạm từ máy chủ mới **chưa ai xác nhận là chạy được**. Ba hướng:
+
+| Hướng | Được | Mất |
+|---|---|---|
+| A. Spark 3.5.2 + connector 0.2.x + máy chủ UC 0.8 | Giữ Spark 3.5 và D4 | Rủi ro chưa kiểm; nếu hỏng thì phải đổi sang B hoặc C |
+| B. Spark 3.5.2 + máy chủ UC 0.2.x | Bộ phiên bản đã được công bố đi cùng nhau | Mất provider OPA trong UC; D4 phải sửa, quyền catalog chỉ còn ở extension Spark và MinIO |
+| C. Spark 4.x + bộ Delta 4 và UC mới | Khớp với máy chủ 0.8, gần với Databricks Free Edition | Bỏ lựa chọn Spark 3.5 |
+
+**Đã chốt (10/12/2026): hướng A.** Việc đầu tiên khi dựng image là chạy một job đọc và ghi một bảng qua UC 0.8, có cấp khoá tạm. Nếu hỏng thì quay lại chọn giữa B và C. D4 ở tài liệu 06 giữ nguyên.
+
+Ghi chú thêm: Databricks Free Edition là serverless với runtime mới, theo tôi biết là Spark 4 (chưa kiểm lại), nên code PySpark viết cho 3.5 cần tránh API đã bị bỏ ở Spark 4 để mang sang được.
+
+## 4. Lưu trữ
+
+![lưu trữ](../images/arch-04-storage.png)
+
+*Hình: bucket MinIO, catalog Unity Catalog và các kho khác*
+
+### 4.1 Ba loại kho
+
+| Kho | Chứa | Lý do |
+|---|---|---|
+| MinIO + Delta + UC OSS | Toàn bộ dữ liệu phân tích, nhãn, cấu hình, artifact mô hình, bằng chứng | Lakehouse; cùng mô hình với Databricks |
+| Postgres (một instance, nhiều database) | Metadata của Airflow, MLflow, Keycloak, UC, Feast registry, DataHub; `case_mgmt`; `model_gov` | Dữ liệu vận hành cần giao dịch, RLS, bốn mắt |
+| Kho nội bộ của DataHub | OpenSearch (tìm kiếm), Kafka (luồng metadata) | DataHub cần; không chứa dữ liệu nghiệp vụ |
+
+### 4.2 Bucket
+
+| Bucket | Nội dung | Ghi |
+|---|---|---|
+| `aml-landing` | File nguồn thô, bất biến | Replayer, DAG OpenSanctions |
+| `aml-bronze` | Schema `bronze` của hai catalog nguồn | `svc-pipeline` |
+| `aml-lake` | `silver`, `features`, `gold`, `ml`, `aml_analysis` | Theo ma trận tài liệu 06 |
+| `aml-labels` | `aml_labels.*`, gồm holdout 8 tuần | `svc-pipeline`; đọc: đo lường, huấn luyện, validator |
+| `aml-config` | `aml_shared.*` | `access_sync` sau khi pull request được duyệt |
+| `aml-audit` | Nhật ký truy cập, object lock | Các nguồn nhật ký |
+| `aml-mlflow` (mới) | Artifact MLflow | `svc-mlops`, `analyst` (dev) |
+| `aml-evidence` (mới) | Báo cáo kiểm định, bật versioning (tài liệu 07) | `validator` |
+
+Tách bucket theo mức nhạy cảm, không theo tầng: lý do là policy MinIO cấp ở mức bucket và prefix, và "chặn cứng nhãn bằng 403" (tài liệu 06) chỉ đáng tin khi nhãn ở bucket riêng.
+
+### 4.3 Catalog
+
+Giữ nguyên tài liệu 03: `aml_amlgentex`, `aml_ibm` (mỗi cái có `bronze`, `silver`, `features`, `gold`, `ml`), `aml_labels`, `aml_shared` (`config`, `reference`), `aml_analysis` (`reporting`, `evaluation`). Thêm vào `aml_analysis` hai schema mới: `dq` (kết quả chất lượng, mục 8) và `audit` (đã đề xuất ở tài liệu 06).
+
+### 4.4 Vòng đời dữ liệu
+
+| Dữ liệu | Giữ | Cách xoá |
+|---|---|---|
+| `aml-landing` | 30 ngày sau khi bronze nạp thành công | Lifecycle rule của MinIO |
+| Bronze | Toàn bộ (dữ liệu tổng hợp, không có người thật) | — |
+| Phiên bản Delta cũ | 7 ngày | `VACUUM` |
+| Artifact MLflow | Bản `ACTIVE` và `RETIRED` giữ vĩnh viễn; bản `REJECTED` 90 ngày | Script dọn theo `model_gov` |
+| Nhật ký (`aml-audit`) | Theo object lock | Không xoá được trong hạn khoá |
+
+Dữ liệu là tổng hợp nên không có nghĩa vụ xoá theo Luật 14/2022; nhưng thiết kế vẫn giữ chỗ cho việc đó (PII chỉ ở cột tên trong `silver.account_ext`, theo D2), để khi thay bằng dữ liệu thật thì biết phải xoá ở đâu.
+
+## 5. Serving
+
+![serving](../images/arch-05-serving.png)
+
+*Hình: bốn đường phục vụ từ gold*
+
+| Đường | Người dùng | Cách hoạt động | Kiểm soát quyền |
+|---|---|---|---|
+| Case API (FastAPI) + Postgres `case_mgmt` | `investigator`, `mlro` | UC5 đẩy case mới sang Postgres; điều tra viên đọc và ghi qua API; quyết định chảy ngược về gold (mục 2.5) | RLS + hàm `transition` (tài liệu 06) |
+| Kyuubi → Spark | `analyst`, `auditor` | SQL tương tác trên lakehouse | OPA + extension Spark: che cột, lọc dòng |
+| Superset (đề xuất mới) | `mlro`, `auditor` | Dashboard UC6, phân bố hạng rủi ro, chất lượng dữ liệu | Đăng nhập Keycloak; truy vấn đi qua Kyuubi nên extension vẫn áp dụng |
+| Bảng gold đọc trực tiếp | Job khác, Databricks Free Edition | Delta mẫu xuất ra để trình diễn | Danh tính máy |
+
+Hai điểm thiết kế:
+
+- **Superset phải đi qua Kyuubi, không đọc thẳng Delta.** Nếu Superset có khoá MinIO thì mọi che cột của OPA bị đi vòng. Kyuubi chạy Spark engine theo từng người dùng, nên tên người dùng của Superset phải được truyền xuống (impersonation). Khả năng này của kết nối Superset–Kyuubi **chưa kiểm chứng**; nếu không được, dashboard chỉ dùng bảng tổng hợp C6 qua một danh tính chung chỉ thấy C6.
+- **Không có API scoring.** Điểm của M1 được tính trong UC5 bằng bản `champion` và lưu cùng case. KServe đã được hoãn (P3).
+
+## 6. MLOps
+
+![MLOps](../images/arch-06-mlops.png)
+
+*Hình: từ feature đến scoring và giám sát*
+
+| Bước | Thành phần | Chi tiết |
+|---|---|---|
+| Feature | Bảng Delta `features.*` | Spark tính trong DAG ngày; Feast **không** tính feature |
+| Định nghĩa feature | Feast (registry ở Postgres, offline store Spark) | `feast apply` trong CI; không có feature server, không có online store |
+| Tập train | `get_historical_features` trong job Spark | Point-in-time join với độ trễ 1 ngày; ghi `ml.trainset_<model>_<version>` và dòng `trainset_manifest` |
+| Huấn luyện | Pod Python (LightGBM hoặc XGBoost) | Đọc tập train đã dựng; log run, metric, artifact vào MLflow |
+| Gate tự động | Task trong `model_train_submit` | PR-AUC tối thiểu, kiểm rò nhãn (T13), test dữ liệu |
+| Kiểm định và kích hoạt | Postgres `model_gov` (tài liệu 07) | `SUBMITTED` → `VALIDATED` (validator, holdout 8 tuần) → `ACTIVE` (alias `champion`) |
+| Scoring | UC5, danh tính `svc-case` | Tải mô hình theo alias `champion`, chấm điểm alert, lưu điểm và phiên bản mô hình cùng case |
+| Giám sát | DAG ngày | PSI từng feature (từ `features.feature_stats_daily`), phân bố điểm, alert rate → `gold.model_monitoring` |
+| Đánh giá chéo | UC6 | M1–M4 → `aml_analysis.evaluation.cross_domain_eval` |
+
+Ranh giới cần giữ: MLflow là **nơi lưu** mô hình và alias; **trạng thái quản trị** nằm ở `model_gov`. Nếu ai đó đặt alias bằng tay mà không qua `model_gov`, test G12 (tài liệu 07) phải bắt được.
+
+## 7. Xác thực và phân quyền
+
+Đã thiết kế đầy đủ ở tài liệu 06 và 07. Phần này chỉ tóm lại và nêu những gì module mới cần thêm.
+
+![kiến trúc phân quyền](../images/access-01-kien-truc.png)
+
+*Hình: kiến trúc phân quyền (từ tài liệu 06)*
+
+| Lớp | Thành phần | Quyết định gì |
+|---|---|---|
+| Danh tính | Keycloak (OIDC) | Người dùng đăng nhập; danh tính máy dùng client credentials; nhóm theo vai |
+| Quyết định dữ liệu | OPA | Bảng, cột, dòng, che cột; một nguồn cho cả UC và extension Spark |
+| Rào cứng | Policy MinIO, Postgres RLS | Danh tính máy chạm bucket nào; ai thấy case nào, bốn mắt |
+| Ứng dụng | Airflow, MLflow, Superset, DataHub | Quyền lấy từ nhóm Keycloak |
+| Nguồn sự thật | `policy.yaml` trong Git → DAG `access_sync` | Sinh cấu hình cho tất cả, phát hiện lệch |
+
+Việc module mới cần thêm vào `policy.yaml`:
+
+- **DataHub:** đăng nhập OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền. Client ingestion là một danh tính máy riêng `svc-metadata` (mới), chỉ ghi metadata, không đọc dữ liệu.
+- **Superset:** nhóm `mlro`, `auditor` xem dashboard; không ai có quyền SQL Lab trừ `analyst`.
+- **GX:** chạy trong job Spark bằng chính danh tính của job, nên không cần quyền riêng.
+
+Một rủi ro dễ bị bỏ qua: **DataHub có thể làm rò dữ liệu qua profiling**. Nguồn ingestion của DataHub có tuỳ chọn thu giá trị mẫu và thống kê cột. Nếu bật cho `aml_labels` hoặc cột tên khách hàng, DataHub trở thành một đường đọc nhãn và PII không qua OPA. Quy tắc: **tắt profiling và giá trị mẫu cho mọi nguồn**; DataHub chỉ chứa tên, schema, mô tả, lineage, kết quả kiểm tra. Thêm test G13 (mục 8.7).
+
+## 8. Quản trị dữ liệu và chất lượng dữ liệu
+
+![governance và DQ](../images/arch-07-dq-gov.png)
+
+*Hình: contract ODCS được lint trong CI và chuyển thành suite GX; kết quả và metadata đổ về DataHub*
+
+### 8.1 Phân vai giữa các công cụ
+
+| Câu hỏi | Công cụ |
+|---|---|
+| Schema, quy tắc chất lượng và metadata của bảng được định nghĩa ở đâu | Data contract theo chuẩn **ODCS v3** (Open Data Contract Standard), file YAML trong repo `aml-app`. Đây là nguồn duy nhất: DDL, `TableSpec`, suite GX, metadata DataHub, ERD và Excel đều sinh từ đây (chốt ngày 10/12/2026; chi tiết ở tài liệu 03) |
+| Contract có hợp lệ không, lần sửa này có phá vỡ người dùng không | **Data Contract CLI** chạy trong CI (`lint`, `changelog`) |
+| Dữ liệu ngày D có đúng không, có được công bố không | **GX Core**, chạy bên trong job Spark, với suite do **bộ chuyển ODCS → GX** sinh ra |
+| Bảng này là gì, ai sở hữu, nhạy cảm mức nào, đến từ đâu, chất lượng gần đây thế nào | **DataHub** |
+
+Contract là chỗ duy nhất người ta sửa, kể cả khi đổi cột của bảng. Data Contract CLI chỉ kiểm contract, không kiểm dữ liệu; GX kiểm dữ liệu nhưng không phải nơi định nghĩa quy tắc; DataHub chỉ hiển thị, không chặn pipeline.
+
+Vì sao dùng ODCS thay vì định dạng YAML tự đặt: ODCS là chuẩn mở của dự án Bitol thuộc Linux Foundation AI & Data, giấy phép Apache 2.0, nên có sẵn JSON Schema để lint, có công cụ đọc được (Data Contract CLI, nguồn `odcs` của DataHub), và người đọc portfolio nhận ra ngay định dạng. Vì sao vẫn giữ GX: đây là lựa chọn ban đầu, và DataHub có sẵn action nhận kết quả GX. Cái giá là phải tự viết bộ chuyển ODCS → GX (mục 8.3).
+
+### 8.2 Data contract theo ODCS v3
+
+Mỗi bảng, ở mọi tầng, có một file contract. Bảng lõi dùng chung cho hai nguồn có **một** file `contracts/<schema>/<table>.odcs.yaml`, khai báo cả hai catalog; bảng `_ext` và bảng chỉ một nguồn có file riêng `contracts/<schema>/<table>.<nguồn>.odcs.yaml`. Phiên bản ODCS hiện tại là v3.2.0. Ví dụ rút gọn cho bảng lõi `silver.transaction`:
+
+```yaml
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.transaction
+name: silver_transaction
+version: 1.0.0                    # phiên bản contract; đổi phá vỡ thì tăng số chính
+status: active
+domain: aml-core
+description:
+  purpose: Giao dịch đã chuẩn hoá, một dòng là một giao dịch, không có nhãn.
+  usage: Đầu vào cho features và UC1–UC4.
+team:
+  name: aml-platform
+  members:
+    - username: svc-pipeline
+      role: producer
+slaProperties:
+  - property: latency
+    value: 1
+    unit: d
+    element: transaction.business_date
+customProperties:
+  - property: catalogs          # sinh DDL cho cả hai catalog từ một contract
+    value: [aml_amlgentex, aml_ibm]
+  - property: kind
+    value: core
+  - property: zorder_by
+    value: [shard_id, from_account_key]
+  - property: gx_suite_name
+    value: silver_transaction
+schema:
+  - name: transaction
+    physicalName: transaction     # catalog lấy từ customProperties.catalogs
+    physicalType: table
+    logicalType: object
+    dataGranularityDescription: Một giao dịch
+    quality:
+      - id: rows_match_manifest
+        type: custom
+        engine: aml                # kiểm tra đặc thù của dự án, xem mục 8.3
+        implementation: |
+          check: row_count_vs_manifest
+          tolerance: 0
+        severity: error
+      - id: volume_vs_7d
+        type: custom
+        engine: aml
+        implementation: |
+          check: volume_vs_avg_7d
+          max_change_pct: 50
+        severity: warning
+      - id: no_label_columns       # T13
+        type: custom
+        engine: aml
+        implementation: |
+          check: no_label_columns
+        severity: error
+    properties:
+      - name: txn_id
+        logicalType: string
+        physicalType: string
+        required: true
+        unique: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        classification: C2
+      - name: business_date
+        logicalType: date
+        physicalType: date
+        required: true
+        partitioned: true
+        partitionKeyPosition: 1
+        classification: C2
+      - name: amount
+        logicalType: number
+        physicalType: decimal(18,4)
+        required: true
+        classification: C2
+        quality:
+          - id: amount_non_negative
+            type: sql
+            query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+            mustBe: 0
+            severity: error
+      - name: payment_type
+        logicalType: string
+        physicalType: string
+        required: true
+        classification: C2
+        quality:
+          - id: payment_type_valid
+            metric: invalidValues
+            arguments:
+              validValues: [CASH, WIRE, ACH, CARD, CHEQUE, CRYPTO, REINVEST]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+```
+
+Ghi chú về ví dụ:
+
+- Các trường `apiVersion`, `kind`, `team`, `slaProperties`, `customProperties`, `schema`, `properties`, `quality` với `metric`, `type: sql`, `type: custom` kèm `engine` và `implementation` đều lấy theo tài liệu chuẩn ODCS. Danh sách `validValues` của `payment_type` chỉ là ví dụ minh hoạ; danh sách thật lấy từ tài liệu 03.
+- `classification` trong ODCS là chuỗi tự do; dự án dùng đúng mã C0–C6 của tài liệu 06 để bộ sinh `policy.yaml` và DataHub đọc chung một giá trị.
+- `severity: error` nghĩa là **chặn**, giá trị khác nghĩa là **cảnh báo**. Đây là quy ước của dự án, không phải quy định của ODCS.
+- `engine: aml` là tên tự đặt cho các kiểm tra đặc thù. Tôi chưa xác nhận JSON Schema của ODCS có giới hạn giá trị `engine` hay không; `datacontract lint` sẽ cho biết ngay lần chạy đầu. Nếu bị giới hạn thì đổi sang `type: custom`, `engine: greatExpectations` với một expectation tự viết.
+
+**Trong CI (GitHub Actions, repo `aml-app`):**
+
+1. `datacontract lint` cho mọi file `.odcs.yaml` thay đổi: sai cấu trúc thì pull request không merge được.
+2. `datacontract changelog <bản trên main> <bản trong PR>`: liệt kê thay đổi. Nếu có thay đổi phá vỡ (bỏ cột, đổi kiểu, nới `required`) mà số phiên bản chính không tăng, CI fail.
+3. Chạy các bộ sinh từ contract: DDL Unity Catalog, `TableSpec`, suite GX; kiểm các file sinh ra khớp với bản đã commit (để review được trong PR).
+4. Kiểm DDL thật trong UC khớp phần `schema` của contract (tầng B của CI, trên Docker Compose).
+5. `datacontract export --format html`: trang tài liệu cho từng bảng, tuỳ chọn.
+
+Data Contract CLI **không** dùng lệnh `test` ở dự án này: việc kiểm dữ liệu là của GX.
+
+### 8.3 Bộ chuyển ODCS → GX (tự viết)
+
+Một module Python nhỏ trong `aml-app`: đọc file ODCS, sinh một `ExpectationSuite` của GX 1.x cho mỗi bảng, lưu thành JSON cạnh contract. Job Spark nạp suite đã sinh, không đọc ODCS lúc chạy, nên lỗi của bộ chuyển lộ ra ở CI chứ không ở pipeline.
+
+| ODCS | Expectation GX | Ghi chú |
+|---|---|---|
+| Danh sách `properties` | `ExpectTableColumnsToMatchSet` | Thêm cột lạ hay thiếu cột đều chặn |
+| `physicalType` | `ExpectColumnValuesToBeOfType` | Đối chiếu kiểu Spark (`decimal(18,4)`, `date`…) |
+| `required: true` | `ExpectColumnValuesToNotBeNull` | |
+| `unique: true` hoặc khoá chính một cột | `ExpectColumnValuesToBeUnique` | Delta không thực thi khoá, nên đây là nơi duy nhất kiểm khoá |
+| Khoá chính nhiều cột, hoặc `metric: duplicateValues` với `arguments.properties` | `ExpectCompoundColumnsToBeUnique` | |
+| `metric: nullValues`, `unit: percent` | `ExpectColumnValuesToNotBeNull` với `mostly` | `mostly = 1 − ngưỡng/100` |
+| `metric: invalidValues` + `arguments.validValues` | `ExpectColumnValuesToBeInSet` | |
+| `metric: invalidValues` + `arguments.pattern` | `ExpectColumnValuesToMatchRegex` | |
+| `metric: rowCount` + `mustBeBetween` | `ExpectTableRowCountToBeBetween` | |
+| `type: sql` | `UnexpectedRowsExpectation` với câu truy vấn đã thay `{object}`, `{property}` | Chỉ nhận dạng "đếm dòng sai phải bằng 0"; dạng khác thì bộ chuyển báo lỗi |
+| `type: custom`, `engine: greatExpectations` | Đưa thẳng `implementation` vào suite | |
+| `type: custom`, `engine: aml` | Hàm Python của dự án (khớp manifest, khối lượng 7 ngày, rò nhãn) | Chạy cạnh suite GX, kết quả ghi cùng vào `dq_result` |
+| `type: text` | Bỏ qua | Chỉ là mô tả cho người đọc |
+| `severity` | Mức chặn hoặc cảnh báo | Lưu trong `meta` của từng expectation |
+| `id` của quy tắc | `meta.rule_id` | Để `dq_result` và DataHub truy ngược về contract |
+
+Quy tắc của bộ chuyển: **gặp thứ không hiểu thì báo lỗi, không bỏ qua**. Một quy tắc trong contract mà âm thầm không được kiểm là tệ hơn không có quy tắc, vì ai đọc contract cũng tưởng nó đang được kiểm.
+
+Tên lớp expectation ở bảng trên là theo GX 1.x như tôi biết; `UnexpectedRowsExpectation` và cách GX 1.x xử lý `mostly` cần kiểm lại khi viết bộ chuyển.
+
+### 8.4 Các loại kiểm tra
+
+| Loại | Ví dụ | Mức mặc định |
+|---|---|---|
+| Schema | Cột, kiểu khớp `properties` của contract | Chặn |
+| Đầy đủ | Không null ở khoá, số tiền | Chặn |
+| Duy nhất | Khoá chính (Delta không thực thi khoá) | Chặn |
+| Miền giá trị | `CHECK` của danh mục, tiền ≥ 0 | Chặn |
+| Tham chiếu | `account_key` trong transaction có trong account | Cảnh báo |
+| Đối soát | Bronze ↔ silver: số dòng; landing ↔ bronze: khớp manifest | Chặn |
+| Khối lượng | Số dòng so với trung bình 7 ngày | Cảnh báo |
+| Độ tươi | Partition D tồn tại trước giờ đã hẹn | Cảnh báo (chạy riêng hằng ngày) |
+| Rò nhãn | Bảng features, gold khối phát hiện không có cột nhãn (T13) | Chặn |
+| Phân phối | PSI feature (dùng lại `feature_stats_daily`) | Cảnh báo; thuộc giám sát mô hình |
+
+Nguyên tắc chọn mức: **chặn** khi dữ liệu sai sẽ làm sai số đo của UC6 hoặc quyết định điều tra; **cảnh báo** khi chỉ là bất thường cần người xem.
+
+### 8.5 Cổng chất lượng trong job
+
+1. Job tính DataFrame kết quả cho ngày D.
+2. Chạy suite GX trên DataFrame đó (chưa ghi gì).
+3. Có lỗi mức chặn: task fail, **partition D cũ giữ nguyên**, kết quả lỗi vẫn ghi vào `dq_result`. Các task sau không chạy vì phụ thuộc.
+4. Chỉ có cảnh báo: ghi đè partition D, ghi cảnh báo.
+5. Với bảng có tuỳ chọn quarantine (ví dụ giao dịch thiếu `account_key`): dòng lỗi tách sang `aml_analysis.dq.dq_quarantine_<table>`, phần còn lại đi tiếp. Mặc định **không** bật quarantine, vì dữ liệu AML thiếu một phần dễ dẫn đến bỏ sót alert mà không ai biết; chỉ bật cho bảng nào bạn chấp nhận điều đó.
+
+Validate trên DataFrame trước khi ghi đơn giản hơn ghi vào bảng tạm rồi đổi tên, và đủ cho `replaceWhere`. Cái giá: DataFrame được tính hai lần (một lần validate, một lần ghi) nếu không `cache`; với bảng lớn của IBM nên `persist` trước khi validate.
+
+### 8.6 Bảng kết quả chất lượng (mới)
+
+`aml_analysis.dq.dq_result`, grain: một kiểm tra trên một bảng trong một lần chạy.
+
+| Cột | Ý nghĩa |
+|---|---|
+| `table_name`, `business_date`, `run_id` | Bảng, ngày, lần chạy |
+| `check_type`, `engine`, `level` | Loại kiểm tra, công cụ chạy (`gx` hoặc `aml`), mức chặn hay cảnh báo |
+| `success`, `observed_value`, `expected`, `unexpected_count`, `published` | Kết quả, và partition có được ghi sau cổng hay không |
+| `contract_id`, `contract_version`, `rule_id` | Contract, phiên bản, và `id` của quy tắc trong contract (truy ngược được quy tắc nào sinh ra kiểm tra này) |
+| `checked_at` | Thời điểm |
+
+Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn cho DataHub nếu action của GX không dùng được (mục 8.8).
+
+### 8.7 DataHub: lấy metadata từ đâu
+
+| Loại metadata | Nguồn | Cách |
+|---|---|---|
+| Dataset, schema | UC OSS | Script `metadata_sync` gọi REST API của UC OSS, đẩy vào DataHub bằng SDK Python |
+| Owner, domain, mô tả, tag C0–C6 | Contract ODCS (`team`, `domain`, `description`, `classification`) + `policy.yaml` | Cùng script, đọc file ODCS trong Git |
+| Bản thân contract | File ODCS | Nguồn `odcs` của DataHub, **chỉ khi** nó ra khỏi beta (mục 8.8) |
+| Lineage bảng và cột | Job Spark | Plugin Spark của DataHub (dựa trên OpenLineage) gắn vào image Spark |
+| Pipeline, task, lần chạy | Airflow | Plugin Airflow của DataHub |
+| Kết quả kiểm tra | GX | `DataHubValidationAction` cho GX 1.x, hoặc script đọc `dq_result` |
+| Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
+| Thuật ngữ nghiệp vụ | Glossary YAML trong Git | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
+
+Vì sao không dùng nguồn `unity-catalog` có sẵn của DataHub: theo tài liệu của DataHub, nguồn này được viết cho Databricks và cấu hình cần `workspace_url` và `warehouse_id` của một workspace Databricks, nên nhiều khả năng không chạy với UC OSS. Tôi **chưa thử**; nếu nó chạy được thì bỏ script tự viết. Khi chuyển lên Databricks Free Edition thì dùng chính nguồn này.
+
+Rủi ro lớn nhất của module này là **tên định danh (URN) không khớp**. Plugin Spark có thể gọi bảng theo đường dẫn S3 (`s3a://aml-lake/...`) trong khi script metadata gọi theo tên `catalog.schema.table`. Khi đó DataHub hiện hai dataset khác nhau cho cùng một bảng và lineage bị đứt. Việc đầu tiên khi dựng module là chạy một job, xem DataHub nhận URN gì, rồi cho script metadata sinh đúng URN đó.
+
+Kiểm thử âm thêm cho module này:
+
+| # | Danh tính | Hành động | Kết quả đúng |
+|---|---|---|---|
+| G13 | Người dùng DataHub bất kỳ | Xem giá trị mẫu hoặc thống kê cột của `aml_labels.*` hoặc `customer_name` | Không có dữ liệu (profiling tắt) |
+| G14 | `investigator` | Đăng nhập DataHub | Từ chối |
+| G15 | `svc-metadata` | Đọc một bảng dữ liệu qua Spark hoặc MinIO | Từ chối |
+| G16 | Job bất kỳ | Ghi partition khi GX báo lỗi mức chặn | Partition cũ giữ nguyên |
+
+### 8.8 Tình trạng tích hợp GX với DataHub
+
+Tài liệu DataHub ghi plugin `acryl-datahub-gx-plugin` có lớp `DataHubValidationAction` riêng cho GX 1.x (`datahub_gx_plugin.action_v1`) và hỗ trợ engine Spark; nhưng phần ghi chú về Spark nói việc kiểm thử với Spark là trên GX 0.18. Nghĩa là tổ hợp GX 1.x + Spark DataFrame + DataHub **chưa chắc chạy**. Phương án dự phòng đã nằm sẵn trong thiết kế: GX luôn ghi `dq_result`, và `metadata_sync` đọc bảng này rồi đẩy assertion vào DataHub bằng SDK.
+
+Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọc file ODCS v3.0–v3.2, nhưng mô hình hoá mỗi contract thành một dataset logic, và loại dataset này chỉ hiện trên giao diện khi bật cờ `LOGICAL_MODELS_ENABLED` (mặc định tắt, đang beta). API tạo data contract của DataHub chỉ có ở bản Cloud. Vì vậy ở bản Core, dự án chỉ đẩy **metadata lấy từ contract** (owner, mô tả, phân loại) và **kết quả kiểm tra**, không đẩy bản thân contract; khi nguồn `odcs` ổn định thì thêm sau.
+
+## 9. Những phần còn thiếu mà tôi bổ sung
+
+| Phần | Vì sao cần | Đề xuất tối thiểu |
+|---|---|---|
+| Giám sát hệ thống | Không biết job chết vì hết RAM hay vì dữ liệu | kube-prometheus-stack (đã ở P2); thêm dashboard: thời gian chạy DAG, số ngày đang tụt lại, bộ nhớ executor, kết quả GX |
+| Cảnh báo | Bạn không ngồi canh | Airflow gửi thông báo khi DAG fail (email hoặc Telegram); chỉ cảnh báo khi task fail và khi ngày tụt quá 2 ngày |
+| Sao lưu và khôi phục | Một node, một ổ đĩa; hỏng là mất hết | `mc mirror` MinIO (trừ `aml-landing`) và `pg_dump` mọi database ra ổ ngoài cụm, hằng ngày; thử khôi phục một lần |
+| Quản lý secret | Khoá MinIO, client secret Keycloak nằm trong repo gitops | Sealed Secrets (đã chốt); xoay khoá MinIO theo danh tính máy khi thu hồi |
+| Môi trường dev | Không thử code trên prod | Docker Compose với dữ liệu mẫu nhỏ (tầng B của CI); chỉ `analyst` có quyền ở dev |
+| Data contract | DQ và catalog cần một nguồn định nghĩa chung | ODCS v3 + Data Contract CLI, mục 8.2 |
+| Cam kết thời gian | "Xong lúc nào" quyết định cảnh báo độ tươi | Gold của ngày D có trước 9 giờ sáng D+1 khi máy bật; không cam kết khi máy tắt |
+| Sổ tay vận hành | Khi lỗi cần biết làm gì | Một trang cho mỗi lỗi hay gặp: gate chặn, Spark hết RAM, OPA không trả lời, DataHub không nhận lineage |
+| Tài liệu kiến trúc quyết định (ADR) | Nhiều quyết định đã đổi qua lại (Ranger → OPA, tự động → kiểm định) | Mỗi quyết định một file ngắn trong repo; bảng D1–D6, Q1–Q4 hiện có là điểm bắt đầu |
+
+## 10. Ngân sách tài nguyên
+
+Con số dưới đây là **ước lượng của tôi, chưa đo**, trừ DataHub có dẫn nguồn.
+
+| Nhóm | RAM ước lượng |
+|---|---|
+| Nền: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
+| Airflow (scheduler, API server, triggerer) | 2 GB |
+| MLflow, Kyuubi server (engine tính vào Spark) | 1 GB |
+| Giám sát (Prometheus, Grafana) | 1,5–2 GB |
+| Superset | 1 GB |
+| DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
+| Một job Spark (driver + 2 executor) | 8 GB |
+| **Tổng** | **khoảng 22–26 GB** |
+
+Về DataHub: trang hỗ trợ của DataHub khuyến nghị tối thiểu 8 GB RAM cho Docker khi chạy bản quickstart, và một người dùng báo bản 0.12.1 dùng hơn 5 GB một chút. Đây là thành phần nặng nhất sau Spark.
+
+Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **vừa đủ, không dư**. Ba cách giữ an toàn:
+
+1. Đặt `.wslconfig` giới hạn bộ nhớ WSL2 rõ ràng (ví dụ 26 GB) và đặt `requests`/`limits` cho mọi pod.
+2. Khi chạy backfill lớn trên IBM, hạ DataHub và Superset về 0 replica. Lineage của các job chạy lúc DataHub tắt sẽ không được ghi (plugin Spark gửi thẳng đến DataHub); chấp nhận điều này cho backfill, hoặc chạy lại `metadata_sync` để ít nhất có dataset và schema.
+3. Nếu vẫn thiếu, bỏ Superset trước (Grafana đọc `dq_result` và `rule_performance` qua Postgres xuất bản tổng hợp), rồi mới cân nhắc DataHub.
+
+## 11. Chưa kiểm chứng
+
+| Điểm | Ảnh hưởng nếu sai | Cách kiểm |
+|---|---|---|
+| Nguồn `unity-catalog` của DataHub chạy với UC OSS | Không sao: đã có script tự viết | Thử một recipe trỏ vào UC OSS |
+| URN của plugin Spark khớp tên trong catalog | Lineage đứt | Chạy một job, xem URN |
+| GX 1.x + Spark + action DataHub | Mất hiển thị kết quả trên DataHub | Dùng phương án `dq_result` |
+| `engine: aml` hợp lệ theo JSON Schema của ODCS | Phải đổi cách khai báo kiểm tra đặc thù | Chạy `datacontract lint` với file mẫu |
+| Data Contract CLI chạy được trong CI với ODCS v3.2 | Mất lint và bắt thay đổi phá vỡ | Chạy trên một contract mẫu |
+| Superset → Kyuubi truyền đúng người dùng | Dashboard đi vòng OPA | Test với `auditor` và một cột bị che |
+| Connector UC 0.2.x (Spark 3.5) làm việc với máy chủ UC 0.8 | Phải đổi hướng B hoặc C ở mục 3.5 | Job đọc–ghi một bảng qua UC, có cấp khoá tạm |
+| Bộ jar Spark 3.5.2 + Delta 3.2.1 + connector UC + OPA extension + plugin DataHub cùng chạy | Không chạy được gì | Dựng image trước tiên |
+| Bản Kubeflow Spark Operator nào dùng spark-submit 3.5 | Phải tự build image operator | Đọc ma trận phiên bản của operator |
+| Hình dạng input OPA của UC OSS 0.8, quyền alias của MLflow OSS | Đã nêu ở tài liệu 06, 07 | Như tài liệu đó |
+| Ngân sách RAM ở mục 10 | Pod bị OOM | Đo bằng Prometheus sau khi dựng nền |
+
+## 12. Các đề xuất đã duyệt (10/12/2026)
+
+| Đề xuất | Đã áp dụng vào |
+|---|---|
+| Bucket mới `aml-mlflow`, `aml-evidence` | Tài liệu 06 (bảng bucket) |
+| Schema `aml_analysis.dq` (`dq_result`, `dq_quarantine_<table>` khi bật), bảng `aml_shared.config.ingest_watermark` | Tài liệu 03, 04, hai file Excel, hai file SQL |
+| Danh tính máy `svc-metadata`, `svc-mlops` | Tài liệu 06 (mục 2.2, ma trận máy) |
+| Công cụ mới: DataHub, GX Core, Data Contract CLI (chỉ trong CI), Superset | Tài liệu này; quyền ở tài liệu 06 |
+| Phiên bản: hướng A | Mục 3.5 |
+| Quyền DataHub, Superset, `svc-metadata`; test G13–G16 | Tài liệu 06 |
+| Từ tài liệu 07: vai `validator`, holdout 8 tuần vào C5 và cách chặn, dòng "lên `champion`" ở bảng bốn mắt, G1–G12, schema Postgres `model_gov` | Tài liệu 06, 07, 03, 04 |
+| Contract ODCS là nguồn gốc của schema bảng | Mục 8.2, tài liệu 03, 04 |
+| Sửa khoá ngoại tham chiếu khoá chính nhiều cột | Hai file SQL |
+
+## Nguồn
+
+- Open Data Contract Standard (ODCS), bản v3.2.0: https://bitol-io.github.io/open-data-contract-standard/latest/home
+- ODCS: schema, chất lượng dữ liệu, ví dụ đầy đủ: https://bitol-io.github.io/open-data-contract-standard/latest/data-quality/
+- Data Contract CLI: https://github.com/datacontract/datacontract-cli
+- DataHub nguồn ODCS (beta, cần cờ `LOGICAL_MODELS_ENABLED`): https://docs.datahub.com/docs/generated/ingestion/sources/odcs
+
+- Bảng tương thích Delta Lake với Spark và Unity Catalog: https://docs.delta.io/releases/
+- Delta Lake 3.3 build trên Spark 3.5.3: https://delta.io/blog/delta-lake-3-3
+- Delta 3.3 với Spark 3.5.1 (lỗi NoClassDefFoundError): https://docs.acceldata.io/odp/documentation/delta-lake-with-spark
+- Kubeflow Spark Operator: https://github.com/kubeflow/spark-operator
+
+- DataHub Great Expectations plugin: https://docs.datahub.com/docs/metadata-ingestion-modules/gx-plugin
+- DataHub tích hợp Great Expectations (ghi chú phiên bản Spark): https://docs.datahub.com/docs/metadata-ingestion/integration_docs/great-expectations
+- DataHub nguồn Databricks / Unity Catalog: https://docs.datahub.com/docs/generated/ingestion/sources/databricks
+- DataHub nguồn Delta Lake (có `aws_endpoint_url` cho MinIO): https://docs.datahub.com/docs/generated/ingestion/sources/delta-lake
+- DataHub và OpenLineage, plugin Spark: https://docs.datahub.com/docs/lineage/openlineage
+- DataHub: yêu cầu tài nguyên Docker: https://support.datahub.com/hc/en-us/articles/41912048523163-Docker-Compose-Deployment-Issues
+- Diễn đàn DataHub, RAM thực tế bản quickstart: https://forum.datahubproject.io/t/recommended-vm-specs-for-deploying-datahub-for-a-poc/755

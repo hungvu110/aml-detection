@@ -1,0 +1,7 @@
+count,type,min_accounts,max_accounts,bank_id
+5000,single,2,2,
+5000,fan_out,5,15,
+5000,fan_in,5,15,
+5000,forward,3,3,
+5000,mutual,2,2,
+5000,periodical,2,2,

@@ -1,0 +1,80 @@
+# Source data (read-only, large) and generated staging (reproducible from configs/datagen.yaml)
+dataset/
+_gen/
+
+# Secrets: MinIO keys etc. come from environment variables, never from files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Data files that must not be committed by accident
+*.parquet
+*.csv.gz
+
+# AMLGentex checkout and experiment outputs (cloned separately)
+AMLGentex/
+configs/amlgentex/*/spatial/
+configs/amlgentex/*/temporal/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# More secrets and credentials
+*.p12
+*.pfx
+*.jks
+credentials*
+.aws/
+kubeconfig*
+*.kubeconfig
+secrets/
+
+# Local dry-run landing, big downloads and archives (OpenSanctions dumps, IBM files)
+landing_local/
+*.ftm.json
+*.json.gz
+*.csv.zip
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Logs and background-job output
+*.log
+nohup.out
+
+# Coverage and test artifacts
+.coverage.*
+coverage.xml
+.tox/
+.nox/
+.hypothesis/
+
+# Notebooks, local databases, agent/tool state
+.ipynb_checkpoints/
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+.claude/
+.claude-flow/
+.uv-cache/

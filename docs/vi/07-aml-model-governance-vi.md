@@ -1,0 +1,168 @@
+# AML: Quản trị mô hình ở mức tối thiểu
+
+Tài liệu 07, nối tiếp tài liệu 06 (phân quyền). Mục tiêu: đủ để chứng minh **người làm ra mô hình không phải người kiểm định nó**, và **mô hình chỉ chạy sau khi được kiểm định**, mà không thêm hệ thống mới. Các thay đổi kéo theo ở tài liệu khác đã được duyệt và áp dụng ngày 10/12/2026 (mục 7).
+
+## 1. Quyết định đã chốt
+
+| # | Câu hỏi | Quyết định |
+|---|---|---|
+| Q1 | Mô hình nào chịu quản trị | M1 đến M4 |
+| Q2 | Quá hạn kiểm định lại | Chỉ gắn cờ, không chặn |
+| Q3 | Tập kiểm định ngoài thời gian (holdout) | 8 tuần dữ liệu cuối, chỉ validator đọc được |
+| Q4 | Rule và ngưỡng (R1…) | Chưa đưa vào quy trình này |
+
+Về nguồn khung: ý tưởng "effective challenge" (người kiểm định độc lập với người phát triển) đến từ hướng dẫn SR 11-7. Theo các bản tóm tắt của EY và IBM, SR 11-7 đã được thay bằng SR 26-2 (tháng 4/2026); **tôi chưa đọc văn bản gốc**, nên tài liệu chỉ dùng nguyên tắc chung: kiểm định độc lập và giám sát liên tục. Quy định của NHNN **chưa được kiểm tra**.
+
+## 2. Vai trò: một vai mới, một danh tính máy mới
+
+| Vai | Làm gì | Tài liệu 06 | Ghi chú |
+|---|---|---|---|
+| Developer | Xây feature, huấn luyện, nộp mô hình | `analyst` (có sẵn) | Không đọc holdout |
+| Validator | Kiểm định độc lập; kết luận đạt hoặc không đạt | **Nhóm mới `validator`** | Đọc được holdout; kết luận của validator **cũng là phê duyệt** |
+| `svc-mlops` | Huấn luyện theo lịch, chạy gate, kích hoạt bản đã kiểm định, giám sát | **Danh tính máy mới** | Chỉ danh tính này được ghi alias `champion` |
+| `auditor` | Đọc toàn bộ vết | `auditor` (có sẵn) | Không đổi |
+
+Hai thứ đã bỏ so với bản đầu: vai **approver** riêng (kết luận của validator đã là phê duyệt) và vai **owner** (chỉ cần một người chịu trách nhiệm, ghi ở tài liệu; không cần quyền kỹ thuật). Cái mất đi: không còn một chữ ký thứ hai ở phía nghiệp vụ. Nếu sau này cần, thêm lại bằng một trạng thái `APPROVED` và một vai, không phải làm lại thiết kế.
+
+Dòng "mô hình lên `champion`: `analyst` đề xuất, `mlro` duyệt" ở bảng 4.3 của tài liệu 06 sẽ đổi thành "`analyst` nộp, `validator` kiểm định, `svc-mlops` kích hoạt" (mục 7).
+
+## 3. Vòng đời
+
+![vòng đời mô hình](../images/governance-01-vong-doi-model.png)
+
+*Hình: vòng đời một phiên bản mô hình · ai được chuyển trạng thái nào*
+
+| Bước | Trạng thái | Ai | Điều kiện |
+|---|---|---|---|
+| 1 | `DRAFT` | Developer | Huấn luyện; `trainset_manifest` ghi đầu vào |
+| 2 | `SUBMITTED` | Developer | Test tự động đạt (gồm kiểm tra không rò rỉ nhãn, T13); khoá hash artifact và `run_id` MLflow, từ đây không đổi |
+| 3 | `VALIDATED` hoặc `REJECTED` | Validator (khác developer) | Tái tạo kết quả từ hash đã khoá; chấm trên holdout 8 tuần; ghi báo cáo vào MinIO, đường dẫn lưu trong `report_uri` (bắt buộc) |
+| 4 | `ACTIVE` | `svc-mlops` | Chỉ từ `VALIDATED`; hash phải khớp bản đã khoá; gán alias `champion`; bản cũ thành `RETIRED` |
+| 5 | Giám sát | `svc-mlops` | Ghi `gold.model_monitoring` như hiện có; quá 12 tháng kể từ lúc kiểm định thì hiện cờ ở view |
+| 6 | Rollback | `svc-mlops` | Đưa bản `RETIRED` về `ACTIVE`; vì `RETIRED` chỉ đến được từ `ACTIVE`, bản đó chắc chắn từng được kiểm định |
+
+**Holdout 8 tuần** (Q3): 8 tuần cuối, không dùng khi huấn luyện hay chọn ngưỡng; chứa nhãn nên thuộc nhóm nhạy cảm nhất (C5), đặt trong catalog nhãn, chỉ validator đọc được. Mỗi chu kỳ kiểm định lại lấy một holdout mới, vì holdout dùng lặp lại sẽ dần bị "lộ".
+
+**Không có** các thứ sau, cố ý: chạy song song (shadow), tự hạ mô hình khi drift, tầng rủi ro (tier), bảng phát hiện/phê duyệt riêng, khoá đối tượng cho bằng chứng. Mỗi thứ là một trạng thái hoặc một bảng nữa; thêm khi có nhu cầu thật.
+
+## 4. Một bảng, một hàm trên Postgres (đã chạy thử)
+
+Cùng mẫu với vòng đời case ở tài liệu 06 (mục 7.3): role chỉ có `SELECT`, mọi chuyển trạng thái đi qua một hàm `SECURITY DEFINER`.
+
+```sql
+CREATE SCHEMA IF NOT EXISTS model_gov;
+
+CREATE TABLE model_gov.model_version (
+    model_id        text NOT NULL,
+    version         int  NOT NULL,
+    status          text NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN ('DRAFT','SUBMITTED','VALIDATED','REJECTED','ACTIVE','RETIRED')),
+    developer       text NOT NULL,
+    validator       text,
+    artifact_sha256 text,          -- hash artifact, khoá lúc nộp
+    report_uri      text,          -- báo cáo kiểm định (file trong MinIO)
+    validated_at    date,
+    PRIMARY KEY (model_id, version),
+    CONSTRAINT validator_not_developer CHECK (validator IS NULL OR validator <> developer)
+);
+CREATE UNIQUE INDEX one_active_per_model ON model_gov.model_version (model_id) WHERE status = 'ACTIVE';
+
+ALTER TABLE model_gov.model_version ENABLE ROW LEVEL SECURITY;
+CREATE POLICY see_all ON model_gov.model_version FOR SELECT USING (true);
+
+CREATE ROLE role_developer NOLOGIN;
+CREATE ROLE role_validator NOLOGIN;
+CREATE ROLE role_mlops     NOLOGIN;
+CREATE ROLE role_auditor   NOLOGIN;
+GRANT USAGE  ON SCHEMA model_gov TO role_developer, role_validator, role_mlops, role_auditor;
+GRANT SELECT ON model_gov.model_version TO role_developer, role_validator, role_mlops, role_auditor;
+
+-- Chỉ gắn cờ, không chặn: bản ACTIVE đã kiểm định quá 12 tháng thì hiện ở view này.
+CREATE VIEW model_gov.v_revalidation_overdue AS
+SELECT model_id, version, validated_at,
+       validated_at + interval '12 months' AS due_on,
+       validated_at + interval '12 months' < current_date AS overdue
+FROM model_gov.model_version WHERE status = 'ACTIVE';
+GRANT SELECT ON model_gov.v_revalidation_overdue TO role_developer, role_validator, role_mlops, role_auditor;
+
+CREATE OR REPLACE FUNCTION model_gov.transition(p_model text, p_version int, p_to text,
+                                                p_sha text DEFAULT NULL, p_report text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = model_gov, pg_temp
+AS $$
+DECLARE
+    v model_version%ROWTYPE;
+    a text := current_setting('app.user_id');
+    r text := replace(current_setting('role'), 'role_', '');
+BEGIN
+    SELECT * INTO v FROM model_version WHERE model_id = p_model AND version = p_version FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'model % v% not found', p_model, p_version; END IF;
+
+    IF NOT (
+        (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
+        (r = 'validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED','REJECTED')
+                         AND a <> v.developer AND p_report IS NOT NULL) OR
+        (r = 'mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
+        (r = 'mlops'     AND v.status = 'RETIRED'   AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR  -- rollback
+        (r = 'mlops'     AND v.status = 'ACTIVE'    AND p_to = 'RETIRED')
+    ) THEN
+        RAISE EXCEPTION 'transition % -> % not allowed for role % (actor %)', v.status, p_to, r, a;
+    END IF;
+
+    IF p_to = 'ACTIVE' THEN  -- bản ACTIVE cũ rời đi
+        UPDATE model_version SET status = 'RETIRED' WHERE model_id = p_model AND status = 'ACTIVE';
+    END IF;
+
+    UPDATE model_version SET
+        status          = p_to,
+        artifact_sha256 = CASE WHEN p_to = 'SUBMITTED' THEN p_sha ELSE artifact_sha256 END,
+        validator       = CASE WHEN v.status = 'SUBMITTED' THEN a ELSE validator END,
+        report_uri      = CASE WHEN v.status = 'SUBMITTED' THEN p_report ELSE report_uri END,
+        validated_at    = CASE WHEN v.status = 'SUBMITTED' THEN current_date ELSE validated_at END
+     WHERE model_id = p_model AND version = p_version;
+END $$;
+
+REVOKE ALL ON FUNCTION model_gov.transition(text,int,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION model_gov.transition(text,int,text,text,text)
+      TO role_developer, role_validator, role_mlops;
+```
+
+Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện của hàm, và trong chỉ mục duy nhất một bản `ACTIVE` mỗi mô hình. Quá hạn kiểm định lại **không** nằm trong hàm, đúng quyết định Q2. Giới hạn: bản mẫu chưa có nhật ký kiểm toán riêng; dùng nhật ký Postgres chung của tài liệu 06.
+
+## 5. Ánh xạ sang các thành phần
+
+| Thành phần | Việc phải làm |
+|---|---|
+| Keycloak | Thêm nhóm `validator`; thêm client máy `svc-mlops` |
+| OPA / MinIO | Holdout chỉ cho `validator`: OPA lọc dòng với `analyst`, MinIO chặn prefix với `svc-mlops` (tài liệu 06, mục 6.5); bucket bằng chứng bật versioning |
+| MLflow | Chỉ `svc-mlops` ghi alias `champion`. Quyền theo alias của MLflow OSS **chưa kiểm chứng**; nếu không có, chặn ở DAG và bằng test G12 |
+| Airflow | Hai DAG mới: `model_train_submit` (train, gate, nộp) và `model_promote` (thấy bản `VALIDATED` thì kích hoạt). Giám sát dùng DAG sẵn có |
+| Postgres | Schema `model_gov` như mục 4 |
+
+## 6. Kiểm thử âm
+
+G1 đến G10 **đã chạy thật trên Postgres 16** với bản mẫu ở mục 4 (19 kiểm tra gồm cả đường đi đúng; tất cả đạt). G11 và G12 chưa chạy.
+
+| # | Danh tính | Hành động | Kết quả đúng | Đã chạy |
+|---|---|---|---|---|
+| G1 | Developer | Tự kiểm định mô hình mình nộp | Lỗi `transition` | Có |
+| G2 | Developer | `UPDATE` trực tiếp trạng thái | Từ chối | Có |
+| G3 | Validator | Kiểm định bản chưa nộp (`DRAFT`) | Lỗi `transition` | Có |
+| G4 | `svc-mlops` | Kích hoạt với hash khác bản đã nộp | Lỗi `transition` | Có |
+| G5 | `svc-mlops` | Kích hoạt bản chưa kiểm định | Lỗi `transition` | Có |
+| G6 | Validator | Kết luận không kèm báo cáo | Lỗi `transition` | Có |
+| G7 | Validator | Tự kích hoạt mô hình | Lỗi `transition` | Có |
+| G8 | `svc-mlops` | Rollback về bản đã kiểm định | Thành công | Có |
+| G9 | `svc-mlops` | Kích hoạt bản `DRAFT` hoặc `REJECTED` | Lỗi `transition` | Có |
+| G10 | `svc-mlops` | Gỡ bản quá hạn kiểm định lại | Thành công; cờ chỉ hiện ở view | Có |
+| G11 | `analyst`, `svc-mlops` | Đọc nhãn trong 8 tuần holdout | `analyst`: 0 dòng (lọc dòng OPA); `svc-mlops`: 403 (MinIO) | Chưa |
+| G12 | Người dùng thường | Ghi alias `champion` trên MLflow | Từ chối | Chưa |
+
+## 7. Đã áp dụng vào tài liệu khác (duyệt ngày 10/12/2026)
+
+- **Tài liệu 06 (cả hai ngôn ngữ):** thêm vai `validator` (mục 2.1, ma trận 4.1, 9 user Keycloak) và danh tính `svc-mlops`; sửa dòng "lên `champion`" ở 4.3 và quy tắc bốn mắt trong `policy.yaml`; `mlro` thôi duyệt mô hình; xếp holdout 8 tuần vào C5 và thêm cách chặn holdout ở 6.5 (lọc dòng OPA cho `analyst`, Deny MinIO cho `svc-mlops`); thêm G1–G12 vào 8.1.
+- **Data model:** schema `model_gov` nằm ở kho vận hành Postgres, cùng chỗ với `case_mgmt`; tài liệu 03 và 04 có mục trỏ về đây. Không thêm vào file ERD lakehouse. `gold.model_monitoring` giữ nguyên.
+
+## 8. Chưa kiểm chứng
+
+Quyền theo alias của MLflow OSS; hình dạng input của OPA provider trong UC OSS 0.8; quy định NHNN. Ở dự án một người, "độc lập" nghĩa là độc lập về danh tính và quyền, không phải về con người; nên nói rõ điều này khi trình bày dự án.
