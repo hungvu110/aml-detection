@@ -2,14 +2,14 @@
 
 The single point that decides who may do what on the catalog (doc 06 section 3: "OPA is the only place that decides rights on data and on the catalog").
 Chart `deploy/helm/opa` (ours), Application `deploy/argocd/apps/opa.yaml` (project `aml`, namespace `aml`, wave 4), image `openpolicyagent/opa:1.23.2-static`.
-Service `opa.aml.svc:8181`, inside the cluster only: the decision API has no sign-in, so it has no Ingress.
+Service `opa.aml.svc:8181`, inside the cluster only: the decision API has no sign-in, so it has no Ingress (the probes of Kubernetes use `/health` on port 8282, which `authz.rego` allows).
 
 | File | What |
 |---|---|
 | `deploy/helm/opa/files/uc.rego` | Package `aml.uc`: the question that Unity Catalog 0.8 sends (`principal.email`, `privilege`, `resource`) and the answer `{"allow": bool}` |
 | `deploy/helm/opa/files/authz.rego` | Package `system.authz`: the API of OPA accepts only `POST /v1/data/aml/uc/decision`, so no pod can add a policy or change the data |
 | `deploy/helm/opa/files/data.json` | `roles` (role to the emails of its members), `grants` (role, catalogs, schema or `*`, privileges) and `bootstrap_admin` |
-| `deploy/helm/opa/tests/uc_test.rego` | 23 tests that read the real `data.json`; they include doc 06 T2 (`svc-detect` cannot see `aml_labels`) |
+| `deploy/helm/opa/tests/uc_test.rego` | 24 tests that read the real `data.json`; they include doc 06 T2 (`svc-detect` cannot see `aml_labels`) |
 
 Run the tests: `docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests -v` (CI runs them in the workflow `deploy`).
 
