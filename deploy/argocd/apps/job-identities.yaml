@@ -1,0 +1,26 @@
+# The Kubernetes ServiceAccounts of the machine identities that run jobs (doc 08 s3.2). They belong to the AML project, in its namespace.
+# Wave 4: after the Spark Operator (wave 3), which no longer creates a shared account for the drivers.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: job-identities
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/job-identities
+    helm:
+      releaseName: job-identities
+      valueFiles:
+        - ../../values/job-identities/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

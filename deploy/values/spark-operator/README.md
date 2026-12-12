@@ -25,7 +25,7 @@ client; that may work, but the project does not promise it. The price is that 2.
 ## What it creates
 
 - Namespace `spark-operator`: a controller and a webhook Deployment (one replica each), and their ServiceAccounts, Roles and ClusterRoles.
-- In the job namespace `aml`: the ServiceAccount **`spark-operator-spark`** (a driver uses it to create executors), its Role and RoleBinding, and the Roles that let the operator manage SparkApplications there.
+- In the job namespace `aml`: the Roles that let the operator manage SparkApplications there. It does **not** create an account for the drivers: each job uses the ServiceAccount of its machine identity (`deploy/values/job-identities/README.md`).
 - Cluster-wide: the CRDs `SparkApplication`, `ScheduledSparkApplication` and `SparkConnect`, and a mutating and a validating webhook.
 
 `spark.jobNamespaces` limits the operator to `aml`: a SparkApplication in another namespace is ignored. The project `platform` may write into `aml` for this reason
@@ -38,7 +38,7 @@ client; that may work, but the project does not promise it. The price is that 2.
 - **`caBundle` differences are ignored in Argo CD.** The operator makes its own certificate and writes it into the webhook configurations after it starts; the Application
   has `ignoreDifferences` for exactly that field.
 - **A job needs its own MinIO key.** A driver gets the key of its machine identity from a Secret through `envSecretKeyRefs`, and the S3A settings and the event log settings
-  of doc 08 s3.6 through `sparkConf`. The ServiceAccount `spark-operator-spark` is shared by all jobs for now; doc 08 s3.2 plans one account per identity.
+  of doc 08 s3.6 through `sparkConf`. The driver runs under the ServiceAccount of the same identity (`serviceAccount: svc-pipeline` for the key of `svc-pipeline`).
 - **Job image.** `spec.image` of a SparkApplication names the image of the driver and the executors. The image of the History Server (`ghcr.io/<owner>/aml-spark-history`) is Spark 3.5.2 with
   the S3A jars, so it can stand in until the shared Spark image exists.
 
@@ -71,7 +71,7 @@ spec:
   driver:
     cores: 1
     memory: 512m
-    serviceAccount: spark-operator-spark
+    serviceAccount: svc-pipeline
     env: [{ name: AWS_ACCESS_KEY_ID, value: svc-pipeline }]
     envSecretKeyRefs: { AWS_SECRET_ACCESS_KEY: { name: minio-users, key: svc-pipeline } }
   executor: { instances: 1, cores: 1, memory: 512m }

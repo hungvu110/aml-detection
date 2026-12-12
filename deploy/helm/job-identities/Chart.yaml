@@ -1,0 +1,6 @@
+apiVersion: v2
+name: job-identities
+description: One Kubernetes ServiceAccount per machine identity that runs jobs (doc 06 section 2.2, doc 08 section 3.2)
+type: application
+version: 0.1.0
+appVersion: "1"

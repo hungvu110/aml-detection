@@ -3,9 +3,14 @@
 # Same shape as upstream-values.yaml (the untouched defaults). Version choice and caveats: README.md in this folder.
 
 spark:
-  # Namespaces where SparkApplications may run. The namespace must exist (it is the AML project namespace). The chart creates the
-  # ServiceAccount `spark-operator-spark` and its Role in each of them: a driver pod uses that account to create its executors.
+  # Namespaces where SparkApplications may run. The namespace must exist (it is the AML project namespace).
   jobNamespaces: [aml]
+  # No shared account for the drivers: each job runs under the ServiceAccount of its own machine identity (deploy/helm/job-identities,
+  # doc 08 s3.2), which has its own role. The chart still creates what the operator itself needs in the namespace.
+  serviceAccount:
+    create: false
+  rbac:
+    create: false
 
 # Doc 08 s10 budgets about 22 to 27 GB for the whole platform, so the operator stays small: two pods, no spare replicas.
 controller:

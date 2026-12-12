@@ -1,0 +1,13 @@
+# What the driver of a Spark job needs in its own namespace to start and clean up its executors. Same rules as the role that the Spark
+# Operator chart creates for its shared account, which this chart replaces. None of it is about Secrets: no identity can read a Secret
+# through the Kubernetes API (a pod gets its MinIO key from an environment variable that the pod spec fills from a Secret).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spark-driver
+  labels:
+    app.kubernetes.io/part-of: aml
+rules:
+  - apiGroups: [""]
+    resources: [pods, configmaps, persistentvolumeclaims, services]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
