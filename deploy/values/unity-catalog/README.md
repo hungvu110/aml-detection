@@ -25,6 +25,20 @@ Application `deploy/argocd/apps/unity-catalog.yaml` (project `aml`, namespace `a
 The bootstrap admin `admin` (token printed by `bin/uc-admin-token` in the pod, or signed with the key in `unity-catalog-jwt-key`) may do everything; it creates the catalogs.
 Catalog `aml_*` and the schemas of doc 08 section 3.5 are not created yet.
 
+## Checked on 13 Dec 2026 (through the ingress, with real Keycloak tokens)
+
+Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tested, and deleted. Each identity signs in with the client credentials of its own `svc-*` client and exchanges the token at UC:
+
+| Identity | Sees | Result |
+|---|---|---|
+| `svc-detect` | `aml_ibm` only; the schemas of `aml_labels` come back empty; cannot create a catalog (403) | doc 06 T2 holds at the catalog level |
+| `svc-pipeline` | `aml_ibm` and `aml_labels` | as in doc 06 s4.2 (labels W) |
+| `svc-metadata` | both (READ_METADATA) | |
+| `svc-history` | nothing | |
+| OPA stopped | create a catalog: 503; list catalogs: empty | fails closed (doc 06 T20) |
+
+**Not checked:** the sign-in of a person (the realm has no client with the password grant, deliberately, and the browser flow is interactive), so the rows of the nine people in `data.json` are covered by the 24 OPA tests only.
+
 ## Things that are easy to get wrong
 
 - **`keycloak.platform.localhost` is the pod itself unless CoreDNS is patched**, and the server must fetch the signing keys from the address in `iss`. Run `deploy/scripts/patch-coredns.sh` once per cluster:
