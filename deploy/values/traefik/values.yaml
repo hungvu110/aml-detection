@@ -14,3 +14,10 @@ ports:
           to: websecure
           scheme: https
           permanent: true
+
+# Pins the ClusterIP that the Service already has (setting the same value changes nothing). Argo CD maps keycloak.platform.localhost to
+# it with hostAliases (deploy/values/argocd/values.yaml). On a rebuilt cluster, read the new address with
+# `kubectl -n ingress get svc traefik -o jsonpath='{.spec.clusterIP}'` and change it in both files.
+service:
+  spec:
+    clusterIP: 10.101.163.239

@@ -1,52 +1,72 @@
 #!/usr/bin/env bash
-# Creates the namespace and every Secret the charts read: the MinIO root login and the key of each machine identity, the
-# PostgreSQL passwords, the Keycloak admin, the passwords of the 9 realm users, the secrets of the realm clients and the
-# cookie secret of the login proxy.
-# Idempotent: an existing Secret is never rotated, only missing keys are added. Nothing is printed.
+# Creates the namespaces and every Secret the charts read, in the namespace of the pod that reads it (a pod can only use
+# Secrets of its own namespace):
+#   aml       MinIO (root login, one key per machine identity), the cookie key and the client secret of the Spark History login
+#   platform  PostgreSQL passwords, Keycloak admin, the passwords of the realm users, the secrets of the realm clients
+#   argocd    the client secret that Argo CD uses to sign in through Keycloak
+# A client secret is made once, in `platform` (Keycloak imports it into the realm), and copied to the namespace of the application.
+# Idempotent: an existing key is never rotated, only missing keys are added. Nothing is printed.
 set -euo pipefail
-NS="${NS:-aml}"
+AML="${AML_NS:-aml}"; PLATFORM="${PLATFORM_NS:-platform}"; ARGOCD="${ARGOCD_NS:-argocd}"
 
 pw() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32; }
 
-# ensure_keys <secret> <key>...   create the Secret if it is missing, then add every missing key with a random value
+# ensure_keys <namespace> <secret> <key>...   create the Secret if it is missing, then add every missing key with a random value
 ensure_keys() {
-  local name="$1"; shift
-  if ! kubectl -n "$NS" get secret "$name" >/dev/null 2>&1; then
+  local ns="$1" name="$2"; shift 2
+  if ! kubectl -n "$ns" get secret "$name" >/dev/null 2>&1; then
     local args=() k
     for k in "$@"; do args+=(--from-literal="$k=$(pw)"); done
-    kubectl -n "$NS" create secret generic "$name" "${args[@]}" >/dev/null
+    kubectl -n "$ns" create secret generic "$name" "${args[@]}" >/dev/null
   else
     local k have
     for k in "$@"; do
-      have="$(kubectl -n "$NS" get secret "$name" -o "jsonpath={.data['$k']}")"
-      [ -n "$have" ] || kubectl -n "$NS" patch secret "$name" -p "{\"stringData\":{\"$k\":\"$(pw)\"}}" >/dev/null
+      have="$(kubectl -n "$ns" get secret "$name" -o "jsonpath={.data['$k']}")"
+      [ -n "$have" ] || kubectl -n "$ns" patch secret "$name" -p "{\"stringData\":{\"$k\":\"$(pw)\"}}" >/dev/null
     done
   fi
 }
 
-# ensure_fixed_user <secret> <user>   a Secret with a fixed `username` and a random `password`
+# ensure_fixed_user <namespace> <secret> <user>   a Secret with a fixed `username` and a random `password`
 ensure_fixed_user() {
-  kubectl -n "$NS" get secret "$1" >/dev/null 2>&1 ||
-    kubectl -n "$NS" create secret generic "$1" --from-literal=username="$2" --from-literal=password="$(pw)" >/dev/null
+  kubectl -n "$1" get secret "$2" >/dev/null 2>&1 ||
+    kubectl -n "$1" create secret generic "$2" --from-literal=username="$3" --from-literal=password="$(pw)" >/dev/null
 }
 
-kubectl get ns "$NS" >/dev/null 2>&1 || kubectl create ns "$NS"
+# copy_key <src-ns> <src-secret> <src-key> <dst-ns> <dst-secret> <dst-key>   copy one value, creating the target Secret if needed
+copy_key() {
+  local val
+  val="$(kubectl -n "$1" get secret "$2" -o "jsonpath={.data['$3']}")"
+  [ -n "$val" ] || { echo "missing key $3 in secret $1/$2" >&2; exit 1; }
+  kubectl -n "$4" get secret "$5" >/dev/null 2>&1 || kubectl -n "$4" create secret generic "$5" >/dev/null
+  kubectl -n "$4" patch secret "$5" -p "{\"data\":{\"$6\":\"$val\"}}" >/dev/null
+}
 
-# MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
-kubectl -n "$NS" get secret minio-root >/dev/null 2>&1 ||
-  kubectl -n "$NS" create secret generic minio-root --from-literal=rootUser=minio-admin --from-literal=rootPassword="$(pw)" >/dev/null
-ensure_keys minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync
+for ns in "$AML" "$PLATFORM" "$ARGOCD"; do kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns"; done
 
-# PostgreSQL: the superuser, and one password per database (the key is the database name)
-ensure_keys postgres-admin password
-ensure_keys postgres-users keycloak
+# ---- aml: MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
+kubectl -n "$AML" get secret minio-root >/dev/null 2>&1 ||
+  kubectl -n "$AML" create secret generic minio-root --from-literal=rootUser=minio-admin --from-literal=rootPassword="$(pw)" >/dev/null
+ensure_keys "$AML" minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync
+ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs the session cookie of the Spark History login
 
-# Keycloak: the admin of the master realm, then the values that fill the ${...} placeholders of the realm file
-ensure_fixed_user keycloak-admin admin
-ensure_keys keycloak-users PW_INVESTIGATOR1 PW_INVESTIGATOR2 PW_ANALYST1 PW_ANALYST2 PW_ADMIN1 PW_ADMIN2 PW_MLRO1 PW_AUDITOR1 PW_VALIDATOR1
-ensure_keys keycloak-clients CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS CLIENT_SVC_METADATA CLIENT_SVC_HISTORY
+# ---- platform: PostgreSQL (one password per database; the key is the database name)
+ensure_keys "$PLATFORM" postgres-admin password
+ensure_keys "$PLATFORM" postgres-users keycloak
 
-# Login proxy of the Spark History Server: the key that signs its session cookie
-ensure_keys oauth2-proxy-cookie spark-history
+# ---- platform: Keycloak admin, then the values that fill the ${...} placeholders of the realm files
+ensure_fixed_user "$PLATFORM" keycloak-admin admin
+ensure_keys "$PLATFORM" keycloak-users \
+  PW_INVESTIGATOR1 PW_INVESTIGATOR2 PW_ANALYST1 PW_ANALYST2 PW_ADMIN1 PW_ADMIN2 PW_MLRO1 PW_AUDITOR1 PW_VALIDATOR1 \
+  PW_PLATFORMADMIN1 PW_PLATFORMVIEWER1
+ensure_keys "$PLATFORM" keycloak-clients \
+  CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS \
+  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD
 
-echo "secrets ready in namespace $NS: minio-root, minio-users, postgres-admin, postgres-users, keycloak-admin, keycloak-users, keycloak-clients, oauth2-proxy-cookie"
+# ---- the applications that sign in through Keycloak get their client secret in their own namespace
+copy_key "$PLATFORM" keycloak-clients CLIENT_SPARK_HISTORY "$AML" spark-history-oidc client-secret
+copy_key "$PLATFORM" keycloak-clients CLIENT_ARGOCD "$ARGOCD" argocd-keycloak-oidc clientSecret
+# Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
+kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
+
+echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc)"

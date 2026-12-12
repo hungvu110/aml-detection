@@ -6,7 +6,7 @@ metadata:
   name: root
   namespace: argocd
 spec:
-  project: aml
+  project: platform
   source:
     repoURL: https://github.com/hungvu110/aml-detection.git
     targetRevision: main
