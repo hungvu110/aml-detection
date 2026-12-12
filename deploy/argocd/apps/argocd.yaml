@@ -1,0 +1,31 @@
+# Argo CD manages its own chart. The first install is done with the helm CLI (deploy/argocd/README.md);
+# releaseName and namespace match that install, so Argo CD adopts the running resources instead of recreating them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: aml
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.9
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/deploy/values/argocd/values.yaml
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false      # never let a values mistake delete Argo CD's own pieces
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true    # the CRDs are too large for client-side apply

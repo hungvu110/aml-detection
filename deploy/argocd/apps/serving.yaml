@@ -1,0 +1,26 @@
+# Case API. The chart is ours (deploy/helm/serving); the image tag in deploy/values/serving/values.yaml is written
+# by the serving-image workflow after each build, so a merge to main is the whole release process.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: serving
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/serving
+    helm:
+      releaseName: serving
+      valueFiles:
+        - ../../values/serving/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

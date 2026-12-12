@@ -1,0 +1,30 @@
+# Object storage. Needs the Secrets minio-root, minio-users and aml-local-tls in namespace aml first:
+# run deploy/scripts/create-secrets.sh and create-tls.sh (they are not in Git; doc 08 s11 plans Sealed Secrets).
+# No resources-finalizer on purpose: deleting this Application must never delete the StatefulSet that holds the data.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: minio
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: aml
+  sources:
+    - repoURL: https://charts.min.io/
+      chart: minio
+      targetRevision: 5.4.0
+      helm:
+        releaseName: minio
+        valueFiles:
+          - $values/deploy/values/minio/values.yaml
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

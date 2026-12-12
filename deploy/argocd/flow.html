@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argo CD deployment flow</title>
+<meta name="claude:search" content="Technical diagram page showing how a change in a Git repository reaches a Kubernetes cluster through CI checks, a merge to main, and Argo CD, including the image build for the serving app. A second diagram shows the app-of-apps layout: one root Application and four applications with their sync waves, namespaces and hostnames. Swimlane flowchart style, light and dark themes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Plan: cool grey paper and ink; lanes tell WHO acts (you, GitHub, the cluster); blue marks CI, green marks Argo CD,
+     amber marks the image path; a dashed outline means "only when code under serving/ changed". */
+  :root {
+    --bg: #F2F5F8;
+    --panel: #FFFFFF;
+    --lane: #F6F8FA;
+    --ink: #16202A;
+    --muted: #55626F;
+    --line: #C6CFD8;
+    --ci: #1C5CBA;
+    --cd: #167A57;
+    --img: #A8620A;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E151C; --panel: #16202A; --lane: #1A2630; --ink: #E5EBF0; --muted: #9AA7B3; --line: #31404D;
+      --ci: #74A8FF; --cd: #4FD0A0; --img: #F2A653;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E151C; --panel: #16202A; --lane: #1A2630; --ink: #E5EBF0; --muted: #9AA7B3; --line: #31404D;
+    --ci: #74A8FF; --cd: #4FD0A0; --img: #F2A653;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 16px 64px; display: flex; flex-direction: column; gap: 36px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; font-weight: 600; text-wrap: balance; }
+  h2 { font-size: 1.25rem; margin: 0 0 4px; font-weight: 600; text-wrap: balance; }
+  p { margin: 0; max-width: 70ch; }
+  .lead { color: var(--muted); }
+  code { font-family: var(--mono); font-size: 0.9em; }
+  section { display: flex; flex-direction: column; gap: 14px; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; }
+  .panel svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  figcaption { color: var(--muted); font-size: 0.92rem; max-width: 78ch; }
+
+  svg text { font-family: var(--sans); font-size: 13px; fill: var(--ink); }
+  svg .sub { font-size: 11px; fill: var(--muted); }
+  svg .name { font-weight: 600; }
+  svg .lane-label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; fill: var(--muted); }
+  svg .lane { fill: var(--lane); stroke: var(--line); stroke-width: 1; }
+  svg .box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
+  svg .box.ci { stroke: var(--ci); stroke-width: 2; }
+  svg .box.cd { stroke: var(--cd); stroke-width: 2; }
+  svg .box.img { stroke: var(--img); stroke-width: 2; }
+  svg .box.opt { stroke-dasharray: 6 4; }
+  svg .flow { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+  svg .flow.ci { stroke: var(--ci); }
+  svg .flow.cd { stroke: var(--cd); }
+  svg .flow.img { stroke: var(--img); }
+  svg .flow.opt { stroke-dasharray: 6 4; }
+  svg .tag { font-size: 12px; fill: var(--muted); font-style: italic; }
+  svg .halo { paint-order: stroke; stroke: var(--lane); stroke-width: 5px; stroke-linejoin: round; }
+  svg .chip { fill: var(--lane); stroke: var(--line); stroke-width: 1; }
+  svg .mono { font-family: var(--mono); font-size: 11.5px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 0.88rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { width: 26px; height: 0; border-top: 2px solid var(--ink); display: inline-block; }
+  .swatch.dash { border-top-style: dashed; }
+  .swatch.ci { border-color: var(--ci); } .swatch.cd { border-color: var(--cd); } .swatch.img { border-color: var(--img); }
+  footer { color: var(--muted); font-size: 0.88rem; }
+</style>
+</head>
+<body>
+<main>
+
+  <header>
+    <h1>Argo CD deployment flow</h1>
+    <p class="lead">Every application of the platform reaches the cluster the same way: through Git. Nobody runs <code>helm upgrade</code> or <code>kubectl apply</code> for an application by hand. Details and commands are in <code>README.md</code> next to this file.</p>
+  </header>
+
+  <section>
+    <div>
+      <h2>From a pull request to a running pod</h2>
+      <p>The top path is the same for every change. The dashed boxes run only when code under <code>serving/</code> changed.</p>
+    </div>
+    <figure>
+      <div class="panel">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="A pull request goes through CI checks and is merged to main. Argo CD notices the new commit on main and syncs the applications into the cluster. When serving code changed, a workflow also builds an image, pushes it to GHCR and commits the new tag to main, which Argo CD then rolls out, pulling the image from GHCR.">
+          <defs>
+            <marker id="a-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A8794"/></marker>
+            <marker id="a-ci" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1C5CBA"/></marker>
+            <marker id="a-cd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#167A57"/></marker>
+            <marker id="a-img" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#A8620A"/></marker>
+          </defs>
+
+          <rect class="lane" x="8" y="16" width="984" height="104" rx="8"/>
+          <rect class="lane" x="8" y="128" width="984" height="232" rx="8"/>
+          <rect class="lane" x="8" y="368" width="984" height="176" rx="8"/>
+          <text class="lane-label" x="22" y="38">YOU</text>
+          <text class="lane-label" x="22" y="150">GITHUB</text>
+          <text class="lane-label" x="22" y="390">CLUSTER</text>
+
+          <rect class="box" x="150" y="40" width="170" height="56" rx="8"/>
+          <text class="name" x="235" y="63" text-anchor="middle">Open a pull request</text>
+          <text class="sub" x="235" y="81" text-anchor="middle">feature branch</text>
+
+          <rect class="box ci" x="150" y="196" width="170" height="56" rx="8"/>
+          <text class="name" x="235" y="219" text-anchor="middle">CI checks</text>
+          <text class="sub" x="235" y="237" text-anchor="middle">deploy · secrets · gen-tests</text>
+
+          <rect class="box" x="370" y="196" width="170" height="56" rx="8"/>
+          <text class="name" x="455" y="219" text-anchor="middle">Review and merge</text>
+          <text class="sub" x="455" y="237" text-anchor="middle">into main</text>
+
+          <rect class="box img opt" x="590" y="146" width="170" height="56" rx="8"/>
+          <text class="name" x="675" y="169" text-anchor="middle">serving-image.yml</text>
+          <text class="sub" x="675" y="187" text-anchor="middle">build and push the image</text>
+
+          <rect class="box img opt" x="590" y="276" width="170" height="56" rx="8"/>
+          <text class="name" x="675" y="299" text-anchor="middle">Commit the new tag</text>
+          <text class="sub" x="675" y="317" text-anchor="middle">deploy/values/serving</text>
+
+          <rect class="box img opt" x="810" y="146" width="170" height="56" rx="8"/>
+          <text class="name" x="895" y="169" text-anchor="middle">GHCR</text>
+          <text class="sub" x="895" y="187" text-anchor="middle">aml-serving:sha-XXXXXXX</text>
+
+          <rect class="box cd" x="370" y="410" width="170" height="64" rx="8"/>
+          <text class="name" x="455" y="432" text-anchor="middle">Argo CD</text>
+          <text class="sub" x="455" y="449" text-anchor="middle">polls main every 3 min</text>
+          <text class="sub" x="455" y="464" text-anchor="middle">Refresh in the UI is instant</text>
+
+          <rect class="box cd" x="590" y="410" width="170" height="64" rx="8"/>
+          <text class="name" x="675" y="432" text-anchor="middle">Sync the apps</text>
+          <text class="sub" x="675" y="449" text-anchor="middle">root, then its 4</text>
+          <text class="sub" x="675" y="464" text-anchor="middle">Applications</text>
+
+          <rect class="box cd" x="810" y="410" width="170" height="64" rx="8"/>
+          <text class="name" x="895" y="432" text-anchor="middle">Pods roll out</text>
+          <text class="sub" x="895" y="449" text-anchor="middle">serving pulls its image</text>
+          <text class="sub" x="895" y="464" text-anchor="middle">from GHCR</text>
+
+          <path class="flow" d="M235 96 L235 196" marker-end="url(#a-ink)"/>
+          <text class="tag halo" x="245" y="154">push branch</text>
+          <path class="flow ci" d="M320 224 L370 224" marker-end="url(#a-ci)"/>
+          <path class="flow cd" d="M455 252 L455 410" marker-end="url(#a-cd)"/>
+          <text class="tag halo" x="447" y="330" text-anchor="end">new commit on main</text>
+
+          <path class="flow img opt" d="M540 224 L565 224 L565 174 L590 174" marker-end="url(#a-img)"/>
+          <text class="tag halo" x="575" y="228">only when serving/ changed</text>
+          <path class="flow img opt" d="M745 202 L745 276" marker-end="url(#a-img)"/>
+          <text class="tag halo" x="755" y="244">then</text>
+          <path class="flow img opt" d="M760 174 L810 174" marker-end="url(#a-img)"/>
+          <text class="tag halo" x="785" y="166" text-anchor="middle">push</text>
+          <path class="flow img opt" d="M590 304 L500 304 L500 410" marker-end="url(#a-img)"/>
+          <text class="tag halo" x="508" y="350">tag commit lands on main</text>
+
+          <path class="flow cd" d="M540 442 L590 442" marker-end="url(#a-cd)"/>
+          <text class="tag halo" x="565" y="434" text-anchor="middle">sync</text>
+          <path class="flow cd" d="M760 442 L810 442" marker-end="url(#a-cd)"/>
+          <text class="tag halo" x="785" y="434" text-anchor="middle">apply</text>
+          <path class="flow img opt" d="M895 202 L895 410" marker-end="url(#a-img)"/>
+          <text class="tag halo" x="905" y="300">pull image</text>
+        </svg>
+      </div>
+      <div class="legend">
+        <span><i class="swatch ci"></i>CI</span>
+        <span><i class="swatch cd"></i>Argo CD and the cluster</span>
+        <span><i class="swatch img"></i>image path</span>
+        <span><i class="swatch dash"></i>only when <code>serving/</code> changed</span>
+      </div>
+      <figcaption>The cluster never receives anything from a laptop: it only reads <code>main</code>. For serving, the release is the merge itself. CI writes the image tag into <code>deploy/values/serving/values.yaml</code>, and that commit is what Argo CD acts on. To roll back, put an older tag in that file and merge.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div>
+      <h2>What Argo CD deploys</h2>
+      <p>One Application, <code>root</code>, is applied by hand once. It watches <code>deploy/argocd/apps/</code>; each file there is another Application. The wave decides the order.</p>
+    </div>
+    <figure>
+      <div class="panel">
+        <svg viewBox="0 0 1000 330" role="img" aria-label="The root Application watches the apps folder and creates four Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2 and serving in wave 3, each with its namespace and hostname.">
+          <defs>
+            <marker id="b-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A8794"/></marker>
+          </defs>
+          <rect class="box cd" x="20" y="125" width="200" height="80" rx="8"/>
+          <text class="name" x="120" y="152" text-anchor="middle">root</text>
+          <text class="sub" x="120" y="170" text-anchor="middle">Application, applied once</text>
+          <text class="sub" x="120" y="186" text-anchor="middle">watches deploy/argocd/apps</text>
+
+          <path class="flow" d="M220 165 L275 165"/>
+          <path class="flow" d="M275 47 L275 281"/>
+          <path class="flow" d="M275 47 L330 47" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M275 125 L330 125" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M275 203 L330 203" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M275 281 L330 281" marker-end="url(#b-ink)"/>
+
+          <rect class="box" x="330" y="16" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="40">wave 0 · argocd</text>
+          <text class="sub" x="345" y="58">argo/argo-cd 10.20.9 · namespace argocd</text>
+          <rect class="box" x="330" y="94" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="118">wave 1 · traefik</text>
+          <text class="sub" x="345" y="136">traefik/traefik 43.2.0 · namespace ingress</text>
+          <rect class="box" x="330" y="172" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="196">wave 2 · minio</text>
+          <text class="sub" x="345" y="214">minio/minio 5.4.0 · namespace aml</text>
+          <rect class="box" x="330" y="250" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="274">wave 3 · serving</text>
+          <text class="sub" x="345" y="292">deploy/helm/serving (ours) · namespace aml</text>
+
+          <path class="flow" d="M640 47 L690 47" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M640 125 L690 125" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M640 203 L690 203" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M640 281 L690 281" marker-end="url(#b-ink)"/>
+
+          <rect class="chip" x="690" y="16" width="290" height="62" rx="8"/>
+          <text class="mono" x="705" y="42">argocd.aml.localhost</text>
+          <text class="sub" x="705" y="60">UI and API, manages its own chart</text>
+          <rect class="chip" x="690" y="94" width="290" height="62" rx="8"/>
+          <text class="name" x="705" y="120">ingress controller</text>
+          <text class="sub" x="705" y="138">ports 80 and 443, HTTP redirected to HTTPS</text>
+          <rect class="chip" x="690" y="172" width="290" height="62" rx="8"/>
+          <text class="mono" x="705" y="196">minio.aml.localhost</text>
+          <text class="mono" x="705" y="214">minio-console.aml.localhost</text>
+          <rect class="chip" x="690" y="250" width="290" height="62" rx="8"/>
+          <text class="mono" x="705" y="274">serving.aml.localhost</text>
+          <text class="sub" x="705" y="292">Case API, image tag written by CI</text>
+        </svg>
+      </div>
+      <figcaption>Waves only order the Applications; they do not wait for Secrets. <code>minio-root</code>, <code>minio-users</code> and <code>aml-local-tls</code> are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
+    </figure>
+  </section>
+
+  <footer>Source of truth: <code>deploy/argocd/apps/*.yaml</code>, <code>.github/workflows/</code>. If a file there changes, update this page.</footer>
+</main>
+</body>
+</html>

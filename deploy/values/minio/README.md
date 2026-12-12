@@ -16,6 +16,10 @@ policies defined in docs 06 and 08, plus the ingress.
 
 ## Install
 
+Argo CD deploys MinIO from this folder (`deploy/argocd/apps/minio.yaml`), so change `values.yaml` through a pull request, not with
+`helm upgrade`. The Secret scripts below are needed either way, because the Secrets are not in Git. The two `helm` lines are the manual path for a
+cluster that has no Argo CD yet; see `deploy/argocd/README.md` for the flow and for how a running release is adopted.
+
 ```bash
 deploy/scripts/create-secrets.sh                      # namespace `aml`, Secrets minio-root and minio-users (random, idempotent)
 deploy/scripts/create-tls.sh                          # local CA and wildcard certificate, Secret aml-local-tls (see HTTPS below)

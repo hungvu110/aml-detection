@@ -60,7 +60,7 @@ Mỗi thành phần một thư mục. Thành phần Python nào cũng có `pypro
 | MLOps: Feast, huấn luyện, `model_gov`, chấm điểm | `mlops/` | Chỗ trống |
 | Governance: bộ chuyển ODCS → GX, quality gate | `governance/` | Chỗ trống |
 | DAG Airflow (mỏng, gọi các thành phần), data contract | `dags/`, `contracts/` | Chỗ trống |
-| Helm chart, manifest Kubernetes, Argo CD application | `deploy/helm/`, `deploy/values/`, `deploy/k8s/`, `deploy/argocd/` | Chỗ trống |
+| Helm chart, manifest Kubernetes, Argo CD application | `deploy/helm/`, `deploy/values/`, `deploy/k8s/`, `deploy/argocd/` | Làm một phần: Argo CD, Traefik, MinIO, serving; phần còn lại khi từng thành phần được xây |
 
 `ingestion/`, `processing/` và `governance/` chạy trong một Spark image chung (mục 3.2): bước build image cài các package này cùng `aml_common`, nên chúng vẫn là các package tách riêng với test riêng nhưng đóng gói thành một artifact. Việc `deploy/` ở lại repo này hay chuyển sang repo `aml-gitops` riêng như nguyên tắc 5 vẫn chưa chốt; trước mắt manifest nằm ở đây.
 

@@ -17,7 +17,7 @@ and (if deployed) `Dockerfile`; they share one `uv.lock` through a uv workspace 
 | `governance/` | ODCS to GX converter, quality gate, DataHub | 08 s8 | placeholder |
 | `dags/` | Airflow DAGs (thin wrappers around the components) | 08 s3 | placeholder |
 | `contracts/` | ODCS v3 data contracts | 08 s8 | placeholder |
-| `deploy/` | `helm/` (own charts), `values/` (`minio`, `traefik` done; see `deploy/values/minio/README.md`), `scripts/`, `k8s/` (manifests, Kustomize), `argocd/` (Applications) | 08 | partly done |
+| `deploy/` | `helm/` (own charts: `serving`), `values/` (`minio`, `traefik`, `argocd`, `serving`), `argocd/` (project, root and one Application per app; **Argo CD deploys everything**, see `deploy/argocd/README.md`), `scripts/` (bootstrap and `validate.py`), `k8s/` (manifests, Kustomize); CI in `.github/workflows/` | 08 | partly done |
 | `docs/` | Documentation | | |
 
 A placeholder becomes a workspace member when it gets code (add it to `members` in the root `pyproject.toml`).

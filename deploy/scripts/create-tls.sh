@@ -3,7 +3,7 @@
 # Keys stay outside the repo (default ~/.config/aml/tls, mode 700). Idempotent: the CA is created once, the leaf
 # certificate is re-issued only when missing or within 30 days of expiry. Nothing secret is printed.
 set -euo pipefail
-NS="${NS:-aml}"
+NAMESPACES="${NAMESPACES:-aml argocd}"   # namespaces whose Ingress use the wildcard certificate
 DIR="${TLS_DIR:-$HOME/.config/aml/tls}"
 DAYS_CA=3650
 DAYS_LEAF=365
@@ -26,6 +26,10 @@ if [ ! -f tls.crt ] || ! openssl x509 -in tls.crt -noout -checkend $((30 * 86400
   echo "issued certificate for *.aml.localhost (valid $DAYS_LEAF days)"
 fi
 
-kubectl get ns "$NS" >/dev/null 2>&1 || kubectl create ns "$NS"
-kubectl -n "$NS" create secret tls aml-local-tls --cert=tls.crt --key=tls.key --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-echo "secret aml-local-tls ready in namespace $NS; trust this CA in your browser and tools: $DIR/ca.crt"
+# An Ingress can only use a Secret of its own namespace, so the same certificate is applied to each of them.
+for ns in $NAMESPACES; do
+  kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns"
+  kubectl -n "$ns" create secret tls aml-local-tls --cert=tls.crt --key=tls.key --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  echo "secret aml-local-tls ready in namespace $ns"
+done
+echo "trust this CA in your browser and tools: $DIR/ca.crt"

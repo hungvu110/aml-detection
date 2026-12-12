@@ -5,6 +5,8 @@ Ingress controller for the local cluster (namespace `ingress`). The ingress-ngin
 - Chart: `traefik/traefik` 43.2.0 (app v3.8.1). Repo: `helm repo add traefik https://traefik.github.io/charts`.
 - `values.yaml` holds only our overrides; `upstream-values.yaml` is the untouched `helm show values traefik/traefik --version 43.2.0`.
 
+Argo CD deploys it (`deploy/argocd/apps/traefik.yaml`); change `values.yaml` through a pull request. Manual install, for a cluster without Argo CD:
+
 ```bash
 helm upgrade --install traefik traefik/traefik --version 43.2.0 -n ingress --create-namespace -f deploy/values/traefik/values.yaml
 ```

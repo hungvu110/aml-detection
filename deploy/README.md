@@ -1,19 +1,21 @@
 # deploy
 
-Kubernetes deployment of the platform (docs 08 s3 and platform).
+Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deploys everything here**; see `argocd/README.md` for the flow.
 
 | Folder | What it holds |
 |---|---|
-| `helm/` | Helm charts that **we write** (serving, ...). One folder per chart. Empty for now. |
-| `values/<app>/` | Third-party applications installed straight from their upstream chart. `values.yaml` is **our configuration** (overrides only); `upstream-values.yaml` is the **untouched defaults** from `helm show values <chart> --version <v>`, same shape, so the two can be read side by side. |
-| `scripts/` | Bootstrap scripts that must run before the charts: `create-secrets.sh`, `create-tls.sh`. |
-| `k8s/` | Plain manifests (Kustomize). |
-| `argocd/` | Argo CD Applications that sync the above. |
+| `helm/` | Helm charts that **we write**. One folder per chart (`serving`). |
+| `values/<app>/` | Configuration of one application. For a third-party chart: `values.yaml` is **our configuration** (overrides only) and `upstream-values.yaml` is the **untouched defaults** from `helm show values <chart> --version <v>`, same shape, so the two can be read side by side. For our own chart (`serving`): the environment values, including the image tag that CI writes. |
+| `argocd/` | The Argo CD project, the root Application and one Application per app (`apps/`). |
+| `scripts/` | Bootstrap scripts that must run before Argo CD can sync: `create-secrets.sh`, `create-tls.sh`; and `validate.py`, the check that CI runs on this folder. |
+| `k8s/` | Plain manifests (Kustomize). Empty for now. |
 
-| App | Chart (pinned) | Namespace | Values | Guide |
-|---|---|---|---|---|
-| MinIO | `minio/minio` 5.4.0 | `aml` | `values/minio/values.yaml` | `values/minio/README.md` |
-| Traefik | `traefik/traefik` 43.2.0 | `ingress` | `values/traefik/values.yaml` | `values/traefik/README.md` |
+| App | Chart (pinned) | Namespace | Host | Values | Guide |
+|---|---|---|---|---|---|
+| Argo CD | `argo/argo-cd` 10.20.9 | `argocd` | `argocd.aml.localhost` | `values/argocd/values.yaml` | `argocd/README.md` |
+| Traefik | `traefik/traefik` 43.2.0 | `ingress` | | `values/traefik/values.yaml` | `values/traefik/README.md` |
+| MinIO | `minio/minio` 5.4.0 | `aml` | `minio.aml.localhost`, `minio-console.aml.localhost` | `values/minio/values.yaml` | `values/minio/README.md` |
+| Serving | `deploy/helm/serving` | `aml` | `serving.aml.localhost` | `values/serving/values.yaml` | `argocd/README.md` |
 
 See what we changed for an app:
 
@@ -23,5 +25,6 @@ helm get values minio -n aml --all      # the fully merged values (upstream defa
 diff <(helm show values minio/minio --version 5.4.0) deploy/values/minio/upstream-values.yaml   # empty: the upstream file is unedited
 ```
 
-Refresh `upstream-values.yaml` only when the pinned chart version changes:
-`helm show values minio/minio --version <new> > deploy/values/minio/upstream-values.yaml`.
+(`helm get values` works while the release was installed with helm; once Argo CD owns the release, read `values/<app>/values.yaml` and the
+Application in the Argo CD UI instead.) Refresh `upstream-values.yaml` only when the pinned chart version changes; CI fails when it differs
+from `helm show values` at the version named in `argocd/apps/<app>.yaml`.

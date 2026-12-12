@@ -1,0 +1,23 @@
+# The single Argo CD project of the platform. Applied once by hand (see deploy/argocd/README.md); the root
+# Application and everything under apps/ belong to it.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: aml
+  namespace: argocd
+spec:
+  description: AML detection platform
+  # Only these sources may be deployed. Add a repo here before an Application can use it.
+  sourceRepos:
+    - https://github.com/hungvu110/aml-detection.git
+    - https://charts.min.io/
+    - https://traefik.github.io/charts
+    - https://argoproj.github.io/argo-helm
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: aml }
+    - { server: https://kubernetes.default.svc, namespace: ingress }
+    - { server: https://kubernetes.default.svc, namespace: argocd }
+  # Traefik and Argo CD ship CRDs, ClusterRoles and an IngressClass, so cluster-scoped kinds are allowed.
+  # Tighten this when the cluster is shared.
+  clusterResourceWhitelist:
+    - { group: "*", kind: "*" }

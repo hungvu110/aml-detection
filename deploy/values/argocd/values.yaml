@@ -1,0 +1,52 @@
+# Argo CD for the AML platform on the Docker Desktop cluster (doc 08 s1 principle 5, s1.4 Platform).
+# Overrides for the upstream chart argo/argo-cd 10.20.9 (https://argoproj.github.io/argo-helm), app v3.6.6.
+# Same shape as upstream-values.yaml (the untouched defaults).
+# Bootstrap once with the helm CLI (see deploy/argocd/README.md); after that Argo CD manages itself from this file.
+
+global:
+  # UI and API host. Covered by the wildcard certificate of deploy/scripts/create-tls.sh.
+  domain: argocd.aml.localhost
+
+configs:
+  params:
+    # Traefik terminates TLS and talks plain HTTP to the server, as for MinIO. Without this the server redirects
+    # to HTTPS itself and the ingress loops.
+    server.insecure: true
+
+server:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # `tls: true` would expect a Secret named argocd-server-tls; the shared wildcard Secret is used instead.
+    tls: false
+    extraTls:
+      - hosts: [argocd.aml.localhost]
+        secretName: aml-local-tls
+
+# Not needed for a one-person lab: no SSO provider, no notifications, and the Applications are plain
+# manifests under deploy/argocd/apps, not ApplicationSets. Switch each on when it is needed.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0     # the chart has no `enabled` switch for this controller
+
+# Doc 08 s10 budgets 3-4 Gi for Postgres, MinIO, Keycloak, UC and OPA together, so Argo CD stays small.
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+redis:
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }

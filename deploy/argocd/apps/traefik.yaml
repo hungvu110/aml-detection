@@ -1,0 +1,31 @@
+# Ingress controller. First of the workloads so that the Ingress of every later application finds a controller.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: aml
+  sources:
+    - repoURL: https://traefik.github.io/charts
+      chart: traefik
+      targetRevision: 43.2.0
+      helm:
+        releaseName: traefik
+        valueFiles:
+          - $values/deploy/values/traefik/values.yaml
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ingress
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true    # Traefik CRDs

@@ -1,0 +1,22 @@
+# Chart defaults. Environment values live in deploy/values/serving/values.yaml, which also holds the image tag
+# that CI rewrites after every build.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/hungvu110/aml-serving
+  tag: ""                # required: set in deploy/values/serving/values.yaml
+  pullPolicy: IfNotPresent
+
+service:
+  port: 8000
+
+# Doc 08 s10: the whole platform shares a laptop, so the API stays small.
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+ingress:
+  enabled: true
+  className: traefik
+  host: serving.aml.localhost
+  tlsSecret: aml-local-tls     # wildcard certificate of deploy/scripts/create-tls.sh, in the same namespace
