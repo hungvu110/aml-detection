@@ -1,0 +1,19 @@
+# Kubeflow Spark Operator for the AML platform (doc 08 s3.2): it turns a SparkApplication object into a driver pod.
+# Overrides for the upstream chart spark-operator/spark-operator 2.2.1 (https://kubeflow.github.io/spark-operator), operator 2.2.1.
+# Same shape as upstream-values.yaml (the untouched defaults). Version choice and caveats: README.md in this folder.
+
+spark:
+  # Namespaces where SparkApplications may run. The namespace must exist (it is the AML project namespace). The chart creates the
+  # ServiceAccount `spark-operator-spark` and its Role in each of them: a driver pod uses that account to create its executors.
+  jobNamespaces: [aml]
+
+# Doc 08 s10 budgets about 22 to 27 GB for the whole platform, so the operator stays small: two pods, no spare replicas.
+controller:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+
+webhook:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 192Mi }

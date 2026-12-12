@@ -1,0 +1,44 @@
+# Spark Operator (doc 08 s3.2). Shared platform service, so it belongs to the project platform; it only serves the jobs of the
+# namespace aml (deploy/values/spark-operator/values.yaml), where the chart also creates the ServiceAccount that the drivers use.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: spark-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: platform
+  sources:
+    - repoURL: https://kubeflow.github.io/spark-operator
+      chart: spark-operator
+      targetRevision: 2.2.1
+      helm:
+        releaseName: spark-operator
+        valueFiles:
+          - $values/deploy/values/spark-operator/values.yaml
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: spark-operator
+  # The operator creates its own certificate and writes it into the two webhook configurations after it starts, so the
+  # live caBundle never equals the chart's; without this Argo CD would show the Application out of sync forever.
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true          # the CRDs are too large for client-side apply
+      - RespectIgnoreDifferences=true
