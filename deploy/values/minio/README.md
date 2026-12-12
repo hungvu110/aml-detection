@@ -106,7 +106,7 @@ One bucket per security group, so that policies stay simple to write and verify.
 | `aml-audit`    | Access logs                                        | Object lock on (versioning is implied) | The log sources (no account yet)             |
 | `aml-mlflow`   | MLflow artifacts                                   |                                        | `mlflow-server`                              |
 | `aml-evidence` | Model validation reports                           | Versioning on                          | `validator-app`                              |
-| `aml-sparklogs` | Spark event logs, folder `events/` (doc 08 s3.6) | Lifecycle: expire after 14 days (only `events/eventlog_v2_*`); marker `events/.keep` | The six job identities (below) |
+| `aml-sparklogs` | Spark event logs, folder `events/` (doc 08 s3.6) | Unversioned on purpose (`versioning: unchanged`, see the note in `values.yaml`); lifecycle: expire after 14 days (only `events/eventlog_v2_*`); marker `events/.keep` | The six job identities (below) |
 
 Prefix layout follows the sample of doc 06 s7.2: `aml-lake/{silver,features,ml,aml_analysis}/...`, `aml-lake/gold/<table>/...`
 and `aml-labels/<table>/...`.
