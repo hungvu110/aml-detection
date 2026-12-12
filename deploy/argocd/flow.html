@@ -205,7 +205,7 @@
           <text class="sub" x="345" y="58">argo/argo-cd 10.20.9 · namespace argocd</text>
           <path class="flow" d="M640 47 L690 47" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="16" width="290" height="62" rx="8"/>
-          <text class="mono" x="705" y="42">argocd.aml.localhost</text>
+          <text class="mono" x="705" y="42">argocd.platform.localhost</text>
           <text class="sub" x="705" y="60">UI and API, manages its own chart</text>
           <path class="flow" d="M275 125 L330 125" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="94" width="310" height="62" rx="8"/>
@@ -226,10 +226,10 @@
           <path class="flow" d="M275 281 L330 281" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="250" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="274">wave 3 · postgres</text>
-          <text class="sub" x="345" y="292">deploy/helm/postgres (ours) · namespace aml</text>
+          <text class="sub" x="345" y="292">deploy/helm/postgres (ours) · namespace platform</text>
           <path class="flow" d="M640 281 L690 281" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="250" width="290" height="62" rx="8"/>
-          <text class="mono" x="705" y="276">postgres.aml.svc:5432</text>
+          <text class="mono" x="705" y="276">postgres.platform.svc:5432</text>
           <text class="sub" x="705" y="294">inside the cluster only, no host</text>
           <path class="flow" d="M275 359 L330 359" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="328" width="310" height="62" rx="8"/>
@@ -242,10 +242,10 @@
           <path class="flow" d="M275 437 L330 437" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="406" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="430">wave 4 · keycloak</text>
-          <text class="sub" x="345" y="448">deploy/helm/keycloak (ours) · namespace aml</text>
+          <text class="sub" x="345" y="448">deploy/helm/keycloak (ours) · namespace platform</text>
           <path class="flow" d="M640 437 L690 437" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="406" width="290" height="62" rx="8"/>
-          <text class="mono" x="705" y="432">keycloak.aml.localhost</text>
+          <text class="mono" x="705" y="432">keycloak.platform.localhost</text>
           <text class="sub" x="705" y="450">identity provider, realm aml</text>
           <path class="flow" d="M275 515 L330 515" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="484" width="310" height="62" rx="8"/>
@@ -257,7 +257,7 @@
           <text class="sub" x="705" y="528">Keycloak login through oauth2-proxy</text>
         </svg>
       </div>
-      <figcaption>Waves only order the Applications; they do not wait for Secrets. The Secrets (MinIO, PostgreSQL, Keycloak, the login proxy and <code>aml-local-tls</code>) are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
+      <figcaption>Waves only order the Applications; they do not wait for Secrets. Project <code>platform</code>: argocd, traefik, postgres, keycloak. Project <code>aml</code>: minio, serving, spark-history. The Secrets (MinIO, PostgreSQL, Keycloak, the login proxy and <code>aml-local-tls</code>) are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
     </figure>
   </section>
 

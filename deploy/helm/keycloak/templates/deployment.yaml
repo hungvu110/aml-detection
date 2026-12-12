@@ -50,7 +50,7 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.database.passwordSecret.name }}, key: {{ .Values.database.passwordSecret.key }} } }
             # Traefik terminates TLS and talks plain HTTP to Keycloak, and sends X-Forwarded-* headers.
             - { name: KC_HOSTNAME, value: "https://{{ .Values.hostname }}" }
-            # Other pods (oauth2-proxy) call Keycloak at http://keycloak.aml.svc:8080; with this they get endpoint URLs for
+            # Other pods (oauth2-proxy) call Keycloak at http://keycloak.platform.svc:8080; with this they get endpoint URLs for
             # that address, while the issuer in the tokens stays https://{{ .Values.hostname }}.
             - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
             - { name: KC_HTTP_ENABLED, value: "true" }

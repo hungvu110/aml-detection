@@ -340,6 +340,7 @@ Việc module mới cần thêm vào `policy.yaml`:
 - **Superset:** nhóm `mlro`, `auditor` xem dashboard; không ai có quyền SQL Lab trừ `analyst`.
 - **GX:** chạy trong job Spark bằng chính danh tính của job, nên không cần quyền riêng.
 - **Spark History Server:** không có đăng nhập, nên một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak và chỉ cho `analyst` và `admin` đi qua. Máy chủ đọc event log bằng một danh tính máy mới, `svc-history` (chỉ đọc `aml-sparklogs`). Sáu danh tính job được ghi vào cùng bucket đó (tài liệu 06, mục 6.2).
+- **Argo CD:** đăng nhập qua Keycloak, realm `platform` (không phải `aml`): `grp_platform_admin` có vai quản trị, `grp_platform_viewer` chỉ đọc, không ai khác có quyền. Tài khoản `admin` cục bộ được giữ làm đường vào khi Keycloak, thứ mà chính Argo CD triển khai, hỏng. Các dịch vụ nền tảng dùng chung nằm ở namespace `platform` và project `platform`; một dự án khác sẽ có project, namespace và realm riêng.
 
 Một rủi ro dễ bị bỏ qua: **DataHub có thể làm rò dữ liệu qua profiling**. Nguồn ingestion của DataHub có tuỳ chọn thu giá trị mẫu và thống kê cột. Nếu bật cho `aml_labels` hoặc cột tên khách hàng, DataHub trở thành một đường đọc nhãn và PII không qua OPA. Quy tắc: **tắt profiling và giá trị mẫu cho mọi nguồn**; DataHub chỉ chứa tên, schema, mô tả, lineage, kết quả kiểm tra. Thêm test G13 (mục 8.7).
 

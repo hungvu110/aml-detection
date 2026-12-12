@@ -1,13 +1,13 @@
 # Keycloak
 
-The identity provider of the platform (doc 06 section 6.3, decision D1): one realm, human users grouped by role, one client per
-machine identity. Chart `deploy/helm/keycloak` (ours), Application `deploy/argocd/apps/keycloak.yaml` (wave 4), image
+The identity provider of the platform (doc 06 section 6.3, decision D1): two realms: `aml` (human users grouped by role, one client per machine
+identity) and `platform` (the people who operate the platform). Chart `deploy/helm/keycloak` (ours), Application `deploy/argocd/apps/keycloak.yaml` (wave 4), image
 `quay.io/keycloak/keycloak:26.8.2`. Its metadata is in the database `keycloak` of the one PostgreSQL instance (`../postgres/README.md`).
 
-- Public address: **https://keycloak.aml.localhost** (Traefik, the wildcard certificate of `deploy/scripts/create-tls.sh`; trust the AML CA, see
-  `../minio/README.md`, section HTTPS). Inside the cluster: `http://keycloak.aml.svc:8080`.
-- Admin console: https://keycloak.aml.localhost/admin, realm `master`, user `admin`.
-- The first start builds the server and imports the realm, which takes one to two minutes; the pod is not ready before that.
+- Public address: **https://keycloak.platform.localhost** (Traefik, the wildcard certificate of `deploy/scripts/create-tls.sh`; trust the AML CA, see
+  `../minio/README.md`, section HTTPS). Inside the cluster: `http://keycloak.platform.svc:8080`. Namespace `platform`.
+- Admin console: https://keycloak.platform.localhost/admin, realm `master`, user `admin`.
+- The first start builds the server and imports both realms, which takes one to two minutes; the pod is not ready before that.
 
 ## Realm `aml`
 
@@ -32,8 +32,8 @@ and `grp_investigator`, `grp_mlro`, `grp_analyst`, `grp_validator`, `grp_admin`,
 Each has the e-mail `<user>@aml.local`. To read a password (it is printed: use a private terminal):
 
 ```bash
-kubectl -n aml get secret keycloak-users -o jsonpath="{.data.PW_ANALYST1}" | base64 -d
-kubectl -n aml get secret keycloak-admin -o jsonpath="{.data.password}" | base64 -d      # admin of the master realm
+kubectl -n platform get secret keycloak-users -o jsonpath="{.data.PW_ANALYST1}" | base64 -d
+kubectl -n platform get secret keycloak-admin -o jsonpath="{.data.password}" | base64 -d      # admin of the master realm
 ```
 
 **Clients.**
@@ -45,9 +45,27 @@ kubectl -n aml get secret keycloak-admin -o jsonpath="{.data.password}" | base64
 
 Nothing uses the `svc-*` clients yet: MinIO still uses its own access keys, and no job asks Keycloak for a token. They exist because doc 06 s6.3 defines them.
 
+## Realm `platform`
+
+For the people who operate the platform, not for the AML data. Argo CD is the first application that signs in here; Grafana or others would follow. File:
+`deploy/helm/keycloak/files/platform-realm.json`. It is separate from `aml` so that a second project (credit lifecycle, say) can have its own realm while
+the operators of the platform stay in one place: Argo CD trusts a single OIDC provider.
+
+| User | Group (and role) | Password: key in Secret `keycloak-users` |
+|---|---|---|
+| `platformadmin1` | `grp_platform_admin` (`platform_admin`) | `PW_PLATFORMADMIN1` |
+| `platformviewer1` | `grp_platform_viewer` (`platform_viewer`) | `PW_PLATFORMVIEWER1` |
+
+| Client | Kind | Secret key in `keycloak-clients` |
+|---|---|---|
+| `argocd` | Browser login of the Argo CD UI (authorization code with PKCE), redirect `https://argocd.platform.localhost/auth/callback`; adds the `groups` claim | `CLIENT_ARGOCD` |
+| `argocd-cli` | `argocd login --sso`: a public client with PKCE, redirect `http://localhost:8085/auth/callback`, no secret | none |
+
+Rights are not set here: Argo CD maps the groups to its roles (`deploy/values/argocd/values.yaml`, `configs.rbac`).
+
 ## Limits to know
 
-- **The realm is imported once.** `--import-realm` skips a realm that already exists, so an edit to `aml-realm.json` does not reach a running Keycloak. Make the change
+- **A realm is imported once.** `--import-realm` skips a realm that already exists, so an edit to `aml-realm.json` does not reach a running Keycloak. Make the change
   in the admin console, or delete the realm there and restart the pod so that it is imported again (users then get their passwords from the Secret again).
 - **Rotating a password.** Changing a key in `keycloak-users` changes nothing in Keycloak either; change the password in the console.
 - **Start-up is slow** because the stock image builds the server at every start. A pre-built image (`start --optimized`) would cut it to seconds.
