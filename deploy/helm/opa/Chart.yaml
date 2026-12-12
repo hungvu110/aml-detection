@@ -1,0 +1,6 @@
+apiVersion: v2
+name: opa
+description: Open Policy Agent that decides the rights on the catalog (doc 06 sections 3 and 7.4), asked by the Unity Catalog server
+type: application
+version: 0.1.0
+appVersion: "1.23.2"

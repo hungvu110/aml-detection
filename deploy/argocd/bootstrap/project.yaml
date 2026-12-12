@@ -37,6 +37,7 @@ spec:
   sourceRepos:
     - https://github.com/hungvu110/aml-detection.git
     - https://charts.min.io/
+    - registry-1.docker.io/unitycatalog     # the official Unity Catalog chart (OCI)
   destinations:
     - { server: https://kubernetes.default.svc, namespace: aml }
   clusterResourceWhitelist: []

@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+  labels:
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/part-of: aml
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opa
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opa
+        app.kubernetes.io/part-of: aml
+      annotations:
+        checksum/policy: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: opa
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - run
+            - --server
+            - --addr=0.0.0.0:8181
+            - --diagnostic-addr=0.0.0.0:8282       # /health on its own port
+            - --log-level=info
+            - --authentication=token       # with the authorization below: only the question of Unity Catalog is accepted (files/authz.rego)
+            - --authorization=basic
+            {{- if .Values.decisionLog }}
+            - --set=decision_logs.console=true
+            {{- end }}
+            - /policy/uc.rego
+            - /policy/authz.rego
+            - /policy/data.json
+          ports:
+            - { name: http, containerPort: 8181 }
+            - { name: diag, containerPort: 8282 }
+          readinessProbe:
+            httpGet: { path: "/health?bundle=false", port: diag }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: diag }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: policy, mountPath: /policy, readOnly: true }
+      volumes:
+        - name: policy
+          configMap:
+            name: opa-policy

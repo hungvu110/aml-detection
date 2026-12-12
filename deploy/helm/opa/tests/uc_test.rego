@@ -1,0 +1,80 @@
+# opa test deploy/helm/opa/files deploy/helm/opa/tests -v     (CI runs it too: workflow deploy)
+# They read the real data.json, so a change of the data that breaks a rule of doc 06 fails here.
+package aml.uc_test
+
+import rego.v1
+
+import data.aml.uc
+
+catalog(name) := {"id": "c", "type": "CATALOG", "name": name, "parents": []}
+
+schema(cat, name) := {"id": "s", "type": "SCHEMA", "name": name, "parents": [{"id": "c", "type": "CATALOG", "name": cat}]}
+
+table(cat, sch, name) := {
+	"id": "t", "type": "TABLE", "name": name,
+	"parents": [{"id": "s", "type": "SCHEMA", "name": sch}, {"id": "c", "type": "CATALOG", "name": cat}],
+}
+
+ask(email, privilege, resource) := answer if {
+	answer := uc.decision.allow with input as {
+		"principal": {"id": "u", "email": email},
+		"privilege": privilege,
+		"resource": resource,
+	}
+}
+
+# The hard condition of the project: svc-detect cannot read labels (doc 06 s4.2, test T2).
+test_svc_detect_cannot_see_the_labels_catalog if not ask("svc-detect@aml.local", "USE_CATALOG", catalog("aml_labels"))
+
+test_svc_detect_cannot_select_labels if not ask("svc-detect@aml.local", "SELECT", table("aml_labels", "labels", "alert_label"))
+
+test_svc_detect_reads_silver if {
+	ask("svc-detect@aml.local", "USE_CATALOG", catalog("aml_ibm"))
+	ask("svc-detect@aml.local", "USE_SCHEMA", schema("aml_ibm", "silver"))
+	ask("svc-detect@aml.local", "SELECT", table("aml_ibm", "silver", "transaction"))
+}
+
+test_svc_detect_cannot_write_silver if not ask("svc-detect@aml.local", "MODIFY", table("aml_ibm", "silver", "transaction"))
+
+test_svc_detect_writes_features if ask("svc-detect@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily"))
+
+test_svc_detect_cannot_reach_a_schema_it_has_no_right_on if not ask("svc-detect@aml.local", "USE_SCHEMA", schema("aml_ibm", "bronze"))
+
+# One catalog is not another (doc 06 T19 for the catalog part).
+test_rights_on_one_catalog_do_not_leak_to_another if not ask("svc-detect@aml.local", "SELECT", table("aml_other", "silver", "transaction"))
+
+test_analyst_reads_labels if ask("analyst1@aml.local", "SELECT", table("aml_labels", "labels", "alert_label"))
+
+test_analyst_cannot_read_bronze if not ask("analyst1@aml.local", "SELECT", table("aml_ibm", "bronze", "transaction_raw"))
+
+test_validator_reads_labels if ask("validator1@aml.local", "SELECT", table("aml_labels", "labels", "alert_label"))
+
+test_investigator_has_no_lakehouse_column if {
+	not ask("investigator1@aml.local", "USE_CATALOG", catalog("aml_ibm"))
+	not ask("investigator1@aml.local", "SELECT", table("aml_ibm", "gold", "aml_case"))
+}
+
+test_admin_browses_but_does_not_read if {
+	ask("admin1@aml.local", "BROWSE", catalog("aml_labels"))
+	not ask("admin1@aml.local", "USE_CATALOG", catalog("aml_labels"))
+	not ask("admin1@aml.local", "SELECT", table("aml_labels", "labels", "alert_label"))
+}
+
+test_auditor_reads_gold_not_labels if {
+	ask("auditor1@aml.local", "SELECT", table("aml_ibm", "gold", "aml_case"))
+	not ask("auditor1@aml.local", "SELECT", table("aml_labels", "labels", "alert_label"))
+}
+
+test_nobody_but_the_bootstrap_admin_owns_anything if {
+	not ask("analyst1@aml.local", "OWNER", catalog("aml_ibm"))
+	not ask("svc-pipeline@aml.local", "MANAGE", catalog("aml_ibm"))
+	not ask("svc-pipeline@aml.local", "CREATE_CATALOG", {"id": "m", "type": "METASTORE", "parents": []})
+}
+
+test_bootstrap_admin_may_do_everything if ask("admin", "OWNER", {"id": "m", "type": "METASTORE", "parents": []})
+
+test_unknown_user_gets_nothing if not ask("stranger@example.com", "USE_CATALOG", catalog("aml_ibm"))
+
+test_svc_history_has_no_catalog_right if not ask("svc-history@aml.local", "USE_CATALOG", catalog("aml_ibm"))
+
+test_a_decision_is_always_a_boolean if is_boolean(uc.decision.allow) with input as {"principal": {"email": "x"}, "privilege": "SELECT", "resource": {"type": "TABLE", "parents": []}}

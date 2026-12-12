@@ -1,0 +1,83 @@
+# Environment values for the official chart unitycatalog-chart 0.8.0 (deployed by deploy/argocd/apps/unity-catalog.yaml).
+# The defaults are in upstream-values.yaml (untouched); only what differs is here.
+
+# Sign in through Keycloak, realm aml (doc 06 s6.3). The server checks the signature and the issuer of the token, then maps the
+# token to a registered user: by the `email` claim (people), by the client id (machine identities, see `users`).
+auth:
+  enabled: true
+  provider: other                      # not Google: the UI of the chart is off, and the clients are Spark, the CLI and scripts
+  authorizationUrl: https://keycloak.platform.localhost/realms/aml/protocol/openid-connect/auth
+  tokenUrl: https://keycloak.platform.localhost/realms/aml/protocol/openid-connect/token
+  clientSecretName: unity-catalog-oauth    # Secret made by deploy/scripts/create-secrets.sh (key clientId)
+  allowedIssuers: https://keycloak.platform.localhost/realms/aml
+  allowedJwksUris: https://keycloak.platform.localhost/realms/aml/protocol/openid-connect/certs
+  audiences: "*"                       # Keycloak does not put the audience in the tokens of these clients; issuer and user are still checked
+  # The users must exist before they can sign in. The email is what OPA sees (deploy/helm/opa/files/data.json); the rights are there, not here.
+  users:
+    - { name: investigator1, email: investigator1@aml.local }
+    - { name: investigator2, email: investigator2@aml.local }
+    - { name: analyst1, email: analyst1@aml.local }
+    - { name: analyst2, email: analyst2@aml.local }
+    - { name: admin1, email: admin1@aml.local }
+    - { name: admin2, email: admin2@aml.local }
+    - { name: mlro1, email: mlro1@aml.local }
+    - { name: auditor1, email: auditor1@aml.local }
+    - { name: validator1, email: validator1@aml.local }
+    - { name: svc-pipeline, email: svc-pipeline@aml.local }
+    - { name: svc-detect, email: svc-detect@aml.local }
+    - { name: svc-screen, email: svc-screen@aml.local }
+    - { name: svc-case, email: svc-case@aml.local }
+    - { name: svc-eval, email: svc-eval@aml.local }
+    - { name: svc-mlops, email: svc-mlops@aml.local }
+    - { name: svc-metadata, email: svc-metadata@aml.local }
+    - { name: svc-history, email: svc-history@aml.local }
+
+server:
+  db:
+    type: postgresql
+    postgresqlConfig:
+      host: postgres.platform.svc
+      dbName: unitycatalog
+      username: unitycatalog
+      passwordSecretName: unity-catalog-db       # Secret made by deploy/scripts/create-secrets.sh (key password)
+      passwordSecretKey: password
+  jwtKeypairSecret:
+    create: false                        # the chart would make a new key on every render under Argo CD; the script makes one, once
+    name: unity-catalog-jwt-key
+  config:
+    extraProperties:
+      server.authorization.provider: opa
+      server.authorization.opa.decision-url: http://opa.aml.svc:8181/v1/data/aml/uc/decision
+      server.authorization.opa.response-timeout: PT5S
+  deployment:
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { cpu: "1", memory: 1Gi }
+    # Trust the local CA and resolve keycloak.platform.localhost (ConfigMap unity-catalog-trust, deploy/k8s/unity-catalog/trust.yaml).
+    # The chart has no env or hostAliases value, so the JVM is told here, in the command that starts the server.
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        cp "$JAVA_HOME/lib/security/cacerts" /tmp/truststore.jks
+        keytool -importcert -noprompt -alias aml-local-ca -file /trust/ca.crt -keystore /tmp/truststore.jks -storepass changeit
+        export JAVA_TOOL_OPTIONS="-Djdk.net.hosts.file=/trust/hosts -Djavax.net.ssl.trustStore=/tmp/truststore.jks -Djavax.net.ssl.trustStorePassword=changeit"
+        exec ./bin/start-uc-server "$@"
+      - unity-catalog
+    extraVolumes:
+      - name: trust
+        configMap:
+          name: unity-catalog-trust
+    extraVolumeMounts:
+      - name: trust
+        mountPath: /trust
+        readOnly: true
+
+ingress:
+  enabled: true
+  host: unity-catalog.aml.localhost
+  ingressClassName: traefik
+  tlsSecretName: aml-local-tls
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure

@@ -120,7 +120,10 @@ def helm_values_args(src: dict, chart_path: str | None) -> list[str]:
 
 def render_chart(name: str, src: dict, has_ref: bool, ns: str, errors: list[str]) -> None:
     release = src.get("helm", {}).get("releaseName", name)
-    chart_ref = f"{repo_alias(src['repoURL'])}/{src['chart']}"
+    if src["repoURL"].startswith("http"):
+        chart_ref = f"{repo_alias(src['repoURL'])}/{src['chart']}"
+    else:  # an OCI registry, written without the scheme as Argo CD wants it (registry-1.docker.io/unitycatalog)
+        chart_ref = f"oci://{src['repoURL']}/{src['chart']}"
     version = str(src["targetRevision"])
     try:
         values_args = helm_values_args(src, None)

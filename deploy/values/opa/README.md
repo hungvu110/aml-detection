@@ -1,0 +1,31 @@
+# OPA (authorization module)
+
+The single point that decides who may do what on the catalog (doc 06 section 3: "OPA is the only place that decides rights on data and on the catalog").
+Chart `deploy/helm/opa` (ours), Application `deploy/argocd/apps/opa.yaml` (project `aml`, namespace `aml`, wave 4), image `openpolicyagent/opa:1.23.2-static`.
+Service `opa.aml.svc:8181`, inside the cluster only: the decision API has no sign-in, so it has no Ingress.
+
+| File | What |
+|---|---|
+| `deploy/helm/opa/files/uc.rego` | Package `aml.uc`: the question that Unity Catalog 0.8 sends (`principal.email`, `privilege`, `resource`) and the answer `{"allow": bool}` |
+| `deploy/helm/opa/files/authz.rego` | Package `system.authz`: the API of OPA accepts only `POST /v1/data/aml/uc/decision`, so no pod can add a policy or change the data |
+| `deploy/helm/opa/files/data.json` | `roles` (role to the emails of its members), `grants` (role, catalogs, schema or `*`, privileges) and `bootstrap_admin` |
+| `deploy/helm/opa/tests/uc_test.rego` | 23 tests that read the real `data.json`; they include doc 06 T2 (`svc-detect` cannot see `aml_labels`) |
+
+Run the tests: `docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests -v` (CI runs them in the workflow `deploy`).
+
+How UC asks: for each privilege it needs, one call to `POST /v1/data/aml/uc/decision` with `{"input": {principal, privilege, resource}}`, and it takes `result.allow`.
+A listing is one call per item. If OPA fails or times out, UC answers 503 and never falls back to its own grants (doc 06 test T20).
+
+What the rules say, in short:
+
+- The bootstrap admin of Unity Catalog (`admin`) may do everything. Nobody else gets `OWNER`, `MANAGE`, `CREATE_CATALOG` or any right on the metastore.
+- A user sees a catalog (`USE_CATALOG`) or a schema (`USE_SCHEMA`) only if some grant of its roles reaches data below it. `BROWSE` and `READ_METADATA` alone do not.
+- `SELECT`, `MODIFY` and the others need a grant that covers the catalog and the schema (`"schema": "*"` covers all of them).
+- The grants are doc 06 section 4 at the level of a schema: `svc-detect` has `silver` read, `features` read and write, `gold` write, and nothing on `aml_labels`;
+  `analyst` has `aml_labels` read; `admin` can only `BROWSE`; `investigator` has nothing here (all of their work is in Postgres).
+
+**What is not here.** Column masks and row filters (UC cannot carry them; the Spark extension will, doc 06 section 6.6) and the 8-week holdout. `data.json` is kept by hand until
+the generator of doc 06 section 7 writes it from `policy.yaml` and the Keycloak groups; the emails are those of the realm `aml` (`<user>@aml.local`, and `<identity>@aml.local` for the machines).
+Anyone who reaches port 8181 can ask the one question and learn what a user may do; nobody can change the policy or the data through that port (`authz.rego`), only the ConfigMap, that is Git, can.
+
+The decision log is written as JSON lines to the pod log (`kubectl -n aml logs deploy/opa`); moving it to `aml-audit` comes later.

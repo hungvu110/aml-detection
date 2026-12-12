@@ -23,5 +23,7 @@ jobs:
           docker pull ghcr.io/yannh/kubeconform:v0.8.0
           printf '#!/bin/sh\nexec docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 "$@"\n' | sudo tee /usr/local/bin/kubeconform >/dev/null
           sudo chmod +x /usr/local/bin/kubeconform
+      - name: Policy tests (OPA)
+        run: docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests
       - name: Validate deploy/
         run: uv run --with pyyaml python deploy/scripts/validate.py --require-kubeconform

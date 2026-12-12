@@ -1,0 +1,40 @@
+# Unity Catalog
+
+The catalog of the lakehouse (`catalog.schema.table`, doc 08 section 3.5): Unity Catalog OSS **0.8.0**, with the rights decided by OPA (`../opa/README.md`).
+Chart: the official `unitycatalog-chart` 0.8.0 from Docker Hub (OCI, `registry-1.docker.io/unitycatalog`), image `unitycatalog/unitycatalog:v0.8.0`.
+Application `deploy/argocd/apps/unity-catalog.yaml` (project `aml`, namespace `aml`, wave 5, release name `unitycatalog`). Three sources: the chart, this repo as `ref: values`, and
+`deploy/k8s/unity-catalog/` (the ConfigMap `unity-catalog-trust`).
+
+| What | Value |
+|---|---|
+| Address from outside | https://unity-catalog.aml.localhost/api (the API only: the UI of the chart is off, and it only signs in through Google) |
+| Address inside the cluster | `http://unitycatalog-server.aml.svc:8080` |
+| Database | PostgreSQL, database and role `unitycatalog` in `postgres.platform.svc` (password: Secret `unity-catalog-db`) |
+| Sign-in | Keycloak realm `aml`, client `unity-catalog` (Secret `unity-catalog-oauth`); token signing key: Secret `unity-catalog-jwt-key` |
+| Rights | OPA: `server.authorization.provider=opa`, `decision-url=http://opa.aml.svc:8181/v1/data/aml/uc/decision` |
+| Files | `values.yaml` (ours), `upstream-values.yaml` (the untouched defaults of the chart, checked by CI; regenerate after a version bump, never edit) |
+
+## How a request is decided
+
+1. A person signs in to Keycloak and a job gets a token for its own client (`svc-detect`, ...). The client sends it to UC (`POST /api/1.0/unity-control/auth/tokens`, `oauth.exchangeForUcToken=true` in Spark)
+   and gets a UC token. UC checks the signature and the issuer, then picks the **registered user** whose `email` is in the token. The users are in `values.yaml`: nine people
+   (`analyst1@aml.local`, ...) and the eight machine identities (`svc-detect@aml.local`, ...); the service account of each `svc-*` client has that email in Keycloak.
+2. For each privilege the call needs (`USE_CATALOG`, `USE_SCHEMA`, `SELECT`, ...), UC asks OPA, which answers from `deploy/helm/opa/files`. OPA down or slow: UC answers 503; it never falls back to its own grants.
+3. The native grant commands still write records but change nothing. To change a right, edit `deploy/helm/opa/files/data.json` in a pull request.
+
+The bootstrap admin `admin` (token printed by `bin/uc-admin-token` in the pod, or signed with the key in `unity-catalog-jwt-key`) may do everything; it creates the catalogs.
+Catalog `aml_*` and the schemas of doc 08 section 3.5 are not created yet.
+
+## Things that are easy to get wrong
+
+- **`keycloak.platform.localhost` inside a pod is the pod itself**, and the server must fetch the signing keys from the address in `iss`. The chart has no `hostAliases` or `env`,
+  so `values.yaml` replaces the start command: it builds a trust store with our CA (`/trust/ca.crt`) and sets `-Djdk.net.hosts.file=/trust/hosts`, which sends the name to Traefik's pinned ClusterIP
+  (`deploy/k8s/unity-catalog/trust.yaml`). If Traefik's ClusterIP changes, change it there too, and in `deploy/values/argocd/values.yaml`.
+- **`audiences: "*"`** switches the audience check off, because Keycloak puts no audience for UC in these tokens. The issuer is still exact and the user must be registered, and the right still comes from OPA.
+  A client that can mint tokens in realm `aml` could get a UC token for a user whose email it holds; adding an audience mapper and the audience `unity-catalog` closes it.
+- **The realm is imported once.** The client `unity-catalog` and the emails of the service accounts are in `aml-realm.json`, and were also created in the running Keycloak with `kcadm.sh`
+  (`deploy/values/keycloak/README.md`).
+- **The database exists only if it was created.** The init script of PostgreSQL runs on an empty data directory only; on a running cluster create it by hand (role and database `unitycatalog`, password from `postgres-users`).
+- **The token key is generated once** by `deploy/scripts/create-secrets.sh`. With `jwtKeypairSecret.create: true` the chart would make a new one on every render under Argo CD and all tokens would stop working.
+- **Spark 3.5 with the 0.2.x connector against this 0.8 server is not tested yet** (doc 08 s3.5, option A). That test comes with the Spark image.
+- **No storage credentials yet.** MinIO is not registered as an external location, so tables cannot be created or read through UC until that is done.

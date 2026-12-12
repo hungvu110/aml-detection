@@ -252,6 +252,62 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "service-account-svc-pipeline",
+      "serviceAccountClientId": "svc-pipeline",
+      "enabled": true,
+      "email": "svc-pipeline@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-detect",
+      "serviceAccountClientId": "svc-detect",
+      "enabled": true,
+      "email": "svc-detect@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-screen",
+      "serviceAccountClientId": "svc-screen",
+      "enabled": true,
+      "email": "svc-screen@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-case",
+      "serviceAccountClientId": "svc-case",
+      "enabled": true,
+      "email": "svc-case@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-eval",
+      "serviceAccountClientId": "svc-eval",
+      "enabled": true,
+      "email": "svc-eval@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-mlops",
+      "serviceAccountClientId": "svc-mlops",
+      "enabled": true,
+      "email": "svc-mlops@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-metadata",
+      "serviceAccountClientId": "svc-metadata",
+      "enabled": true,
+      "email": "svc-metadata@aml.local",
+      "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-history",
+      "serviceAccountClientId": "svc-history",
+      "enabled": true,
+      "email": "svc-history@aml.local",
+      "emailVerified": true
     }
   ],
   "clients": [
@@ -405,6 +461,30 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "unity-catalog",
+      "name": "Unity Catalog",
+      "description": "Sign-in of the Unity Catalog server and its clients (CLI, Spark). Machine identities do not use it: they use their own svc-* client.",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_UNITY_CATALOG}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:*",
+        "https://unity-catalog.aml.localhost/*"
+      ],
+      "webOrigins": [
+        "https://unity-catalog.aml.localhost"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
     }
   ]
 }
