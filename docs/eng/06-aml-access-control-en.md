@@ -250,6 +250,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses a DataHub personal access token and writes metadata only |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
+| Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so the link is a convention until an admission policy enforces it |
 | Argo CD | Keycloak realm `platform` (OIDC with PKCE): `grp_platform_admin` is `role:admin`, `grp_platform_viewer` is `role:readonly`, nobody else has a right; the local `admin` account stays as the way in when Keycloak is down | None: no job calls Argo CD, and CI only commits to Git |
 
 ### 6.4 Limits of each component

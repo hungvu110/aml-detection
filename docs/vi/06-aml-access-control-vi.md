@@ -250,6 +250,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng token cá nhân (personal access token) của DataHub, chỉ ghi metadata |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
 | Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
+| Kubernetes (pod của job) | không áp dụng | Một ServiceAccount cho mỗi danh tính máy chạy job, trong namespace `aml`, đặt tên giống danh tính (`svc-pipeline` đến `svc-mlops`); driver và executor của job chạy bằng nó. Khoá MinIO của danh tính là một khoá Secret mà spec của job nêu tên, nên mối liên kết chỉ là quy ước cho tới khi có chính sách admission cưỡng chế |
 | Argo CD | Keycloak realm `platform` (OIDC với PKCE): `grp_platform_admin` là `role:admin`, `grp_platform_viewer` là `role:readonly`, không ai khác có quyền; tài khoản `admin` cục bộ được giữ làm đường vào khi Keycloak hỏng | Không có: không job nào gọi Argo CD, CI chỉ commit vào Git |
 
 ### 6.4 Giới hạn từng thành phần

@@ -1,0 +1,16 @@
+# The machine identities whose jobs run as pods (doc 08 s3.2: "each DAG runs under its own k8s service account, mapped to a machine
+# identity"). The ServiceAccount has the same name as the identity, which is also the user name in MinIO, Postgres, UC and the IdP
+# (doc 06 s2.2). `runs` is the work of the identity, copied from the table of doc 06 s2.2.
+identities:
+  - name: svc-pipeline
+    runs: Source ingestion, label separation, bronze to silver to features
+  - name: svc-detect
+    runs: UC1, UC3 and UC4 detection
+  - name: svc-screen
+    runs: UC2 screening
+  - name: svc-case
+    runs: UC5 case grouping and ranking
+  - name: svc-eval
+    runs: UC6 effectiveness measurement and evaluation of the models
+  - name: svc-mlops
+    runs: Training sets, training, the automatic gate and model monitoring

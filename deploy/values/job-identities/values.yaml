@@ -1,0 +1,4 @@
+# Environment values for the chart deploy/helm/job-identities (deployed by deploy/argocd/apps/job-identities.yaml).
+# The list of identities lives only in the chart (deploy/helm/job-identities/values.yaml), because a list in Helm is replaced as a whole,
+# never merged: a second copy here would silently hide a change made there.
+{}
