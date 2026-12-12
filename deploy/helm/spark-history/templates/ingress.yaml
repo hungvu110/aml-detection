@@ -1,0 +1,30 @@
+{{- if .Values.ingress.enabled }}
+{{- if not .Values.proxy.enabled }}
+{{- fail "ingress.enabled needs proxy.enabled: the History Server has no login of its own (doc 08 section 3.6)" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spark-history
+  labels:
+    app.kubernetes.io/name: spark-history
+    app.kubernetes.io/part-of: aml
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecret }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spark-history
+                port:
+                  name: proxy
+{{- end }}
