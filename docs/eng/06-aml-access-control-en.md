@@ -228,7 +228,7 @@ Storage layout convention: **one bucket per security group**, so that MinIO poli
 | `aml-mlflow` | MLflow artifacts (renamed from `mlflow-artifacts` to follow the `aml-*` convention) | the MLflow server, with its own key limited to this bucket (clients go through the proxy) | per MLflow rights |
 | `aml-sparklogs` | Spark event logs, folder `events/` (document 08, section 3.6); 14-day lifecycle | the six job identities (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), under `events/` | `svc-history` |
 
-Event logs: each job identity may write under `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) and also holds `GetObject` and `ListBucket` there, because S3A checks a path with HEAD and LIST before it writes. None of them has `DeleteObject`. So a job identity can read another job's event log. That is accepted: a log holds timings, plans, paths and configuration but no data rows, credentials are kept out of Spark configuration, and G18 checks it. `svc-history` reads only this bucket and has a hard Deny on the others.
+Event logs: each job identity may write under `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) and also holds `GetObject` and `ListBucket` there, because S3A checks a path with HEAD and LIST before it writes, including a HEAD on the key `events` itself (so the policy names `events` as well as `events/*`; without it MinIO answers 403 instead of 404 and S3A gives up; found when the History Server was first deployed). None of them has `DeleteObject`. So a job identity can read another job's event log. That is accepted: a log holds timings, plans, paths and configuration but no data rows, credentials are kept out of Spark configuration, and G18 checks it. `svc-history` reads only this bucket and has a hard Deny on the others.
 
 The `analyst` role reads labels through OPA and the extension (Spark SQL), not through a MinIO key. In MinIO each machine identity has an access key bound to its own policy; the policy uses the same syntax as AWS IAM and Deny always beats Allow, so a hard Deny for `aml-labels` and `aml-bronze` can be added on every detection identity as a second line of insurance.
 
@@ -407,7 +407,7 @@ The generator reads this file and emits five things: the MinIO policy (machine i
       "Sid": "WriteOwnSparkEventLog",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
-      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events", "arn:aws:s3:::aml-sparklogs/events/*"]
     },
     {
       "Sid": "ListSparkEventLogFolder",
@@ -441,7 +441,7 @@ The two `aml-sparklogs` statements are the same for every identity that runs Spa
       "Sid": "ReadSparkEventLogs",
       "Effect": "Allow",
       "Action": ["s3:GetObject"],
-      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events", "arn:aws:s3:::aml-sparklogs/events/*"]
     },
     {
       "Sid": "ListSparkEventLogs",
