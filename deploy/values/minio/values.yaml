@@ -112,7 +112,10 @@ buckets:
   - { name: aml-audit,    policy: none, purge: false, versioning: true, objectlocking: true }
   - { name: aml-mlflow,   policy: none, purge: false }
   - { name: aml-evidence, policy: none, purge: false, versioning: true }
-  - { name: aml-sparklogs, policy: none, purge: false }
+  # versioning: unchanged is not a chart option: the chart calls `mc version suspend` unless the value is exactly true or false, so any other word
+  # leaves the bucket UNVERSIONED. That matters here: in a suspended bucket every delete leaves a delete marker and MinIO keeps listing the
+  # emptied folder, so the Spark History Server fails its whole scan on the phantom folder (found on 12 Dec 2026; the 14-day rule would hit it too).
+  - { name: aml-sparklogs, policy: none, purge: false, versioning: unchanged }
 
 # Doc 08 s4.4: aml-landing is kept 30 days (age based here; the doc says 30 days after bronze loads).
 # Idempotent: the job re-runs on every helm upgrade, so clear the rules first ("|| true": rm errors when none exist).
