@@ -773,7 +773,7 @@ Một lời gọi mẫu:
 
 Ghi chú:
 - `catalog` nằm trong input nên `aml_ibm` và `aml_amlgentex` có thể có quyền khác nhau; đây là chỗ khác với bản dùng Ranger (T19 giờ kiểm tra thật).
-- Phía UC dùng một gói Rego khác (`aml.uc`) cho `decision-url`; cấu trúc input của UC 0.8 chưa đọc được, nên gói này chưa viết (mục 9.3).
+- Phía UC dùng một gói Rego khác (`aml.uc`) cho `decision-url`. Gói đã viết và triển khai từ 13/12/2026 (`deploy/helm/opa/files/uc.rego`, với role và grant của mục 4 ở mức schema trong `data.json`, 24 test); bản thân API của OPA chỉ nhận đúng câu hỏi đó (`authz.rego`).
 - Tên `analyst1`, `analyst2` là giữ chỗ.
 
 ### 7.5 Grant ở Unity Catalog
@@ -909,7 +909,7 @@ Tôi đã tra cứu tài liệu và các kho mã nguồn. Cột "Kết quả" l�
 
 | # | Câu hỏi | Kết quả | Còn lại |
 |---|---|---|---|
-| 1 | UC OSS 0.8 hỏi OPA thế nào, khi nào ra bản chính? | Provider OPA có trong 0.8.0-RC1 (issue ngày 04/12/2026). Cấu hình `provider=opa` và `decision-url`; OPA trả `result.allow` boolean; lỗi OPA thành HTTP 503; không cache; mỗi mục khi liệt kê là một lời gọi; grant gốc bị bỏ qua. Hướng dẫn OPA đầy đủ và cấu trúc input chưa đọc được | Đọc hướng dẫn OPA của UC; viết gói `aml.uc`; chờ bản chính |
+| 1 | UC OSS 0.8 hỏi OPA thế nào, khi nào ra bản chính? | UC OSS 0.8.0 đã ra ngày 10/12/2026 và có provider OPA. Cấu hình `provider=opa` và `decision-url`; OPA trả `result.allow` boolean; lỗi OPA thành HTTP 503; không cache; mỗi mục khi liệt kê là một lời gọi; grant gốc bị bỏ qua. Đã đọc hướng dẫn và cấu trúc input trong tài liệu 0.8.0: `principal {id, email}`, `privilege` (`USE_CATALOG`, `SELECT`, ...), `resource {id, type, name, parents}` với parents đi từ schema lên catalog; UC không gửi group, nên role lấy từ dữ liệu của OPA. Gói `aml.uc` đã viết và triển khai (13/12/2026, `deploy/helm/opa`) | Connector Spark 0.2.x chạy thế nào với máy chủ này (mục 3.5 của tài liệu 08, phương án A) |
 | 2 | OPA trả mask và bộ lọc có cần partial evaluation không? | Không với thiết kế này: Rego chạy với `user` đã biết và trả cấu trúc cố định. Partial evaluation sinh `WHERE` có trong tài liệu OPA, và Styra mô tả phần sinh bộ lọc và mask trong Enterprise OPA, chưa xác nhận phần nào có ở bản OSS | Không cần cho bản đầu |
 | 3 | Extension chạy với bảng Delta đi qua catalog của UC OSS? | Chưa tìm thấy tài liệu hay báo cáo nào về Kyuubi AuthZ (mã tham khảo) chạy cùng catalog UC OSS; Kyuubi hỗ trợ DataSourceV2 từ 1.6.0 và Delta từ 1.9.0 | Chưa kiểm chứng; cần bản thử |
 | 4 | Phạm vi rule Catalyst (view, CTE, ghi, time travel)? | Chưa kiểm chứng. Trino cho thấy giao thức OPA có thể mang row filter và mask, và đã phải thêm bản gọi theo lô cho mask | Viết T21–T24 trước khi viết rule |

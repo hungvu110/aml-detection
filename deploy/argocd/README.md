@@ -40,7 +40,9 @@ deploy/argocd/
     serving.yaml          Case API                  wave 3
     keycloak.yaml         identity provider         wave 4
     job-identities.yaml   job ServiceAccounts       wave 4
+    opa.yaml              OPA (rights on the catalog)  wave 4
     spark-history.yaml    Spark History Server      wave 5
+    unity-catalog.yaml    Unity Catalog (OCI chart)  wave 5
     admission-policies.yaml  MinIO key admission policy  wave 6
 ```
 
@@ -52,6 +54,7 @@ Sync waves only order the Applications; they do not wait for Secrets, which is w
 
 ```bash
 deploy/scripts/create-secrets.sh        # namespace aml, every Secret the charts read: MinIO, PostgreSQL, Keycloak, the login proxy (none in Git)
+deploy/scripts/patch-coredns.sh         # *.aml.localhost and *.platform.localhost resolve to Traefik inside the cluster (kube-system, once)
 deploy/scripts/create-tls.sh            # CA, wildcard certificate (*.aml.localhost and *.platform.localhost), Secret aml-local-tls in aml, argocd and platform
 helm repo add argo https://argoproj.github.io/argo-helm
 helm upgrade --install argocd argo/argo-cd --version 10.20.9 -n argocd --create-namespace -f deploy/values/argocd/values.yaml
