@@ -11,7 +11,9 @@ _actions:
   write: &write [s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
   all: &all ["s3:*"]
 # Spark event logs (doc 06 s7.2, doc 08 s3.6): every identity that runs Spark writes its own log under events/.
-# S3A checks a path with HEAD and LIST before it writes, hence GetObject and ListBucket; nobody gets DeleteObject.
+# S3A checks a path with HEAD and LIST before it writes, hence GetObject and ListBucket. DeleteObject is needed too:
+# Spark renames appstatus_<id>.inprogress when a job ends, and on S3 a rename is a copy plus a delete. Without it the
+# job logs AccessDenied at shutdown and its log stays .inprogress (found in the first end-to-end test, 12 Dec 2026).
 # The resources name the key `events` itself as well as `events/*`: S3A sends HEAD on `events` (no trailing slash), and
 # without GetObject on it MinIO answers 403 instead of 404, which S3A treats as fatal (found on 12 Dec 2026).
 _eventlog:
@@ -20,7 +22,7 @@ _eventlog:
     resources: [arn:aws:s3:::aml-sparklogs]
     conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }]
   write: &eventlog_write
-    actions: [s3:PutObject, s3:GetObject, s3:AbortMultipartUpload]
+    actions: [s3:PutObject, s3:GetObject, s3:DeleteObject, s3:AbortMultipartUpload]
     resources: [arn:aws:s3:::aml-sparklogs/events, arn:aws:s3:::aml-sparklogs/events/*]
 _sealed:
   labels_bronze: &deny_labels_bronze
