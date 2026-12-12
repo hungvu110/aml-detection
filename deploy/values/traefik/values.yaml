@@ -1,0 +1,16 @@
+# Ingress controller for the local Docker Desktop cluster. ingress-nginx is retired (March 2026), so Traefik is used.
+# The chart defaults already give a LoadBalancer on ports 80/443 (Docker Desktop publishes it on localhost),
+# so http://*.aml.localhost reaches Traefik on port 80. Only the overrides are listed here.
+ingressClass:
+  name: traefik
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+ports:
+  web:
+    http:
+      redirections:               # send every plain HTTP request to HTTPS
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true

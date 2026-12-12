@@ -1,0 +1,195 @@
+# MinIO for the AML lakehouse on the Docker Desktop cluster (docs 06 s6.2, 08 s4).
+# Overrides for the upstream chart minio/minio 5.4.0 (https://charts.min.io/), installed directly, no wrapper chart.
+# Same shape as upstream-values.yaml (the untouched defaults), so the two files can be compared key by key.
+# Secrets are NOT here: run deploy/scripts/create-secrets.sh first (Secrets `minio-root` and `minio-users`).
+
+# Reusable action sets for the policies below (plain YAML anchors, not read by Helm).
+_actions:
+  list_bucket: &list_bucket [s3:ListBucket, s3:GetBucketLocation, s3:ListBucketMultipartUploads]
+  read: &read [s3:GetObject]
+  rw: &rw [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
+  write: &write [s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+  all: &all ["s3:*"]
+_sealed:
+  labels_bronze: &deny_labels_bronze
+    - arn:aws:s3:::aml-labels
+    - arn:aws:s3:::aml-labels/*
+    - arn:aws:s3:::aml-bronze
+    - arn:aws:s3:::aml-bronze/*
+  bronze: &deny_bronze
+    - arn:aws:s3:::aml-bronze
+    - arn:aws:s3:::aml-bronze/*
+
+image:
+  # quay.io/minio/minio and minio/minio on Docker Hub no longer exist (MinIO stopped publishing images).
+  # pgsty/minio is the community fork, still built. Swap here if you host your own image.
+  repository: pgsty/minio
+  tag: RELEASE.2026-08-04T00-00-00Z
+mcImage:
+  repository: pgsty/mc
+  tag: RELEASE.2026-12-07T07-00-00Z
+
+# Distributed (erasure coded): 3 pods x 2 drives = 6 drives, StatefulSet `minio`. MinIO needs at least 4 drives,
+# so 3 pods need 2 drives each. Default parity on 6 drives is EC:3, so the cluster survives the loss of any
+# one pod (2 drives) and keeps reading with 3 drives gone. All 3 pods share one Docker Desktop node, so this
+# protects against a pod or a disk-file failure, not against the node dying.
+mode: distributed
+replicas: 3
+drivesPerNode: 2
+existingSecret: minio-root          # keys: rootUser, rootPassword
+fullnameOverride: minio             # service name minio.aml.svc, as in docs 08/09
+
+# Resources: doc 08 s10 budgets 3-4 GB for Postgres, MinIO, Keycloak, UC and OPA together.
+# Per pod; 3 pods in total: 2.25 Gi guaranteed, up to 4.5 Gi during a large backfill.
+resources:
+  requests: { cpu: 150m, memory: 768Mi }
+  limits: { cpu: "1", memory: 1536Mi }
+
+# Storage: 60 Gi RAW in total = 6 volumes x 10 Gi (3 pods x 2 drives). `persistence.size` is PER DRIVE.
+# With EC:3 on 6 drives the usable space is about half, roughly 30 Gi. Estimate from the generated data:
+# landing about 15 Gi (IBM trans 11 + snapshot 2.5), bronze about 15; if that is not enough, raise the size
+# (hostpath cannot expand a claim: delete the PVCs and replay). The host has 92 Gi free; hostpath does not
+# enforce the size.
+persistence:
+  enabled: true
+  storageClass: hostpath
+  accessMode: ReadWriteOnce
+  size: 10Gi
+
+service: { type: ClusterIP, port: "9000" }
+consoleService: { type: ClusterIP, port: "9001" }
+
+# HTTPS: Traefik terminates TLS with the wildcard certificate of scripts/create-tls.sh (Secret aml-local-tls);
+# plain HTTP is redirected to HTTPS by Traefik itself (deploy/values/traefik/values.yaml).
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  path: /
+  hosts: [minio.aml.localhost]               # S3 API
+  tls:
+    - secretName: aml-local-tls
+      hosts: [minio.aml.localhost]
+consoleIngress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  path: /
+  hosts: [minio-console.aml.localhost]       # web console
+  tls:
+    - secretName: aml-local-tls
+      hosts: [minio-console.aml.localhost]
+
+environment:
+  MINIO_BROWSER: "on"
+  MINIO_BROWSER_REDIRECT_URL: https://minio-console.aml.localhost
+  # Do NOT set MINIO_SERVER_URL to the public name: the console backend calls this URL from inside the pod,
+  # where *.localhost is the pod's own loopback, so every console login fails with "network error".
+
+# Buckets: doc 08 s4.2 and doc 06 s6.2 (one bucket per security group).
+buckets:
+  - { name: aml-landing,  policy: none, purge: false }
+  - { name: aml-bronze,   policy: none, purge: false }
+  - { name: aml-lake,     policy: none, purge: false }
+  - { name: aml-labels,   policy: none, purge: false }
+  - { name: aml-config,   policy: none, purge: false }
+  - { name: aml-audit,    policy: none, purge: false, versioning: true, objectlocking: true }
+  - { name: aml-mlflow,   policy: none, purge: false }
+  - { name: aml-evidence, policy: none, purge: false, versioning: true }
+
+# Doc 08 s4.4: aml-landing is kept 30 days (age based here; the doc says 30 days after bronze loads).
+# Idempotent: the job re-runs on every helm upgrade, so clear the rules first ("|| true": rm errors when none exist).
+customCommands:
+  - command: "ilm rule rm --all --force myminio/aml-landing || true"
+  - command: "ilm rule add myminio/aml-landing --expire-days 30"
+
+# Machine identities. Humans have no MinIO key (doc 06 T16). Secret keys live in Secret `minio-users`.
+users:
+  - { accessKey: svc-pipeline, existingSecret: minio-users, existingSecretKey: svc-pipeline, policy: svc-pipeline }
+  - { accessKey: svc-detect,   existingSecret: minio-users, existingSecretKey: svc-detect,   policy: svc-detect }
+  - { accessKey: svc-screen,   existingSecret: minio-users, existingSecretKey: svc-screen,   policy: svc-screen }
+  - { accessKey: svc-case,     existingSecret: minio-users, existingSecretKey: svc-case,     policy: svc-case }
+  - { accessKey: svc-eval,     existingSecret: minio-users, existingSecretKey: svc-eval,     policy: svc-eval }
+  - { accessKey: svc-mlops,    existingSecret: minio-users, existingSecretKey: svc-mlops,    policy: svc-mlops }
+  - { accessKey: svc-metadata, existingSecret: minio-users, existingSecretKey: svc-metadata, policy: svc-metadata }
+  - { accessKey: mlflow-server, existingSecret: minio-users, existingSecretKey: mlflow-server, policy: mlflow-server }
+  - { accessKey: validator-app, existingSecret: minio-users, existingSecretKey: validator-app, policy: validator-app }
+  - { accessKey: access-sync,  existingSecret: minio-users, existingSecretKey: access-sync,  policy: access-sync }
+
+# Policies follow doc 06 s4.2 (machine matrix) and s7.2. Table prefixes follow the doc 7.2 sample:
+# aml-lake/{silver,features,ml,aml_analysis}/... and aml-lake/gold/<table>/... Deny always beats Allow.
+policies:
+  - name: svc-pipeline          # ingestion, label separation, bronze -> silver -> features
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-landing, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-landing/*, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-config/*] }
+
+  - name: svc-detect            # UC1, UC3, UC4 (doc 06 s7.2)
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-config/*] }
+      - { actions: *write, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*] }
+      - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
+
+  - name: svc-screen            # UC2 screening
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-config/*] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/screening_hit/*] }
+      - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
+
+  - name: svc-case              # UC5 case grouping; Postgres access is separate
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/transaction/*, arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*, arn:aws:s3:::aml-lake/gold/screening_hit/*, arn:aws:s3:::aml-config/*] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/aml_case/*, arn:aws:s3:::aml-lake/gold/case_alert/*] }
+      - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
+
+  - name: svc-eval              # UC6 measurement; reads labels, writes only the measurement block
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-config/*] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/*, arn:aws:s3:::aml-lake/aml_analysis/*] }
+      - effect: Deny            # detection and case tables stay read-only for this identity
+        actions: *write
+        resources: [arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*, arn:aws:s3:::aml-lake/gold/screening_hit/*, arn:aws:s3:::aml-lake/gold/aml_case/*, arn:aws:s3:::aml-lake/gold/case_alert/*]
+      - { effect: Deny, actions: *all, resources: *deny_bronze }
+
+  - name: svc-mlops             # training sets, training, monitoring (doc 07)
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config, arn:aws:s3:::aml-evidence] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-config/*] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-lake/ml/*, arn:aws:s3:::aml-lake/gold/model_monitoring/*, arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
+      - effect: Deny            # label tables not partitioned by date cannot be fenced by prefix (doc 06 s7)
+        actions: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+        resources: [arn:aws:s3:::aml-labels/laundering_pattern/*, arn:aws:s3:::aml-labels/screening_truth/*]
+      # TODO: Deny on the partition prefixes of the 8-week holdout, generated from holdout_start in policy.yaml.
+      - { effect: Deny, actions: *all, resources: *deny_bronze }
+
+  - name: svc-metadata          # pushes metadata to DataHub; reads only the dq table
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
+      - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
+
+  - name: mlflow-server         # MLflow artifact proxy: its own key, limited to one bucket (doc 06 s6.2)
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-mlflow] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-mlflow/*] }
+
+  - name: validator-app         # small app that stores validation reports for the validator role (doc 07)
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-evidence] }
+      - { actions: [s3:GetObject, s3:GetObjectVersion, s3:PutObject], resources: [arn:aws:s3:::aml-evidence/*] }
+      - { effect: Deny, actions: [s3:DeleteObject, s3:DeleteObjectVersion], resources: [arn:aws:s3:::aml-evidence/*] }
+
+  - name: access-sync           # DAG that applies policy.yaml: IAM rights plus aml-config, no data buckets
+    statements:
+      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-config] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-config/*] }
+      - actions: [admin:CreateUser, admin:DeleteUser, admin:EnableUser, admin:DisableUser, admin:GetUser, admin:ListUsers,
+                  admin:CreatePolicy, admin:DeletePolicy, admin:GetPolicy, admin:ListUserPolicies,
+                  admin:AttachUserOrGroupPolicy]
