@@ -57,7 +57,8 @@ paths:
   work_dir: ./_gen                 # staging, not landing
   opensanctions_dir: ./_gen/opensanctions
 landing:
-  endpoint: http://localhost:9000   # on the laptop: kubectl port-forward svc/minio 9000:9000 -n aml
+  endpoint: https://minio.aml.localhost   # on the laptop, through the ingress (fallback: kubectl port-forward svc/minio 9000:9000 -n aml)
+  ca_bundle: ~/.config/aml/tls/ca.crt     # CA of the ingress certificate (private CA); not needed once it is in the system store
                                     # inside the source_replayer DAG: http://minio.aml.svc:9000
   bucket: aml-landing
   identity: svc-pipeline            # keys come from environment variables, never from this file
@@ -222,7 +223,7 @@ faker:
 
   - Landing is immutable: if day D already has a manifest, do not overwrite; with `--redrop`, write into `business_date=D/drop_id=<new>/` and point a new manifest at it.
   - Use the `svc-pipeline` identity; MinIO keys come from environment variables.
-  - On the laptop: start `kubectl port-forward svc/minio 9000:9000 -n aml` first; the endpoint is `http://localhost:9000`. If MinIO cannot be reached, stop with a clear message; do not retry forever.
+  - On the laptop: the endpoint is `https://minio.aml.localhost` (Traefik ingress with a private-CA certificate, values in `deploy/values/minio`; point `landing.ca_bundle` at the CA file); if the ingress is not up, run `kubectl port-forward svc/minio 9000:9000 -n aml` and use `http://localhost:9000`. If MinIO cannot be reached, stop with a clear message; do not retry forever.
   - Later this command is wrapped in the `source_replayer` DAG (document 08); here only the CLI is needed.
 - **Acceptance:** row counts and sha256 in the manifest match the written files; re-running the same day changes nothing in landing.
 

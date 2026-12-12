@@ -9,7 +9,11 @@ Tài liệu viết để đưa thẳng cho một coding agent. Mỗi bước có
 1. **Không sửa data model.** Tên bảng, tên cột, kiểu và khoá lấy đúng từ tài liệu 03 và file `AML_data_model_VI.xlsx`. Nếu dữ liệu thật không khớp (ví dụ AMLGentex sinh ra cột khác với tài liệu), dừng lại và báo, không tự đổi schema.
 2. **Mọi thứ tái lập được.** Một `master_seed` trong file cấu hình. Mỗi bước lấy seed riêng bằng `sha256(f"{master_seed}:{tên_bước}")`, để đổi một bước không làm đổi kết quả các bước khác. Chạy lại với cùng cấu hình phải ra **cùng sha256** cho mọi file đầu ra.
 3. **Không chạm vào dữ liệu gốc.** Thư mục `dataset/ibm/` và snapshot OpenSanctions gốc chỉ đọc. Không ghi bất kỳ file nào vào `dataset/`. Mọi file sinh ra nằm ở `_gen/` hoặc ở `aml-landing`. `.gitignore` của repo phải có `dataset/` và `_gen/`; agent kiểm điều này trước khi chạy bước đầu tiên.
-4. **Một hàm chuẩn hoá tên duy nhất,** đặt ở `libs/common/src/aml_common/names.py   # chuẩn hoá tên + hàm điểm, dùng chung với UC2
+4. **Một hàm chuẩn hoá tên duy nhất,** đặt ở `libs/common/src/aml_common/names.py` (chuẩn hoá tên + hàm điểm, dùng chung với UC2).
+
+Cấu trúc thư mục:
+
+```text
 datagen/
   src/aml_datagen/
     config.py              # đọc và kiểm datagen/configs/datagen.yaml
@@ -36,13 +40,13 @@ datagen/
 
 Lệnh dòng lệnh (gợi ý):
 
-```
+```bash
 aml-gen opensanctions pin --snapshot S0
 aml-gen amlgentex run
 aml-gen amlgentex inspect
 aml-gen ibm presplit --variant HI-Large
-aml-gen names build            # B4 + B5 + B6b + B7
-aml-gen staging build          # B8
+aml-gen names build                         # B4 + B5 + B6b + B7
+aml-gen staging build                       # B8
 aml-gen staging prune --before 2025-02-01   # B9b, dọn các ngày đã thả
 aml-gen replay --date 2025-01-01
 aml-gen replay --from 2025-01-01 --to 2025-01-31
@@ -57,9 +61,10 @@ paths:
   work_dir: ./_gen # staging, không phải landing
   opensanctions_dir: ./_gen/opensanctions
 landing:
-  endpoint:
-    http://localhost:9000 # chạy trên laptop: kubectl port-forward svc/minio 9000:9000 -n aml
-    # khi chạy trong DAG source_replayer: http://minio.aml.svc:9000
+  # chạy trên laptop, qua ingress Traefik (values ở deploy/values/minio); dự phòng: kubectl port-forward svc/minio 9000:9000 -n aml
+  # khi chạy trong DAG source_replayer: http://minio.aml.svc:9000
+  endpoint: https://minio.aml.localhost
+  ca_bundle: ~/.config/aml/tls/ca.crt   # CA của chứng chỉ ingress (CA riêng); không cần khi CA đã nằm trong kho tin cậy của hệ thống
   bucket: aml-landing
   identity: svc-pipeline # khoá lấy từ biến môi trường, không ghi vào file
 simulation:
@@ -230,7 +235,7 @@ faker:
 
 - Landing bất biến: nếu ngày D đã có manifest thì không ghi đè; chạy với `--redrop` thì ghi vào `business_date=D/drop_id=<mới>/` và manifest mới trỏ tới đó.
 - Dùng danh tính `svc-pipeline`; khoá MinIO đọc từ biến môi trường.
-- Chạy trên laptop: mở `kubectl port-forward svc/minio 9000:9000 -n aml` trước, endpoint là `http://localhost:9000`. Nếu không kết nối được MinIO thì dừng với thông báo rõ ràng, không thử lại vô hạn.
+- Chạy trên laptop: endpoint là `https://minio.aml.localhost` (ingress Traefik với chứng chỉ của CA riêng, values ở `deploy/values/minio`; trỏ `landing.ca_bundle` tới file CA); nếu ingress chưa chạy thì mở `kubectl port-forward svc/minio 9000:9000 -n aml` và dùng `http://localhost:9000`. Nếu không kết nối được MinIO thì dừng với thông báo rõ ràng, không thử lại vô hạn.
 - Sau này lệnh này được gói thành DAG `source_replayer` (tài liệu 08); trong tài liệu này chỉ cần CLI.
 - **Nghiệm thu:** số dòng và sha256 trong manifest khớp file đã ghi; chạy lại cùng ngày không đổi gì trên landing.
 

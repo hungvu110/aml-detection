@@ -78,3 +78,5 @@ coverage.xml
 .claude/
 .claude-flow/
 .uv-cache/
+
+# Helm dependency archives (rebuilt with `helm dependency build`)

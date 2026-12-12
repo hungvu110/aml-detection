@@ -60,7 +60,7 @@ One folder per component. Each Python component has its own `pyproject.toml`, `s
 | MLOps: Feast, training, `model_gov`, scoring | `mlops/` | Placeholder |
 | Governance: ODCS → GX converter, quality gate | `governance/` | Placeholder |
 | Airflow DAGs (thin wrappers around the components), data contracts | `dags/`, `contracts/` | Placeholder |
-| Helm charts, Kubernetes manifests, Argo CD applications | `deploy/helm/`, `deploy/k8s/`, `deploy/argocd/` | Placeholder |
+| Helm charts, Kubernetes manifests, Argo CD applications | `deploy/helm/`, `deploy/values/`, `deploy/k8s/`, `deploy/argocd/` | Placeholder |
 
 `ingestion/`, `processing/` and `governance/` run inside the one shared Spark image (section 3.2): the image build installs these packages and `aml_common` together, so they stay separate packages with their own tests but ship as one artifact. Whether `deploy/` stays in this repo or moves to the separate `aml-gitops` repo of principle 5 is still open; until then the manifests live here.
 
