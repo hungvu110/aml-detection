@@ -202,7 +202,7 @@ Giao diện Spark UI của một job chỉ tồn tại khi pod driver còn sốn
 | `spark.hadoop.fs.s3a.aws.credentials.provider` | `com.amazonaws.auth.EnvironmentVariableCredentialsProvider` | Khoá MinIO của job lấy từ biến môi trường, điền từ Secret của nó. **Không bao giờ đặt khoá trong cấu hình Spark**: cấu hình được ghi vào event log |
 | Tên `SparkApplication` | `<dag>-<task>-<ds_nodash>` | Ô tìm kiếm của History Server khớp theo tên ứng dụng, nên tìm được job từ lần chạy DAG |
 
-**Pod History Server** (một Deployment 1 replica, dựng từ cùng image dùng chung, nên phiên bản Spark của nó, 3.5.2, không bao giờ cũ hơn các job đã ghi log):
+**Pod History Server** (một Deployment 1 replica, dựng từ image dùng chung khi nó có, để phiên bản Spark của nó, 3.5.2, không bao giờ cũ hơn các job đã ghi log; cho tới lúc đó dùng một image tối thiểu ở `deploy/images/spark-history`: Spark 3.5.2 chính thức cộng `hadoop-aws` 3.3.4):
 
 | Cấu hình | Giá trị | Vì sao |
 |---|---|---|
@@ -223,7 +223,14 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 - chỉ `analyst` và `admin` được mở UI, và chỉ `svc-history` đọc bucket cho nó (tài liệu 06, test G17 và G19);
 - các engine Kyuubi tương tác **chưa** ghi event log: chúng mang câu SQL của chính analyst, và bật việc đó là một quyết định riêng.
 
-**Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể hạ về 0 replica bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO. Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history` (Deployment, Service, Ingress), cộng một Application Argo CD. Dung lượng log chưa đo: một job vài chục nghìn task chỉ cho vài megabyte sau khi nén, và 14 ngày DAG hằng ngày nên còn xa mới tới 1 GB (ước lượng).
+**Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể dừng bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO (`replicaCount: 0` trong values; Argo CD hoàn lại nếu dùng `kubectl scale`). Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history`, cộng một Application Argo CD; Service và Ingress đi cùng proxy đăng nhập. Dung lượng log, từ một trường hợp đã đo: 400 task cho 812 sự kiện, 1,2 MB thô và 54 KB sau khi nén (khoảng 135 byte mỗi task), nên một job 50 000 task nên ở mức khoảng 7 MB và 14 ngày DAG hằng ngày còn xa mới tới 1 GB (ước lượng từ đúng một trường hợp đó).
+
+**Hiện trạng và điều lần chạy thật đầu tiên đã đổi (12/12/2026).** Đã triển khai và kiểm thử: bucket, `svc-history`, các policy, image, chart và Application. Chưa dựng: proxy đăng nhập, Service và Ingress (Keycloak chưa có trong cụm nên UI được mở bằng `kubectl port-forward` và không ai khác chạm tới được), và template `SparkApplication` (chưa có job Spark nào chạy trong cụm). Một job `SparkPi` thật, chạy bằng `svc-pipeline` và bằng `svc-detect` với các cấu hình ở trên, đã ghi event log, và History Server liệt kê nó là đã hoàn tất trong vòng một phút. Lần chạy đã đổi bốn điều trong thiết kế:
+
+- Thư mục log phải tồn tại trước khi History Server khởi động, mà trên S3 một thư mục rỗng thì không tồn tại. Application `minio` ghi một object rỗng `events/.keep` (máy chủ bỏ qua các tên bắt đầu bằng dấu chấm), và rule 14 ngày chỉ áp cho `events/eventlog_v2_*` nên marker không bao giờ hết hạn.
+- S3A gửi `HEAD events` (không có dấu gạch chéo cuối). Thiếu `GetObject` trên đúng key đó thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc, nên các policy ghi `events` cùng với `events/*` (tài liệu 06, mục 6.2).
+- Các job cần `DeleteObject` dưới `events/`. Cuối job Spark đổi tên `appstatus_<id>.inprogress`, và trên S3 đổi tên là sao chép rồi xóa; thiếu quyền này job báo AccessDenied và log của nó mắc kẹt ở trạng thái đang chạy (tài liệu 06, mục 6.2).
+- Một job gọi `appName(...)` trong code sẽ ghi đè `spark.app.name`, và History Server khi đó hiện tên ấy: lần thử hiện "Spark Pi" cho cả hai job. Job không được tự đặt tên nếu muốn tên `<dag>-<task>-<ds_nodash>` tìm kiếm được.
 
 ## 4. Lưu trữ
 
@@ -627,11 +634,10 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Bản Kubeflow Spark Operator nào dùng spark-submit 3.5 | Phải tự build image operator | Đọc ma trận phiên bản của operator |
 | Hình dạng input OPA của UC OSS 0.8, quyền alias của MLflow OSS | Đã nêu ở tài liệu 06, 07 | Như tài liệu đó |
 | Ngân sách RAM ở mục 10 | Pod bị OOM | Đo bằng Prometheus sau khi dựng nền |
-| Event log Spark trên MinIO qua S3A (hadoop-aws 3.3.4): log chỉ hiện khi đã đóng, và `hflush` chỉ ghi cảnh báo | Job đang chạy không hiện gì cho tới khi đoạn rolling đầu tiên đóng | Chạy một job dài và theo dõi `aml-sparklogs/events/` |
-| Danh tính job không có `DeleteObject` trên `aml-sparklogs` vẫn ghi được log (S3A xoá các object đánh dấu thư mục sau khi ghi) | Event log không ghi được, hoặc log driver đầy lỗi | Chạy một job bằng `svc-detect` và đọc log driver |
-| `SPARK_LOCAL_IP=127.0.0.1` khiến History Server chỉ nghe trên loopback | History Server truy cập được mà không qua proxy | `curl` IP pod cổng 18080 từ một pod khác |
+| Job đang chạy không hiện gì cho tới khi đoạn rolling đầu tiên đóng (S3A ghi cảnh báo dự kiến `Syncable API ... unsupported`; đã thấy trong lần thử, nhưng các job thử chỉ chạy 5 giây) | Job dài vô hình cho tới khi kết thúc | Chạy một job vài phút và theo dõi `aml-sparklogs/events/` |
 | History Server Spark 3.5.2 phát lại được log có sự kiện từ extension OPA và plugin DataHub | Ứng dụng hiện rỗng hoặc không nạp được | Mở UI của một job hằng ngày |
 | Callback khi lỗi của Airflow dựng được link History Server từ trạng thái `SparkApplication` | Cảnh báo không có link; phải mở UI bằng tay | Cho một task lỗi cố ý |
+| `oauth2-proxy` chỉ cho nhóm Keycloak `grp_analyst` và `grp_admin` đi qua (tên claim và định dạng) | Ai đăng nhập cũng vào được UI, hoặc không ai vào được | Chạy G19 với một người dùng của mỗi vai khi đã có Keycloak |
 
 ## 12. Các đề xuất đã duyệt (10/12/2026)
 
@@ -656,7 +662,7 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Danh tính máy mới `svc-history`; quyền ghi `aml-sparklogs` cho sáu danh tính job | Tài liệu 06 (2.2, 4.2, 6.2, 6.3, 6.4, 7.1, 7.2) |
 | Test G17–G19 | Tài liệu 06 (8.1) |
 
-Chưa có gì trong mục này được dựng: bucket, danh tính và chart chưa có trong `deploy/`.
+Đã dựng và kiểm thử ngày 12/12/2026: bucket, danh tính, các policy, image, chart và Application (mục 3.6). Chưa dựng: proxy đăng nhập, Service và Ingress (chờ Keycloak), và template job Spark. Test G17, phần khóa bí mật của G18 và nửa mạng của G19 đã chạy thật (tài liệu 06, mục 8.1).
 
 ## Nguồn
 

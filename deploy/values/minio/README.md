@@ -181,6 +181,9 @@ All other buckets are empty.
 - **HTTPS (12 Dec 2026):** HTTP answers 301 to HTTPS; both hosts verify against the AML CA and are rejected without it; console login returns 204 (it failed
   with 503 "network error" while `MINIO_SERVER_URL` was set); boto3 lists the 8 buckets over HTTPS; `aml-gen replay` over HTTPS with `landing.ca_bundle` skipped the landed days.
   The plain-HTTP checks above were run before HTTPS was enabled and would now need the CA and `https://`.
+- **Spark event logs (12 Dec 2026).** A real `SparkPi` job run as `svc-pipeline` and as `svc-detect` wrote its event log through S3A and finished cleanly once `DeleteObject` and the key `events` were in the
+  policies (the first run failed on both, see doc 08 s3.6). `svc-history` is refused on `aml-lake`, `aml-labels` and `aml-bronze`, cannot write or delete, and reads only `aml-sparklogs/events`. The History Server listed
+  both jobs as completed within a minute; no MinIO secret key appears in an event log.
 - The test scripts are not in the repo yet.
 
 ## Notes and open points
@@ -191,4 +194,5 @@ All other buckets are empty.
 - **Prefix assumption.** If the Delta table paths differ from the layout above, update the policies.
 - **`access-sync` can grant itself rights**, because it may create users and attach policies. That is inherent to an IAM-admin identity; protect the DAG repo as doc 06 s6.4 says.
 - **Lifecycle.** `aml-landing` expires after 30 days by object age (about 11 Jan 2027 for the current data). Doc 08 says 30 days after bronze loads successfully, which MinIO cannot express.
+- **Config changes restart the whole cluster.** The chart hashes the policies, users and buckets into the pod template (`checksum/config`) and the StatefulSet has `podManagementPolicy: Parallel`, so a change to any of them replaces all three pods at once. Data is not affected, but MinIO is unavailable for a short while (not measured). A change to a Service or an Ingress, such as an annotation, restarts nothing.
 - **Landing is immutable.** A day with a manifest is skipped on replay; `aml-gen replay --redrop` writes into a `drop_id=` folder instead.
