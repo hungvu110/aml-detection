@@ -153,10 +153,20 @@ def check_upstream_defaults(name: str, src: dict, chart_ref: str, version: str, 
             )
 
 
+def render_manifests(name: str, rel_path: str, directory: Path, errors: list[str]) -> None:
+    """A path without Chart.yaml is a directory of plain manifests (Argo CD reads every *.yaml in it)."""
+    files = sorted(directory.glob("*.yaml"))
+    if not files:
+        errors.append(f"{name}: {rel_path} has neither Chart.yaml nor *.yaml files")
+        return
+    docs = [doc for f in files for doc in load_docs(f)]
+    kubeconform("---\n".join(yaml.safe_dump(d) for d in docs), strict=True, label=f"{name} (manifests {rel_path})", errors=errors)
+
+
 def render_path(name: str, src: dict, ns: str, errors: list[str]) -> None:
     chart_dir = ROOT / src["path"]
     if not (chart_dir / "Chart.yaml").is_file():
-        errors.append(f"{name}: {src['path']} has no Chart.yaml")
+        render_manifests(name, src["path"], chart_dir, errors)
         return
     try:
         values_args = helm_values_args(src, src["path"])

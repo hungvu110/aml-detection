@@ -250,7 +250,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses a DataHub personal access token and writes metadata only |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
-| Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so the link is a convention until an admission policy enforces it |
+| Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so a `ValidatingAdmissionPolicy` enforces the link: a pod under `svc-X` can read only the key `X` of the Secret `minio-users`, never the whole Secret, and `minio-root` is for the MinIO pods only |
 | Argo CD | Keycloak realm `platform` (OIDC with PKCE): `grp_platform_admin` is `role:admin`, `grp_platform_viewer` is `role:readonly`, nobody else has a right; the local `admin` account stays as the way in when Keycloak is down | None: no job calls Argo CD, and CI only commits to Git |
 
 ### 6.4 Limits of each component
@@ -830,6 +830,7 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T22 | A user with a mask on the table | `UPDATE`, `DELETE`, `MERGE` into that table | Denied |
 | T23 | `svc-detect` | Read a masked column through a CTE, subquery, join, view, DataFrame, streaming and an old version | Always masked |
 | T24 | Performance check | Number of OPA calls for a query that reads N tables | Equals N (one call per table) |
+| T25 | A job pod of identity X | Reference the key of another identity, the whole Secret `minio-users`, or `minio-root` | Refused by admission; the pod is not created |
 
 Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Postgres 16) and for DataHub and the quality gate (G13–G16, document 08). Added on 10 Dec 2026. The tests for the Spark History Server (G17–G19, document 08, section 3.6) were added on 12 Dec 2026.
 
@@ -942,7 +943,7 @@ One hardening direction for hand-written jobs, not yet verified: instead of givi
 | 4 | Rego `aml.spark` and `opa test`; the Spark extension (section 6.6) for a few tables; lock Kyuubi configuration; answer section 9.3 | T2, T4, T15, T16, T18–T24 |
 | 5 | `policy.yaml` and the generator (MinIO, OPA bundle, Keycloak, UC, Postgres); the drift-check DAG | T17; edit the real configuration by hand and the DAG reports drift |
 | 6 | Central logging and a sample query for the auditor | Can answer "who read account X" |
-| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T24 runs on Free Edition |
+| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T25 runs on Free Edition |
 
 Phases 1 and 2 give the most value for the least effort, because they enforce the two hard boundaries (sealed labels and four eyes). Phase 4 is the biggest technical risk, because the extension is hand-written code; build a small prototype before writing the generator in phase 5.
 

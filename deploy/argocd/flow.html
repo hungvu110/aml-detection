@@ -189,7 +189,7 @@
     </div>
     <figure>
       <div class="panel">
-        <svg viewBox="0 0 1000 718" role="img" aria-label="The root Application watches the apps folder and creates nine Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2, postgres, spark-operator and serving in wave 3, keycloak and job-identities in wave 4 and spark-history in wave 5, each with its namespace and hostname.">
+        <svg viewBox="0 0 1000 796" role="img" aria-label="The root Application watches the apps folder and creates ten Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2, postgres, spark-operator and serving in wave 3, keycloak and job-identities in wave 4, spark-history in wave 5 and admission-policies in wave 6, each with its namespace and hostname.">
           <defs>
             <marker id="b-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A8794"/></marker>
           </defs>
@@ -198,7 +198,7 @@
           <text class="sub" x="120" y="364" text-anchor="middle">Application, applied once</text>
           <text class="sub" x="120" y="380" text-anchor="middle">watches deploy/argocd/apps</text>
           <path class="flow" d="M220 359 L275 359"/>
-          <path class="flow" d="M275 47 L275 671"/>
+          <path class="flow" d="M275 47 L275 749"/>
           <path class="flow" d="M275 47 L330 47" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="16" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="40">wave 0 · argocd</text>
@@ -261,8 +261,8 @@
           <text class="sub" x="345" y="604">deploy/helm/job-identities (ours) · namespace aml</text>
           <path class="flow" d="M640 593 L690 593" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="562" width="290" height="62" rx="8"/>
-          <text class="name" x="705" y="588">6 ServiceAccounts</text>
-          <text class="sub" x="705" y="606">svc-pipeline … svc-mlops, no host</text>
+          <text class="name" x="705" y="588">7 ServiceAccounts</text>
+          <text class="sub" x="705" y="606">svc-pipeline … svc-mlops, svc-history</text>
           <path class="flow" d="M275 671 L330 671" marker-end="url(#b-ink)"/>
           <rect class="box" x="330" y="640" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="664">wave 5 · spark-history</text>
@@ -271,9 +271,17 @@
           <rect class="chip" x="690" y="640" width="290" height="62" rx="8"/>
           <text class="mono" x="705" y="666">spark-history.aml.localhost</text>
           <text class="sub" x="705" y="684">Keycloak login through oauth2-proxy</text>
+          <path class="flow" d="M275 749 L330 749" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="718" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="742">wave 6 · admission-policies</text>
+          <text class="sub" x="345" y="760">deploy/k8s/admission-policies · cluster-scoped</text>
+          <path class="flow" d="M640 749 L690 749" marker-end="url(#b-ink)"/>
+          <rect class="chip" x="690" y="718" width="290" height="62" rx="8"/>
+          <text class="name" x="705" y="744">minio-secrets policy</text>
+          <text class="sub" x="705" y="762">a pod uses only its own MinIO key</text>
         </svg>
       </div>
-      <figcaption>Waves only order the Applications; they do not wait for Secrets. Project <code>platform</code>: argocd, traefik, postgres, spark-operator, keycloak. Project <code>aml</code>: minio, serving, job-identities, spark-history. The Secrets (MinIO, PostgreSQL, Keycloak, the login proxy and <code>aml-local-tls</code>) are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
+      <figcaption>Waves only order the Applications; they do not wait for Secrets. Project <code>platform</code>: argocd, traefik, postgres, spark-operator, keycloak, admission-policies. Project <code>aml</code>: minio, serving, job-identities, spark-history. The Secrets (MinIO, PostgreSQL, Keycloak, the login proxy and <code>aml-local-tls</code>) are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
     </figure>
   </section>
 

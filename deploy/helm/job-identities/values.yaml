@@ -14,3 +14,8 @@ identities:
     runs: UC6 effectiveness measurement and evaluation of the models
   - name: svc-mlops
     runs: Training sets, training, the automatic gate and model monitoring
+  # Not a job: the Spark History Server reads the event logs with this identity. It still needs its own ServiceAccount, because the
+  # admission policy only lets a pod use the MinIO key of the ServiceAccount that has the same name. No driver role (sparkDriver: false).
+  - name: svc-history
+    runs: Reading the Spark event logs (Spark History Server)
+    sparkDriver: false

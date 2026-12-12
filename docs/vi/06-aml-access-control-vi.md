@@ -250,7 +250,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng token cá nhân (personal access token) của DataHub, chỉ ghi metadata |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
 | Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
-| Kubernetes (pod của job) | không áp dụng | Một ServiceAccount cho mỗi danh tính máy chạy job, trong namespace `aml`, đặt tên giống danh tính (`svc-pipeline` đến `svc-mlops`); driver và executor của job chạy bằng nó. Khoá MinIO của danh tính là một khoá Secret mà spec của job nêu tên, nên mối liên kết chỉ là quy ước cho tới khi có chính sách admission cưỡng chế |
+| Kubernetes (pod của job) | không áp dụng | Một ServiceAccount cho mỗi danh tính máy chạy job, trong namespace `aml`, đặt tên giống danh tính (`svc-pipeline` đến `svc-mlops`); driver và executor của job chạy bằng nó. Khoá MinIO của danh tính là một khoá Secret mà spec của job nêu tên, nên một `ValidatingAdmissionPolicy` cưỡng chế mối liên kết: pod chạy bằng `svc-X` chỉ đọc được khoá `X` của Secret `minio-users`, không bao giờ cả Secret, và `minio-root` chỉ dành cho pod MinIO |
 | Argo CD | Keycloak realm `platform` (OIDC với PKCE): `grp_platform_admin` là `role:admin`, `grp_platform_viewer` là `role:readonly`, không ai khác có quyền; tài khoản `admin` cục bộ được giữ làm đường vào khi Keycloak hỏng | Không có: không job nào gọi Argo CD, CI chỉ commit vào Git |
 
 ### 6.4 Giới hạn từng thành phần
@@ -830,6 +830,7 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T22 | Người dùng có mask trên bảng | `UPDATE`, `DELETE`, `MERGE` vào bảng đó | Từ chối |
 | T23 | `svc-detect` | Đọc cột bị che qua CTE, subquery, join, view, DataFrame, streaming và đọc theo phiên bản cũ | Luôn bị che |
 | T24 | Kiểm tra hiệu năng | Số lời gọi OPA cho một truy vấn đọc N bảng | Bằng N (một lời gọi mỗi bảng) |
+| T25 | Pod job của danh tính X | Tham chiếu khoá của danh tính khác, cả Secret `minio-users`, hoặc `minio-root` | Bị admission từ chối; pod không được tạo |
 
 Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã chạy thật trên Postgres 16) và cho DataHub, cổng chất lượng (G13–G16, tài liệu 08). Thêm ngày 10/12/2026. Các test cho Spark History Server (G17–G19, tài liệu 08, mục 3.6) thêm ngày 12/12/2026.
 
@@ -942,7 +943,7 @@ Một hướng làm cứng cho job tự viết, chưa kiểm chứng: thay vì c
 | 4 | Rego `aml.spark` và `opa test`; extension Spark (mục 6.6) cho vài bảng; khoá cấu hình Kyuubi; trả lời mục 9.3 | T2, T4, T15, T16, T18–T24 |
 | 5 | `policy.yaml` và bộ sinh (MinIO, bundle OPA, Keycloak, UC, Postgres); DAG kiểm tra lệch | T17; sửa tay cấu hình thật, DAG báo lệch |
 | 6 | Nhật ký tập trung và truy vấn mẫu cho auditor | Trả lời được "ai đọc tài khoản X" |
-| 7 | Ánh xạ sang Databricks: group, ABAC bằng thẻ quản trị, row filter, column mask thay cho OPA và extension | Cùng bộ test T1–T24 chạy trên Free Edition |
+| 7 | Ánh xạ sang Databricks: group, ABAC bằng thẻ quản trị, row filter, column mask thay cho OPA và extension | Cùng bộ test T1–T25 chạy trên Free Edition |
 
 Giai đoạn 1 và 2 cho giá trị lớn nhất với công sức nhỏ nhất, vì chúng thực thi hai ranh giới cứng (niêm phong nhãn và bốn mắt). Giai đoạn 4 là rủi ro kỹ thuật lớn nhất, vì extension là mã tự viết; nên làm bản thử nhỏ trước khi viết bộ sinh ở giai đoạn 5.
 

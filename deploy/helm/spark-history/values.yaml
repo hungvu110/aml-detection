@@ -12,6 +12,10 @@ eventLogDir: s3a://aml-sparklogs/events
 updateInterval: 60s         # the default of 10 s lists the bucket too often for a laptop
 daemonMemory: 512m          # JVM heap; the pod limit below leaves room for the rest of the process
 
+# Must be the ServiceAccount of the identity in minio.accessKey (chart job-identities): the admission policy refuses a pod that uses the
+# MinIO key of another identity.
+serviceAccountName: svc-history
+
 minio:
   endpoint: http://minio.aml.svc:9000      # in-cluster address, plain HTTP
   accessKey: svc-history                   # read-only identity (doc 06 s2.2)

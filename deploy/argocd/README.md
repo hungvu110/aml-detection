@@ -41,6 +41,7 @@ deploy/argocd/
     keycloak.yaml         identity provider         wave 4
     job-identities.yaml   job ServiceAccounts       wave 4
     spark-history.yaml    Spark History Server      wave 5
+    admission-policies.yaml  MinIO key admission policy  wave 6
 ```
 
 Each third-party Application has two sources: the upstream chart at a pinned version, and this repo as `ref: values`, so the values

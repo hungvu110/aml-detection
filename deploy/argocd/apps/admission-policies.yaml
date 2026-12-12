@@ -1,0 +1,22 @@
+# Admission policies of the cluster (deploy/k8s/admission-policies). Cluster-scoped objects, so the project platform owns them.
+# Wave 6: after job-identities (4) and spark-history (5), whose pods already run under the ServiceAccount that the policy asks for.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: admission-policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/k8s/admission-policies
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
