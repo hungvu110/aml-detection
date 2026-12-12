@@ -39,6 +39,7 @@ Cách đọc: mục 1 là bức tranh chung; mục 2–8 là từng module; mụ
 | Ingestion | Replayer (job Spark), Airflow sensor | Giả lập nguồn gửi file theo ngày; nạp landing → bronze | Mới (thiết kế ở đây) |
 | Lưu trữ | MinIO, Delta Lake 3.2.x, Unity Catalog OSS | Object storage, định dạng bảng, catalog | Đã chốt; phiên bản UC xem mục 3.5 |
 | Xử lý | Spark 3.5.2 trên k8s (Kubeflow Spark Operator), Airflow (KubernetesExecutor) | Tính toán batch, điều phối | Đã chốt; bộ phiên bản ở mục 3.5 |
+| Giám sát Spark | Spark History Server (+ oauth2-proxy) | Xem lại các job Spark đã chạy xong từ event log trong MinIO | Mới (đề xuất 12/12/2026, mục 3.6) |
 | Serving | Case API + Postgres, Kyuubi, Superset, bảng gold | Hàng đợi điều tra, SQL, dashboard | Superset là đề xuất mới |
 | MLOps | Feast, MLflow, Postgres `model_gov` | Feature, huấn luyện, đăng ký, kiểm định, scoring | Đã chốt (tài liệu 07) |
 | Bảo mật | Keycloak, OPA, extension Spark, policy MinIO, Postgres RLS | Xác thực, phân quyền | Đã chốt (tài liệu 06) |
@@ -136,6 +137,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 - Cấu hình mặc định cho laptop: driver 1 core 2 GB, 2 executor 2 core 3 GB. Một Airflow pool `spark` với 1 slot đảm bảo không có hai job Spark lớn cùng chạy. Job nhỏ (đọc Postgres, metadata) chạy dạng pod Python thường, không qua Spark.
 - Mỗi job theo cùng một khuôn: đọc đầu vào theo cửa sổ → tính → **GX validate** → `replaceWhere` partition D → ghi số đo chạy (số dòng, thời gian) vào `aml_analysis.dq.dq_result`.
 - Danh tính job: mỗi DAG chạy bằng service account k8s riêng, ánh xạ sang danh tính máy (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); khoá MinIO và client secret Keycloak gắn theo danh tính đó.
+- Event log: mỗi job còn ghi event log của Spark vào bucket `aml-sparklogs`, nơi Spark History Server đọc (mục 3.6). Cấu hình này nằm trong một template `SparkApplication` gốc duy nhất, nên job không thể quên.
 
 ### 3.3 Chạy bù và chạy lại
 
@@ -172,6 +174,57 @@ Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính t
 
 Ghi chú thêm: Databricks Free Edition là serverless với runtime mới, theo tôi biết là Spark 4 (chưa kiểm lại), nên code PySpark viết cho 3.5 cần tránh API đã bị bỏ ở Spark 4 để mang sang được.
 
+### 3.6 Theo dõi job Spark: Spark History Server
+
+*Mới, đề xuất ngày 12/12/2026.*
+
+Giao diện Spark UI của một job chỉ tồn tại khi pod driver còn sống, mà các job hằng ngày chỉ chạy vài phút. **Spark History Server** (SHS) dựng lại giao diện đó sau khi job kết thúc, từ **event log** của job, nên câu hỏi kiểu "vì sao UC3 hết RAM hôm 14/3" vẫn trả lời được sau nhiều ngày: stage, task, lệch dữ liệu (skew), spill, kế hoạch SQL, bộ nhớ executor. Nó không thay kube-prometheus-stack (mục 9), thứ cho số liệu đang chạy và xu hướng; SHS cho biết chuyện gì đã xảy ra bên trong một job đã xong.
+
+| Bước | Điều xảy ra |
+|---|---|
+| 1 | Mỗi driver ghi event log vào `s3a://aml-sparklogs/events/` khi đang chạy, bằng khoá MinIO của chính job |
+| 2 | Một pod History Server liệt kê thư mục đó mỗi 60 giây và dựng UI cho từng ứng dụng |
+| 3 | `analyst` và `admin` mở `https://spark-history.aml.localhost`; phía trước có một proxy đăng nhập Keycloak, vì History Server không có đăng nhập riêng |
+| 4 | Thông báo Airflow khi một task Spark lỗi kèm đường link `https://spark-history.aml.localhost/history/<app id>/`, app id lấy từ trạng thái của `SparkApplication` |
+
+**Cấu hình trong mọi job** (nằm trong template `SparkApplication` gốc; các dòng S3A là phần để chạm tới MinIO trong cụm):
+
+| Cấu hình | Giá trị | Vì sao |
+|---|---|---|
+| `spark.eventLog.enabled` | `true` | |
+| `spark.eventLog.dir` | `s3a://aml-sparklogs/events` | Một thư mục cho mọi job, vì History Server chỉ đọc một thư mục |
+| `spark.eventLog.rolling.enabled`, `spark.eventLog.rolling.maxFileSize` | `true`, `32m` | S3A không ghi nối thêm vào file được, nên một log chỉ hiện trong MinIO khi đã đóng; rolling đóng một đoạn mỗi 32 MB, nhờ vậy job dài vẫn thấy được trước khi kết thúc |
+| `spark.eventLog.compress`, `spark.eventLog.compression.codec` | `true`, `zstd` | File nhỏ hơn, ít lưu lượng MinIO hơn |
+| `spark.eventLog.logStageExecutorMetrics` | `true` | Thêm bộ nhớ executor theo stage; đây là thứ phân biệt "hết RAM" với "dữ liệu lệch" (sổ tay vận hành, mục 9) |
+| `spark.hadoop.fs.s3a.endpoint` | `http://minio.aml.svc:9000` | Địa chỉ trong cụm; ingress chỉ dành cho người |
+| `spark.hadoop.fs.s3a.path.style.access` | `true` | MinIO không có tên host riêng cho từng bucket |
+| `spark.hadoop.fs.s3a.connection.ssl.enabled` | `false` | HTTP thường bên trong cụm |
+| `spark.hadoop.fs.s3a.aws.credentials.provider` | `com.amazonaws.auth.EnvironmentVariableCredentialsProvider` | Khoá MinIO của job lấy từ biến môi trường, điền từ Secret của nó. **Không bao giờ đặt khoá trong cấu hình Spark**: cấu hình được ghi vào event log |
+| Tên `SparkApplication` | `<dag>-<task>-<ds_nodash>` | Ô tìm kiếm của History Server khớp theo tên ứng dụng, nên tìm được job từ lần chạy DAG |
+
+**Pod History Server** (một Deployment 1 replica, dựng từ cùng image dùng chung, nên phiên bản Spark của nó, 3.5.2, không bao giờ cũ hơn các job đã ghi log):
+
+| Cấu hình | Giá trị | Vì sao |
+|---|---|---|
+| `spark.history.fs.logDirectory` | `s3a://aml-sparklogs/events` | Thư mục mà các job ghi vào |
+| `spark.history.fs.update.interval` | `60s` | Mặc định 10 giây liệt kê bucket quá dày cho một laptop |
+| `spark.history.store.path` | `/var/lib/spark-history` (một `emptyDir`) | Giữ ứng dụng đã phân tích trên đĩa thay vì trong heap; dựng lại được từ log, nên mất cũng không sao |
+| `spark.history.fs.cleaner.enabled` | `false` (mặc định) | History Server chỉ đọc; một lifecycle rule của MinIO xoá log sau 14 ngày (mục 4.4) |
+| `SPARK_DAEMON_MEMORY` | `512m` | Giới hạn pod 768 Mi |
+| `SPARK_LOCAL_IP` | `127.0.0.1` | Chỉ nghe trên loopback, nên proxy trong cùng pod là đường vào duy nhất |
+| Cấu hình S3A | như bảng của job, với khoá của `svc-history` | Danh tính chỉ đọc (tài liệu 06) |
+
+Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 64 Mi, giới hạn 128 Mi). Nó cho người dùng đăng nhập qua Keycloak và chỉ cho nhóm `grp_analyst` và `grp_admin` đi qua. Ingress `spark-history.aml.localhost` dùng cùng chứng chỉ wildcard với các host khác.
+
+**Event log chứa gì, và các quy tắc rút ra.** Nó chứa metadata của job: thời gian stage và task, câu SQL và kế hoạch vật lý, đường dẫn file, cấu hình Spark. Nó **không chứa dòng kết quả**. Nhưng vẫn có thứ cần canh: một giá trị gõ vào mệnh đề `WHERE` là một phần của câu SQL, và mỗi đường dẫn cho biết job đã chạm vào bảng nào. Vì vậy log xếp loại C2 (tài liệu 06, mục 3), không phải C1, và:
+
+- khoá và mật khẩu không đặt trong cấu hình Spark (xem bảng của job); `spark.redaction.regex` mặc định của Spark giữ lại làm lớp thứ hai;
+- code không dựng câu SQL từ tên khách hàng: bước sàng lọc ghép DataFrame và không bao giờ đưa tên vào chuỗi (test G18);
+- chỉ `analyst` và `admin` được mở UI, và chỉ `svc-history` đọc bucket cho nó (tài liệu 06, test G17 và G19);
+- các engine Kyuubi tương tác **chưa** ghi event log: chúng mang câu SQL của chính analyst, và bật việc đó là một quyết định riêng.
+
+**Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể hạ về 0 replica bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO. Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history` (Deployment, Service, Ingress), cộng một Application Argo CD. Dung lượng log chưa đo: một job vài chục nghìn task chỉ cho vài megabyte sau khi nén, và 14 ngày DAG hằng ngày nên còn xa mới tới 1 GB (ước lượng).
+
 ## 4. Lưu trữ
 
 ![lưu trữ](../images/arch-04-storage.png)
@@ -198,8 +251,9 @@ Ghi chú thêm: Databricks Free Edition là serverless với runtime mới, theo
 | `aml-audit` | Nhật ký truy cập, object lock | Các nguồn nhật ký |
 | `aml-mlflow` (mới) | Artifact MLflow | `svc-mlops`, `analyst` (dev) |
 | `aml-evidence` (mới) | Báo cáo kiểm định, bật versioning (tài liệu 07) | `validator` |
+| `aml-sparklogs` (mới) | Event log của Spark, thư mục `events/` (mục 3.6) | Sáu danh tính job (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); đọc: `svc-history` |
 
-Tách bucket theo mức nhạy cảm, không theo tầng: lý do là policy MinIO cấp ở mức bucket và prefix, và "chặn cứng nhãn bằng 403" (tài liệu 06) chỉ đáng tin khi nhãn ở bucket riêng.
+Tách bucket theo mức nhạy cảm, không theo tầng: lý do là policy MinIO cấp ở mức bucket và prefix, và "chặn cứng nhãn bằng 403" (tài liệu 06) chỉ đáng tin khi nhãn ở bucket riêng. Hình trên được vẽ trước khi có `aml-sparklogs` nên chưa thể hiện bucket này.
 
 ### 4.3 Catalog
 
@@ -214,6 +268,7 @@ Giữ nguyên tài liệu 03: `aml_amlgentex`, `aml_ibm` (mỗi cái có `bronze
 | Phiên bản Delta cũ | 7 ngày | `VACUUM` |
 | Artifact MLflow | Bản `ACTIVE` và `RETIRED` giữ vĩnh viễn; bản `REJECTED` 90 ngày | Script dọn theo `model_gov` |
 | Nhật ký (`aml-audit`) | Theo object lock | Không xoá được trong hạn khoá |
+| Event log Spark (`aml-sparklogs`) | 14 ngày | Lifecycle rule của MinIO |
 
 Dữ liệu là tổng hợp nên không có nghĩa vụ xoá theo Luật 14/2022; nhưng thiết kế vẫn giữ chỗ cho việc đó (PII chỉ ở cột tên trong `silver.account_ext`, theo D2), để khi thay bằng dữ liệu thật thì biết phải xoá ở đâu.
 
@@ -268,7 +323,7 @@ Ranh giới cần giữ: MLflow là **nơi lưu** mô hình và alias; **trạng
 | Danh tính | Keycloak (OIDC) | Người dùng đăng nhập; danh tính máy dùng client credentials; nhóm theo vai |
 | Quyết định dữ liệu | OPA | Bảng, cột, dòng, che cột; một nguồn cho cả UC và extension Spark |
 | Rào cứng | Policy MinIO, Postgres RLS | Danh tính máy chạm bucket nào; ai thấy case nào, bốn mắt |
-| Ứng dụng | Airflow, MLflow, Superset, DataHub | Quyền lấy từ nhóm Keycloak |
+| Ứng dụng | Airflow, MLflow, Superset, DataHub, Spark History Server (sau proxy đăng nhập) | Quyền lấy từ nhóm Keycloak |
 | Nguồn sự thật | `policy.yaml` trong Git → DAG `access_sync` | Sinh cấu hình cho tất cả, phát hiện lệch |
 
 Việc module mới cần thêm vào `policy.yaml`:
@@ -276,6 +331,7 @@ Việc module mới cần thêm vào `policy.yaml`:
 - **DataHub:** đăng nhập OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền. Client ingestion là một danh tính máy riêng `svc-metadata` (mới), chỉ ghi metadata, không đọc dữ liệu.
 - **Superset:** nhóm `mlro`, `auditor` xem dashboard; không ai có quyền SQL Lab trừ `analyst`.
 - **GX:** chạy trong job Spark bằng chính danh tính của job, nên không cần quyền riêng.
+- **Spark History Server:** không có đăng nhập, nên một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak và chỉ cho `analyst` và `admin` đi qua. Máy chủ đọc event log bằng một danh tính máy mới, `svc-history` (chỉ đọc `aml-sparklogs`). Sáu danh tính job được ghi vào cùng bucket đó (tài liệu 06, mục 6.2).
 
 Một rủi ro dễ bị bỏ qua: **DataHub có thể làm rò dữ liệu qua profiling**. Nguồn ingestion của DataHub có tuỳ chọn thu giá trị mẫu và thống kê cột. Nếu bật cho `aml_labels` hoặc cột tên khách hàng, DataHub trở thành một đường đọc nhãn và PII không qua OPA. Quy tắc: **tắt profiling và giá trị mẫu cho mọi nguồn**; DataHub chỉ chứa tên, schema, mô tả, lineage, kết quả kiểm tra. Thêm test G13 (mục 8.7).
 
@@ -522,7 +578,7 @@ Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọ
 
 | Phần | Vì sao cần | Đề xuất tối thiểu |
 |---|---|---|
-| Giám sát hệ thống | Không biết job chết vì hết RAM hay vì dữ liệu | kube-prometheus-stack (đã ở P2); thêm dashboard: thời gian chạy DAG, số ngày đang tụt lại, bộ nhớ executor, kết quả GX |
+| Giám sát hệ thống | Không biết job chết vì hết RAM hay vì dữ liệu | kube-prometheus-stack (đã ở P2); thêm dashboard: thời gian chạy DAG, số ngày đang tụt lại, bộ nhớ executor, kết quả GX; Spark History Server (mục 3.6) cho chi tiết theo stage của một job đã xong |
 | Cảnh báo | Bạn không ngồi canh | Airflow gửi thông báo khi DAG fail (email hoặc Telegram); chỉ cảnh báo khi task fail và khi ngày tụt quá 2 ngày |
 | Sao lưu và khôi phục | Một node, một ổ đĩa; hỏng là mất hết | `mc mirror` MinIO (trừ `aml-landing`) và `pg_dump` mọi database ra ổ ngoài cụm, hằng ngày; thử khôi phục một lần |
 | Quản lý secret | Khoá MinIO, client secret Keycloak nằm trong repo gitops | Sealed Secrets (đã chốt); xoay khoá MinIO theo danh tính máy khi thu hồi |
@@ -541,11 +597,12 @@ Con số dưới đây là **ước lượng của tôi, chưa đo**, trừ Data
 | Nền: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
 | Airflow (scheduler, API server, triggerer) | 2 GB |
 | MLflow, Kyuubi server (engine tính vào Spark) | 1 GB |
+| Spark History Server và proxy đăng nhập | 0,5–1 GB |
 | Giám sát (Prometheus, Grafana) | 1,5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
 | Một job Spark (driver + 2 executor) | 8 GB |
-| **Tổng** | **khoảng 22–26 GB** |
+| **Tổng** | **khoảng 22–27 GB** |
 
 Về DataHub: trang hỗ trợ của DataHub khuyến nghị tối thiểu 8 GB RAM cho Docker khi chạy bản quickstart, và một người dùng báo bản 0.12.1 dùng hơn 5 GB một chút. Đây là thành phần nặng nhất sau Spark.
 
@@ -570,6 +627,11 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Bản Kubeflow Spark Operator nào dùng spark-submit 3.5 | Phải tự build image operator | Đọc ma trận phiên bản của operator |
 | Hình dạng input OPA của UC OSS 0.8, quyền alias của MLflow OSS | Đã nêu ở tài liệu 06, 07 | Như tài liệu đó |
 | Ngân sách RAM ở mục 10 | Pod bị OOM | Đo bằng Prometheus sau khi dựng nền |
+| Event log Spark trên MinIO qua S3A (hadoop-aws 3.3.4): log chỉ hiện khi đã đóng, và `hflush` chỉ ghi cảnh báo | Job đang chạy không hiện gì cho tới khi đoạn rolling đầu tiên đóng | Chạy một job dài và theo dõi `aml-sparklogs/events/` |
+| Danh tính job không có `DeleteObject` trên `aml-sparklogs` vẫn ghi được log (S3A xoá các object đánh dấu thư mục sau khi ghi) | Event log không ghi được, hoặc log driver đầy lỗi | Chạy một job bằng `svc-detect` và đọc log driver |
+| `SPARK_LOCAL_IP=127.0.0.1` khiến History Server chỉ nghe trên loopback | History Server truy cập được mà không qua proxy | `curl` IP pod cổng 18080 từ một pod khác |
+| History Server Spark 3.5.2 phát lại được log có sự kiện từ extension OPA và plugin DataHub | Ứng dụng hiện rỗng hoặc không nạp được | Mở UI của một job hằng ngày |
+| Callback khi lỗi của Airflow dựng được link History Server từ trạng thái `SparkApplication` | Cảnh báo không có link; phải mở UI bằng tay | Cho một task lỗi cố ý |
 
 ## 12. Các đề xuất đã duyệt (10/12/2026)
 
@@ -585,6 +647,17 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Contract ODCS là nguồn gốc của schema bảng | Mục 8.2, tài liệu 03, 04 |
 | Sửa khoá ngoại tham chiếu khoá chính nhiều cột | Hai file SQL |
 
+## 13. Các đề xuất chờ duyệt (12/12/2026)
+
+| Đề xuất | Đã áp dụng vào |
+|---|---|
+| Spark History Server với `oauth2-proxy` đứng trước (`spark-history.aml.localhost`) | Tài liệu này (mục 1.4, 3.2, 3.6, 7, 9, 10, 11) |
+| Bucket mới `aml-sparklogs`, lifecycle 14 ngày | Tài liệu này (4.2, 4.4); tài liệu 06 (bảng bucket) |
+| Danh tính máy mới `svc-history`; quyền ghi `aml-sparklogs` cho sáu danh tính job | Tài liệu 06 (2.2, 4.2, 6.2, 6.3, 6.4, 7.1, 7.2) |
+| Test G17–G19 | Tài liệu 06 (8.1) |
+
+Chưa có gì trong mục này được dựng: bucket, danh tính và chart chưa có trong `deploy/`.
+
 ## Nguồn
 
 - Open Data Contract Standard (ODCS), bản v3.2.0: https://bitol-io.github.io/open-data-contract-standard/latest/home
@@ -596,6 +669,8 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 - Delta Lake 3.3 build trên Spark 3.5.3: https://delta.io/blog/delta-lake-3-3
 - Delta 3.3 với Spark 3.5.1 (lỗi NoClassDefFoundError): https://docs.acceldata.io/odp/documentation/delta-lake-with-spark
 - Kubeflow Spark Operator: https://github.com/kubeflow/spark-operator
+- Giám sát Spark và History Server (3.5.2): https://spark.apache.org/docs/3.5.2/monitoring.html
+- Hadoop S3A (3.3.4): https://hadoop.apache.org/docs/r3.3.4/hadoop-aws/tools/hadoop-aws/index.html
 
 - DataHub Great Expectations plugin: https://docs.datahub.com/docs/metadata-ingestion-modules/gx-plugin
 - DataHub tích hợp Great Expectations (ghi chú phiên bản Spark): https://docs.datahub.com/docs/metadata-ingestion/integration_docs/great-expectations

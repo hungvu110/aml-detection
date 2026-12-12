@@ -39,6 +39,7 @@ How to read it: section 1 is the overall picture; sections 2–8 cover the modul
 | Ingestion | Replayer (Spark job), Airflow sensor | Simulates a source sending daily files; loads landing → bronze | New (designed here) |
 | Storage | MinIO, Delta Lake 3.2.x, Unity Catalog OSS | Object storage, table format, catalog | Decided; UC version in section 3.5 |
 | Processing | Spark 3.5.2 on k8s (Kubeflow Spark Operator), Airflow (KubernetesExecutor) | Batch compute, orchestration | Decided; version set in section 3.5 |
+| Spark monitoring | Spark History Server (+ oauth2-proxy) | Shows finished Spark jobs from their event logs in MinIO | New (proposed 12 Dec 2026, section 3.6) |
 | Serving | Case API + Postgres, Kyuubi, Superset, gold tables | Investigation queue, SQL, dashboards | Superset is a new proposal |
 | MLOps | Feast, MLflow, Postgres `model_gov` | Features, training, registry, validation, scoring | Decided (document 07) |
 | Security | Keycloak, OPA, Spark extension, MinIO policies, Postgres RLS | Authentication, authorisation | Decided (document 06) |
@@ -136,6 +137,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 - Default sizing for the laptop: driver 1 core 2 GB, 2 executors with 2 cores and 3 GB each. An Airflow pool `spark` with 1 slot guarantees that no two large Spark jobs run at once. Small jobs (reading Postgres, metadata) run as plain Python pods, without Spark.
 - Every job follows the same shape: read inputs for its window → compute → **GX validate** → `replaceWhere` partition D → record run measures (row counts, duration) in `aml_analysis.dq.dq_result`.
 - Job identity: each DAG runs under its own k8s service account, mapped to a machine identity (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); MinIO keys and Keycloak client secrets are bound to that identity.
+- Event logs: every job also writes its Spark event log to the bucket `aml-sparklogs`, which the Spark History Server reads (section 3.6). The setting lives in the one base `SparkApplication` template, so a job cannot forget it.
 
 ### 3.3 Catch-up and re-runs
 
@@ -172,6 +174,57 @@ The version set decided for Spark 3.5, following Delta Lake's official compatibi
 
 Additional note: Databricks Free Edition is serverless with a recent runtime, which as far as I know is Spark 4 (not re-checked), so PySpark code written for 3.5 should avoid APIs removed in Spark 4 to remain portable.
 
+### 3.6 Watching Spark jobs: Spark History Server
+
+*New, proposed on 12 Dec 2026.*
+
+The Spark UI of a job exists only while its driver pod is alive, and the daily jobs end within minutes. The **Spark History Server** (SHS) rebuilds that UI afterwards from the job's **event log**, so a question such as "why did UC3 run out of memory on 14 March" can still be answered days later: stages, tasks, skew, spill, SQL plans, executor memory. It does not replace kube-prometheus-stack (section 9), which shows live numbers and trends; SHS shows what happened inside one finished job.
+
+| Step | What happens |
+|---|---|
+| 1 | Each driver writes its event log to `s3a://aml-sparklogs/events/` while it runs, with the job's own MinIO key |
+| 2 | One History Server pod lists that folder every 60 seconds and builds the UI of each application |
+| 3 | `analyst` and `admin` open `https://spark-history.aml.localhost`; a Keycloak login proxy sits in front, because the History Server has no login of its own |
+| 4 | The Airflow alert for a failed Spark task carries the link `https://spark-history.aml.localhost/history/<app id>/`, with the app id taken from the `SparkApplication` status |
+
+**Settings in every job** (in the base `SparkApplication` template; the S3A lines are the ones that reach the in-cluster MinIO):
+
+| Setting | Value | Why |
+|---|---|---|
+| `spark.eventLog.enabled` | `true` | |
+| `spark.eventLog.dir` | `s3a://aml-sparklogs/events` | One folder for all jobs, because the History Server reads one folder |
+| `spark.eventLog.rolling.enabled`, `spark.eventLog.rolling.maxFileSize` | `true`, `32m` | S3A cannot append to a file, so a log appears in MinIO only when it is closed; rolling closes a piece every 32 MB, so a long job is visible before it ends |
+| `spark.eventLog.compress`, `spark.eventLog.compression.codec` | `true`, `zstd` | Smaller files, less MinIO traffic |
+| `spark.eventLog.logStageExecutorMetrics` | `true` | Adds executor memory per stage; this is what separates "out of memory" from "skewed data" (runbook, section 9) |
+| `spark.hadoop.fs.s3a.endpoint` | `http://minio.aml.svc:9000` | The in-cluster address; the ingress is only for people |
+| `spark.hadoop.fs.s3a.path.style.access` | `true` | MinIO has no per-bucket host names |
+| `spark.hadoop.fs.s3a.connection.ssl.enabled` | `false` | Plain HTTP inside the cluster |
+| `spark.hadoop.fs.s3a.aws.credentials.provider` | `com.amazonaws.auth.EnvironmentVariableCredentialsProvider` | The job's MinIO key comes from environment variables filled from its Secret. **Never put a key in Spark configuration**: the configuration is written into the event log |
+| `SparkApplication` name | `<dag>-<task>-<ds_nodash>` | The History Server search box matches the application name, so a job can be found from its DAG run |
+
+**History Server pod** (a Deployment with 1 replica, built from the same shared image, so its Spark version, 3.5.2, is never older than the jobs that wrote the logs):
+
+| Setting | Value | Why |
+|---|---|---|
+| `spark.history.fs.logDirectory` | `s3a://aml-sparklogs/events` | The folder the jobs write to |
+| `spark.history.fs.update.interval` | `60s` | The default of 10 s lists the bucket too often for a laptop |
+| `spark.history.store.path` | `/var/lib/spark-history` (an `emptyDir`) | Keeps parsed applications on disk instead of in the heap; it can be rebuilt from the logs, so losing it costs nothing |
+| `spark.history.fs.cleaner.enabled` | `false` (the default) | The History Server stays read-only; a MinIO lifecycle rule deletes logs after 14 days (section 4.4) |
+| `SPARK_DAEMON_MEMORY` | `512m` | Pod limit 768 Mi |
+| `SPARK_LOCAL_IP` | `127.0.0.1` | Makes it listen on the loopback only, so the proxy in the same pod is the only way in |
+| S3A settings | as in the job table, with the key of `svc-history` | A read-only identity (document 06) |
+
+The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 128 Mi limit). It signs people in through Keycloak and lets only the groups `grp_analyst` and `grp_admin` through. The Ingress `spark-history.aml.localhost` uses the same wildcard certificate as the other hosts.
+
+**What an event log contains, and the rules that follow.** It holds job metadata: stage and task timings, SQL text and physical plans, file paths and Spark configuration. It holds **no result rows**. It can still hold things worth guarding: a literal typed into a `WHERE` clause is part of the SQL text, and every path shows which tables a job touched. So the logs are classed C2 (document 06, section 3), not C1, and:
+
+- credentials stay out of Spark configuration (see the job table); Spark's default `spark.redaction.regex` is kept as a second line;
+- code does not build SQL text from customer names: screening joins DataFrames and never puts a name in a string (test G18);
+- only `analyst` and `admin` may open the UI, and only `svc-history` reads the bucket for it (document 06, tests G17 and G19);
+- interactive Kyuubi engines do **not** write event logs for now: they carry analysts' own SQL, and switching that on is a separate decision.
+
+**Cost and deployment.** About 0.5 to 1 GB of RAM including the proxy (section 10). It can be scaled to 0 at any time without losing anything, because the logs stay in MinIO. It is installed like `serving`: a small chart of our own, `deploy/helm/spark-history` (Deployment, Service, Ingress), and one Argo CD Application. Log volume is not measured: a job with tens of thousands of tasks should give some megabytes after compression, and 14 days of daily DAGs should stay well under 1 GB (an estimate).
+
 ## 4. Storage
 
 ![storage](../images/arch-04-storage-en.png)
@@ -198,8 +251,9 @@ Additional note: Databricks Free Edition is serverless with a recent runtime, wh
 | `aml-audit` | Access logs, object lock | The log sources |
 | `aml-mlflow` (new) | MLflow artifacts | `svc-mlops`, `analyst` (dev) |
 | `aml-evidence` (new) | Validation reports, versioning on (document 07) | `validator` |
+| `aml-sparklogs` (new) | Spark event logs, folder `events/` (section 3.6) | The six job identities (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); read: `svc-history` |
 
-Buckets are split by sensitivity, not by layer: MinIO policies apply at bucket and prefix level, and "hard-blocking labels with a 403" (document 06) is only trustworthy when labels sit in their own bucket.
+Buckets are split by sensitivity, not by layer: MinIO policies apply at bucket and prefix level, and "hard-blocking labels with a 403" (document 06) is only trustworthy when labels sit in their own bucket. The figure above was drawn before `aml-sparklogs` was added and does not show it.
 
 ### 4.3 Catalogs
 
@@ -214,6 +268,7 @@ As in document 03: `aml_amlgentex`, `aml_ibm` (each with `bronze`, `silver`, `fe
 | Old Delta versions | 7 days | `VACUUM` |
 | MLflow artifacts | `ACTIVE` and `RETIRED` versions forever; `REJECTED` versions 90 days | A clean-up script driven by `model_gov` |
 | Logs (`aml-audit`) | Per object lock | Cannot be deleted within the lock period |
+| Spark event logs (`aml-sparklogs`) | 14 days | MinIO lifecycle rule |
 
 The data is synthetic, so there is no deletion duty under Law 14/2022; the design still leaves room for it (PII only in the name column of `silver.account_ext`, per D2), so that with real data it is clear where deletion must happen.
 
@@ -268,7 +323,7 @@ Fully designed in documents 06 and 07. This section only summarises it and lists
 | Identity | Keycloak (OIDC) | Users log in; machine identities use client credentials; groups by role |
 | Data decisions | OPA | Tables, columns, rows, masks; one source for both UC and the Spark extension |
 | Hard barriers | MinIO policies, Postgres RLS | Which buckets a machine identity can touch; who sees which case, four eyes |
-| Applications | Airflow, MLflow, Superset, DataHub | Rights taken from Keycloak groups |
+| Applications | Airflow, MLflow, Superset, DataHub, Spark History Server (behind a login proxy) | Rights taken from Keycloak groups |
 | Source of truth | `policy.yaml` in Git → DAG `access_sync` | Generates config for all of the above, detects drift |
 
 What the new modules add to `policy.yaml`:
@@ -276,6 +331,7 @@ What the new modules add to `policy.yaml`:
 - **DataHub:** Keycloak OIDC login; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags and glossary; `investigator` has no access. The ingestion client is a separate machine identity, `svc-metadata` (new), which writes metadata only and reads no data.
 - **Superset:** the `mlro` and `auditor` groups view dashboards; only `analyst` has SQL Lab.
 - **GX:** runs inside the Spark job under the job's own identity, so it needs no rights of its own.
+- **Spark History Server:** it has no login, so an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC and lets only `analyst` and `admin` through. The server reads the event logs with a new machine identity, `svc-history` (read-only on `aml-sparklogs`). The six job identities get write access to the same bucket (document 06, section 6.2).
 
 A risk that is easy to miss: **DataHub can leak data through profiling**. DataHub ingestion sources can collect sample values and column statistics. If that is turned on for `aml_labels` or the customer-name column, DataHub becomes a path to labels and PII that bypasses OPA. Rule: **turn profiling and sample values off for every source**; DataHub only holds names, schemas, descriptions, lineage and check results. Test G13 is added (section 8.7).
 
@@ -522,7 +578,7 @@ On putting the contracts themselves into DataHub: DataHub has an `odcs` source t
 
 | Piece | Why it is needed | Minimal proposal |
 |---|---|---|
-| System monitoring | Otherwise you cannot tell whether a job died from lack of RAM or from data | kube-prometheus-stack (already P2); dashboards for DAG run time, how many days behind, executor memory, GX results |
+| System monitoring | Otherwise you cannot tell whether a job died from lack of RAM or from data | kube-prometheus-stack (already P2); dashboards for DAG run time, how many days behind, executor memory, GX results; the Spark History Server (section 3.6) for the stage-level detail of a finished job |
 | Alerting | Nobody is watching | Airflow notifies on DAG failure (email or Telegram); alert only on task failure and when more than 2 days behind |
 | Backup and restore | One node, one disk; if it breaks, everything is gone | `mc mirror` MinIO (except `aml-landing`) and `pg_dump` every database to a disk outside the cluster, daily; test a restore once |
 | Secret management | MinIO keys and Keycloak client secrets would sit in the gitops repo | Sealed Secrets (decided); rotate a machine identity's MinIO keys when revoking it |
@@ -541,11 +597,12 @@ The figures below are **my own estimates, not measured**, except DataHub, which 
 | Base: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
 | Airflow (scheduler, API server, triggerer) | 2 GB |
 | MLflow, Kyuubi server (its engine counts as Spark) | 1 GB |
+| Spark History Server and its login proxy | 0.5–1 GB |
 | Monitoring (Prometheus, Grafana) | 1.5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
 | One Spark job (driver + 2 executors) | 8 GB |
-| **Total** | **about 22–26 GB** |
+| **Total** | **about 22–27 GB** |
 
 On DataHub: DataHub's support page recommends at least 8 GB of RAM for Docker when running the quickstart, and one user reported version 0.12.1 using a little over 5 GB. It is the heaviest component after Spark.
 
@@ -570,6 +627,11 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 | Which Kubeflow Spark Operator release uses a 3.5 spark-submit | Must build the operator image ourselves | Read the operator's version matrix |
 | The OPA input shape of UC OSS 0.8, MLflow OSS alias permissions | Covered in documents 06, 07 | As in those documents |
 | The RAM budget in section 10 | Pods get OOM-killed | Measure with Prometheus once the base is up |
+| Spark event logs on MinIO through S3A (hadoop-aws 3.3.4): a log appears only when it is closed, and `hflush` only logs a warning | A running job shows nothing until its first rolled piece closes | Run one long job and watch `aml-sparklogs/events/` |
+| A job identity with no `DeleteObject` on `aml-sparklogs` can still write its log (S3A deletes directory-marker objects after a write) | Event logs fail to write, or the driver log fills with errors | Run one job as `svc-detect` and read the driver log |
+| `SPARK_LOCAL_IP=127.0.0.1` makes the History Server listen on the loopback only | The History Server is reachable without the proxy | `curl` the pod IP on port 18080 from another pod |
+| The Spark 3.5.2 History Server can replay logs that contain events from the OPA extension and the DataHub plugin | An application shows as empty or fails to load | Open the UI of one daily job |
+| The Airflow failure callback can build the History Server link from the `SparkApplication` status | No link in the alert; the UI is opened by hand | Fail one task on purpose |
 
 ## 12. Approved proposals (10 Dec 2026)
 
@@ -585,6 +647,17 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 | ODCS contracts are the source of table schemas | Section 8.2, documents 03, 04 |
 | Fix foreign keys referencing multi-column primary keys | Both SQL files |
 
+## 13. Proposals awaiting approval (12 Dec 2026)
+
+| Proposal | Applied to |
+|---|---|
+| Spark History Server with an `oauth2-proxy` in front (`spark-history.aml.localhost`) | This document (sections 1.4, 3.2, 3.6, 7, 9, 10, 11) |
+| New bucket `aml-sparklogs`, 14-day lifecycle | This document (4.2, 4.4); document 06 (bucket table) |
+| New machine identity `svc-history`; write access to `aml-sparklogs` for the six job identities | Document 06 (2.2, 4.2, 6.2, 6.3, 6.4, 7.1, 7.2) |
+| Tests G17–G19 | Document 06 (8.1) |
+
+Nothing in this section is built yet: the bucket, the identity and the chart are not in `deploy/`.
+
 ## Sources
 
 - Open Data Contract Standard (ODCS), v3.2.0: https://bitol-io.github.io/open-data-contract-standard/latest/home
@@ -596,6 +669,8 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 - Delta Lake 3.3 built on Spark 3.5.3: https://delta.io/blog/delta-lake-3-3
 - Delta 3.3 on Spark 3.5.1 (NoClassDefFoundError): https://docs.acceldata.io/odp/documentation/delta-lake-with-spark
 - Kubeflow Spark Operator: https://github.com/kubeflow/spark-operator
+- Spark monitoring and the History Server (3.5.2): https://spark.apache.org/docs/3.5.2/monitoring.html
+- Hadoop S3A (3.3.4): https://hadoop.apache.org/docs/r3.3.4/hadoop-aws/tools/hadoop-aws/index.html
 
 - DataHub Great Expectations plugin: https://docs.datahub.com/docs/metadata-ingestion-modules/gx-plugin
 - DataHub Great Expectations integration (Spark version note): https://docs.datahub.com/docs/metadata-ingestion/integration_docs/great-expectations

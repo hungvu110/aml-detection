@@ -18,9 +18,9 @@ The code that implements these documents is in the repo root (see the top-level 
 | `vi/01-credit-lifecycle-vi.md` (not in this bundle yet) | Credit lifecycle: thuật ngữ, chỉ số, UC1–UC15 |
 | `vi/02-aml-usecase-vi.md` | AML transaction monitoring: UC1–UC6, dataset, ánh xạ pipeline |
 | `vi/03-aml-data-model-vi.md` | Data model: schema nguồn, bronze/silver/gold, grain, lineage |
-| `vi/06-aml-access-control-vi.md` | Tác nhân (6 vai người, 7 danh tính máy), ma trận phân quyền, kiến trúc thực thi (MinIO, Unity Catalog, Postgres RLS, MLflow, Airflow), kiểm thử âm |
+| `vi/06-aml-access-control-vi.md` | Tác nhân (6 vai người, 8 danh tính máy), ma trận phân quyền, kiến trúc thực thi (MinIO, Unity Catalog, Postgres RLS, MLflow, Airflow), kiểm thử âm |
 | `vi/07-aml-model-governance-vi.md` | Quản trị mô hình tối thiểu: vai validator và svc-mlops, vòng đời 6 trạng thái, holdout 8 tuần, một bảng Postgres (đã chạy thử), kiểm thử âm |
-| `vi/08-aml-data-architecture-vi.md` | Kiến trúc dữ liệu tổng thể: ingestion (replayer), xử lý, lưu trữ, serving, MLOps, phân quyền, governance + chất lượng (DataHub, GX), ngân sách RAM |
+| `vi/08-aml-data-architecture-vi.md` | Kiến trúc dữ liệu tổng thể: ingestion (replayer), xử lý, lưu trữ, serving, MLOps, phân quyền, governance + chất lượng (DataHub, GX), giám sát Spark (History Server), ngân sách RAM |
 | `vi/09-aml-data-generation-plan-vi.md` | Kế hoạch sinh dữ liệu nguồn cho coding agent: AMLGentex, IBM, OpenSanctions, cấy tên, replayer, bộ kiểm thử nghiệm thu |
 | `vi/AML_data_model_VI.xlsx` | 5 sheet: đọc trước, catalog & schema, bảng & grain (61 bảng, kèm cột đếm), từ điển 493 dòng, schema nguồn |
 
@@ -30,9 +30,9 @@ The code that implements these documents is in the repo root (see the top-level 
 |---|---|
 | `eng/02-aml-usecase-en.md` | AML transaction monitoring: UC1–UC6, datasets, pipeline mapping |
 | `eng/03-aml-data-model-en.md` | Data model: source schemas, bronze/silver/gold, grain, lineage |
-| `eng/06-aml-access-control-en.md` | Actors (6 human roles, 7 machine identities), permission matrices, enforcement architecture (OPA + Spark extension, MinIO, Unity Catalog, Postgres RLS, MLflow, Airflow), negative tests |
+| `eng/06-aml-access-control-en.md` | Actors (6 human roles, 8 machine identities), permission matrices, enforcement architecture (OPA + Spark extension, MinIO, Unity Catalog, Postgres RLS, MLflow, Airflow), negative tests |
 | `eng/07-aml-model-governance-en.md` | Minimal model governance: validator role and svc-mlops, 6-state lifecycle, 8-week holdout, one Postgres table (tested), negative tests |
-| `eng/08-aml-data-architecture-en.md` | Overall data architecture: ingestion (replayer), processing, storage, serving, MLOps, access control, governance + quality (DataHub, GX, ODCS), RAM budget |
+| `eng/08-aml-data-architecture-en.md` | Overall data architecture: ingestion (replayer), processing, storage, serving, MLOps, access control, governance + quality (DataHub, GX, ODCS), Spark monitoring (History Server), RAM budget |
 | `eng/09-aml-data-generation-plan-en.md` | Source data generation plan for a coding agent: AMLGentex, IBM, OpenSanctions, name planting, replayer, acceptance tests |
 | `eng/AML_data_model_EN.xlsx` | The same 5 sheets, in English (493 dictionary rows) |
 

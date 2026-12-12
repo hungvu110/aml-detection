@@ -51,7 +51,7 @@ Bên ngoài hệ thống, có hai đối tác dữ liệu: **Cục Phòng, chố
 
 ### 2.2 Máy (service principal)
 
-Bảy danh tính, mỗi danh tính ứng với một ranh giới dữ liệu khác nhau. `svc-mlops` và `svc-metadata` được thêm ngày 10/12/2026 theo tài liệu 07 và 08. Tên dùng ở đây là tên user trong MinIO, Postgres, UC và IdP.
+Tám danh tính, mỗi danh tính ứng với một ranh giới dữ liệu khác nhau. `svc-mlops` và `svc-metadata` được thêm ngày 10/12/2026 theo tài liệu 07 và 08; `svc-history` được thêm ngày 12/12/2026 theo tài liệu 08 (mục 3.6). Tên dùng ở đây là tên user trong MinIO, Postgres, UC và IdP.
 
 | Danh tính | Việc chạy | Đọc | Ghi |
 |---|---|---|---|
@@ -62,6 +62,9 @@ Bảy danh tính, mỗi danh tính ứng với một ranh giới dữ liệu kh�
 | `svc-eval` | UC6 đo hiệu quả; đánh giá chéo M1–M4; mô phỏng điều tra viên (chỉ lab) | `gold`, `features`, `aml_labels`, `config`, MLflow (đọc mô hình) | `gold` (khối đo), `aml_analysis`; quyết định `decision_source = 'SIMULATOR'` qua Case API |
 | `svc-mlops` | Dựng tập train, huấn luyện M1–M4 theo lịch, gate tự động, kích hoạt bản đã kiểm định (alias `champion`), giám sát mô hình (tài liệu 07) | `features`, `ml`, `aml_labels` (để dựng tập train), `config` | `ml`, MLflow (run, artifact, alias), `gold.model_monitoring`, `aml_analysis.dq` |
 | `svc-metadata` | Đẩy metadata vào DataHub: schema từ UC OSS, owner và phân loại từ contract ODCS, kết quả `dq_result` (tài liệu 08) | REST API metadata của UC OSS, `aml_analysis.dq` | Chỉ DataHub (metadata); không ghi bảng dữ liệu nào |
+| `svc-history` | Phục vụ Spark History Server: đọc event log của Spark để xem lại các job đã chạy xong (tài liệu 08, mục 3.6) | chỉ `aml-sparklogs` | Không ghi gì |
+
+Mọi danh tính có chạy Spark còn ghi event log của chính nó vào `aml-sparklogs` (mục 6.2). Đó là ghi vào một bucket giám sát, không phải vào một vùng dữ liệu, nên không có cột trong ma trận ở mục 4.2.
 
 Ba chức năng trước có danh tính riêng nay chỉ là cấu hình: scheduler Airflow (không đọc dữ liệu), DAG áp chính sách `access_sync` (chỉ có quyền IAM), và DAG đưa mô hình lên `champion` (nay chạy bằng `svc-mlops`; quy trình duyệt trước khi lên `champion` nằm ở tài liệu 07).
 
@@ -97,7 +100,7 @@ Phân loại là cơ sở để gắn thẻ (ABAC trên Databricks) và để qu
 |---|---|---|---|
 | C0 | Công khai | Danh sách cấm vận và PEP, tỷ giá | `aml_shared.reference.*` |
 | C1 | Nội bộ | Cấu hình, danh mục feature, metadata nguồn | `aml_shared.config.*` |
-| C2 | Bảo mật | Giao dịch, tài khoản, feature, điểm rủi ro (khoá đã giả danh); KYC dạng số như tuổi và lương | `silver`, `features`, `gold.customer_risk_daily` |
+| C2 | Bảo mật | Giao dịch, tài khoản, feature, điểm rủi ro (khoá đã giả danh); KYC dạng số như tuổi và lương; event log Spark (metadata job và câu SQL, không có dòng dữ liệu) | `silver`, `features`, `gold.customer_risk_daily`, `aml-sparklogs` |
 | C3 | PII | Tên khách hàng và tên thực thể | `silver.account_ext` (cột `customer_name`, `entity_name`), `bronze.customer_name_seed`, `gold.screening_hit.name_matched` |
 | C4 | Nhạy cảm AML | Alert, case, quyết định, STR | `gold.alert_raw`, `aml_case`, `case_alert`, `case_decision`, `graph_pattern_hit`, `screening_hit`; Postgres `case_mgmt.*` |
 | C5 | Niêm phong (nhãn) | Đáp án và nhãn nằm lẫn trong bronze; holdout 8 tuần của validator là phần chặt nhất | `aml_labels.*`, và các bảng/cột ở mục 2.3 |
@@ -137,8 +140,9 @@ Ghi chú:
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | qua API | READ |
 | `svc-mlops` | — | — | — | — | R | — | — | W (`model_monitoring`) | R (trừ holdout) | R | W (`model_gov` qua `transition`) | EDIT + alias |
 | `svc-metadata` | — | — | — | — | — | — | — | — | — | — | — | — |
+| `svc-history` | — | — | — | — | — | — | — | — | — | — | — | — |
 
-`svc-metadata` không có ô nào: nó chỉ đọc metadata qua API của UC OSS và bảng `aml_analysis.dq` (C6), không đọc bảng dữ liệu nào; ghi duy nhất vào DataHub. `validator` ghi kết luận kiểm định vào `model_gov` qua hàm `transition`, bằng một ứng dụng nhỏ hoặc `psql`; báo cáo đặt ở bucket `aml-evidence`.
+`svc-metadata` không có ô nào: nó chỉ đọc metadata qua API của UC OSS và bảng `aml_analysis.dq` (C6), không đọc bảng dữ liệu nào; ghi duy nhất vào DataHub. `validator` ghi kết luận kiểm định vào `model_gov` qua hàm `transition`, bằng một ứng dụng nhỏ hoặc `psql`; báo cáo đặt ở bucket `aml-evidence`. `svc-history` cũng không có ô nào: nó chỉ đọc event log của Spark trong `aml-sparklogs`, không thuộc vùng dữ liệu nào, và không ghi gì.
 
 Hai ô in đậm là điều kiện cứng của dự án: **`svc-detect` không đọc được nhãn và không thấy cột tên khách hàng dạng rõ**. Hai điều kiện này không cứng như nhau. Nhãn bị chặn ở MinIO (403, không cách nào đi vòng). Cột tên được che bởi extension Spark theo quyết định của OPA, và vì job của `svc-detect` là code Spark tự viết nên lớp che này là rào mềm: phiên Spark của job có thể tự tắt extension (xem 6.4). Muốn cứng như nhãn thì phải tách bảng `account_pii`; anh đã chọn giữ nguyên bảng (D2), nên đây là rủi ro được chấp nhận. Một bản test tự động phải kiểm tra cả hai mỗi lần chạy.
 
@@ -222,6 +226,9 @@ Quy ước bố trí lưu trữ: **một bucket cho mỗi nhóm bảo mật**, �
 | `aml-audit` | Nhật ký truy cập, bật khoá đối tượng (object lock) | các nguồn nhật ký | `auditor` |
 | `aml-evidence` | Báo cáo kiểm định mô hình (tài liệu 07), bật versioning | `validator` (qua ứng dụng, người không có khoá MinIO) | `auditor`, `svc-mlops` (chỉ kiểm đường dẫn tồn tại) |
 | `aml-mlflow` | Artifact của MLflow (đổi tên từ `mlflow-artifacts` cho cùng quy ước `aml-*`) | máy chủ MLflow, bằng một khoá riêng chỉ cho bucket này (client đi qua proxy) | theo quyền MLflow |
+| `aml-sparklogs` | Event log của Spark, thư mục `events/` (tài liệu 08, mục 3.6); lifecycle 14 ngày | sáu danh tính job (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), dưới `events/` | `svc-history` |
+
+Event log: mỗi danh tính job được ghi dưới `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) và cũng có `GetObject`, `ListBucket` ở đó, vì S3A kiểm tra một đường dẫn bằng HEAD và LIST trước khi ghi. Không ai có `DeleteObject`. Vì vậy một danh tính job đọc được event log của job khác. Điều này được chấp nhận: log chỉ chứa thời gian, kế hoạch, đường dẫn và cấu hình, không có dòng dữ liệu, khoá được giữ ngoài cấu hình Spark, và G18 kiểm tra điều đó. `svc-history` chỉ đọc bucket này và bị Deny cứng ở các bucket còn lại.
 
 Vai `analyst` đọc nhãn qua OPA và extension (Spark SQL), không qua khoá MinIO. Với MinIO, mỗi danh tính máy có một access key gắn policy riêng; policy dùng cùng cú pháp với AWS IAM và Deny luôn thắng Allow, nên có thể thêm một câu Deny cứng cho `aml-labels` và `aml-bronze` lên mọi danh tính phát hiện làm lớp bảo hiểm thứ hai.
 
@@ -240,6 +247,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | MLflow | Plugin `mlflow-oidc-auth` (nhóm Keycloak) | User riêng cho mỗi máy; cách cấp token cho client máy cần kiểm chứng |
 | DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng token cá nhân (personal access token) của DataHub, chỉ ghi metadata |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
+| Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
 
 ### 6.4 Giới hạn từng thành phần
 
@@ -253,6 +261,7 @@ Phần này nói thẳng những chỗ mà công cụ **không** làm được, 
 | Postgres | RLS theo dòng, `SECURITY DEFINER`, role riêng; bốn mắt | Không dùng cho lakehouse | Dùng cho kho case |
 | Airflow (provider Keycloak) | User, vai, nhóm và quyền quản trị ngay trong Keycloak; phân quyền theo team | Cô lập bí mật giữa các DAG; provider còn trẻ (bản đầu ghi là alpha) | Mỗi task chạy bằng danh tính riêng; khoá phiên bản provider; kiểm tra trên phiên bản Airflow anh dùng |
 | DataHub | Hiển thị metadata, lineage, kết quả kiểm tra; quyền theo nhóm | Ngăn rò dữ liệu nếu bật profiling hoặc giá trị mẫu: DataHub trở thành đường đọc nhãn và PII không qua OPA | Tắt profiling và giá trị mẫu cho mọi nguồn (G13) |
+| Spark History Server | Hiển thị mọi job đã xong: stage, câu SQL và kế hoạch, cấu hình, bộ nhớ executor | Không có người dùng hay quyền theo từng ứng dụng: ai chạm được cổng là thấy mọi ứng dụng, nên không ẩn được một job khỏi người xem; câu SQL có thể chứa một giá trị gõ vào | Máy chủ chỉ nghe trên loopback, sau một proxy OIDC kiểm tra nhóm; khoá giữ ngoài cấu hình Spark và không dựng SQL từ tên khách hàng (G17–G19) |
 | MLflow (`mlflow-oidc-auth`) | Quyền theo nhóm và theo regex; các mức READ, EDIT, MANAGE, NO_PERMISSIONS | Plugin do cộng đồng duy trì; tách "đăng ký phiên bản" khỏi "đổi alias" nếu cả hai cùng cần `EDIT` (cần kiểm tra lại trên phiên bản anh dùng) | Alias `champion` chỉ do `svc-mlops` đổi, và chỉ cho bản `VALIDATED` trong `model_gov`; cảnh báo khi alias đổi bởi danh tính khác (G12) |
 
 Một điểm tôi chỉ phát hiện khi rà lại Airflow: **quyền của DAG là quyền của danh tính máy chạy nó**. Ai sửa được code của DAG chạy bằng `svc-pipeline` thì thừa hưởng quyền đọc nhãn trong bronze. Vì vậy repo DAG phải được bảo vệ như một lớp quyền: nhánh chính khoá, mọi thay đổi qua pull request, `CODEOWNERS` yêu cầu một `admin` khác duyệt, và danh sách người được sửa DAG của máy nhạy cảm tách khỏi danh sách còn lại.
@@ -313,6 +322,7 @@ roles:
       - { zone: gold_detect, catalogs: [aml_amlgentex, aml_ibm], schemas: [gold],
           tables: [alert_raw, graph_pattern_hit, customer_risk_daily], access: write }
       - { zone: config,    catalogs: [aml_shared], schemas: [config, reference], access: read }
+      - { zone: spark_logs, prefix: events/, access: eventlog }   # Put + Get + List, không Delete; mọi danh tính chạy Spark đều có dòng này
     deny:
       - { zone: labels }          # bảo hiểm thứ hai: Deny ở MinIO, thắng mọi Allow
       - { zone: bronze }
@@ -345,6 +355,15 @@ roles:
     deny:
       - { zone: labels }
       - { zone: bronze }
+  svc_history:
+    kind: service
+    identity: svc-history
+    grants:
+      - { zone: spark_logs, prefix: events/, access: read }   # chỉ event log; không catalog, không vùng dữ liệu
+    deny:
+      - { zone: labels }
+      - { zone: bronze }
+      - { zone: lake }
 separation_of_duties:
   - { action: rule_activate,  proposer: analyst,      approver: mlro,         distinct: true }
   - { action: case_close,     proposer: investigator, approver: investigator, distinct: true }
@@ -355,7 +374,7 @@ holdout:
   readers: [validator, svc_eval]
 ```
 
-Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh tính máy), bundle OPA (dữ liệu `data.policy` kèm các file Rego cố định, đẩy lên nơi OPA nạp), nhóm và vai ở Keycloak (kèm quyền Airflow, MLflow, DataHub, Superset), cấu hình UC (trỏ `decision-url` tới OPA ở OSS; grant theo group ở Databricks), và role cùng RLS cho Postgres. Một DAG so sánh trạng thái thật với Git và báo khi lệch.
+Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh tính máy), bundle OPA (dữ liệu `data.policy` kèm các file Rego cố định, đẩy lên nơi OPA nạp), nhóm và vai ở Keycloak (kèm quyền Airflow, MLflow, DataHub, Superset, Spark History Server; danh sách nhóm `grp_analyst`, `grp_admin` của proxy lấy từ đây), cấu hình UC (trỏ `decision-url` tới OPA ở OSS; grant theo group ở Databricks), và role cùng RLS cho Postgres. Một DAG so sánh trạng thái thật với Git và báo khi lệch.
 
 ### 7.2 MinIO: danh tính phát hiện
 
@@ -385,6 +404,19 @@ Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh
       ]
     },
     {
+      "Sid": "WriteOwnSparkEventLog",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+    },
+    {
+      "Sid": "ListSparkEventLogFolder",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs"],
+      "Condition": { "StringLike": { "s3:prefix": ["events", "events/*"] } }
+    },
+    {
       "Sid": "HardDenySealedZones",
       "Effect": "Deny",
       "Action": ["s3:*"],
@@ -398,6 +430,41 @@ Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh
 ```
 
 Lưu ý: cho `ListBucket` ở cấp bucket `aml-lake` thì danh tính này liệt kê được tên các thư mục khác trong bucket, dù không đọc được nội dung. Nếu tên bảng cũng nhạy cảm, thêm điều kiện `s3:prefix` vào câu Allow. Policy này cho phép đọc cả cột tên khách hàng ở mức file (silver nằm chung `aml-lake`); phần che cột là việc của extension Spark, vì vậy đây là rào mềm với job tự viết, đúng như đã nêu ở mục 4.2.
+
+Hai câu `aml-sparklogs` này giống nhau cho mọi danh tính có chạy Spark. `svc-history` có policy chỉ đọc riêng:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadSparkEventLogs",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+    },
+    {
+      "Sid": "ListSparkEventLogs",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs"],
+      "Condition": { "StringLike": { "s3:prefix": ["events", "events/*"] } }
+    },
+    {
+      "Sid": "HardDenyDataBuckets",
+      "Effect": "Deny",
+      "Action": ["s3:*"],
+      "Resource": [
+        "arn:aws:s3:::aml-labels", "arn:aws:s3:::aml-labels/*",
+        "arn:aws:s3:::aml-bronze", "arn:aws:s3:::aml-bronze/*",
+        "arn:aws:s3:::aml-lake", "arn:aws:s3:::aml-lake/*"
+      ]
+    }
+  ]
+}
+```
+
+Không policy nào cho `DeleteObject` trên `aml-sparklogs`: việc dọn sau 14 ngày là một lifecycle rule của MinIO, không phải việc của client. Giống policy phía trên, cả hai mới chỉ được kiểm tra là JSON hợp lệ.
 
 ### 7.3 Postgres: kho case với row-level security
 
@@ -760,7 +827,7 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T23 | `svc-detect` | Đọc cột bị che qua CTE, subquery, join, view, DataFrame, streaming và đọc theo phiên bản cũ | Luôn bị che |
 | T24 | Kiểm tra hiệu năng | Số lời gọi OPA cho một truy vấn đọc N bảng | Bằng N (một lời gọi mỗi bảng) |
 
-Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã chạy thật trên Postgres 16) và cho DataHub, cổng chất lượng (G13–G16, tài liệu 08). Thêm ngày 10/12/2026.
+Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã chạy thật trên Postgres 16) và cho DataHub, cổng chất lượng (G13–G16, tài liệu 08). Thêm ngày 10/12/2026. Các test cho Spark History Server (G17–G19, tài liệu 08, mục 3.6) thêm ngày 12/12/2026.
 
 | # | Danh tính | Hành động | Kết quả đúng |
 |---|---|---|---|
@@ -780,6 +847,9 @@ Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã
 | G14 | `investigator` | Đăng nhập DataHub | Từ chối |
 | G15 | `svc-metadata` | Đọc một bảng dữ liệu qua Spark hoặc MinIO | Từ chối |
 | G16 | Job bất kỳ | Ghi partition khi GX báo lỗi mức chặn | Partition cũ giữ nguyên |
+| G17 | `svc-history` | Đọc `aml-lake`, `aml-labels` hoặc `aml-bronze` qua S3; ghi hoặc xoá bất cứ gì trong `aml-sparklogs` | 403 |
+| G18 | Kiểm tra cấu trúc | Sau một job sàng lọc và một job dùng khoá MinIO, tìm trong `aml-sparklogs/events/` khoá bí mật MinIO, client secret Keycloak và một tên khách hàng đã cấy (tài liệu 09) | Không thấy |
+| G19 | `investigator`, `mlro`, `auditor`, `validator`, và người chưa đăng nhập | Mở `https://spark-history.aml.localhost`, hoặc chạm cổng 18080 của pod từ một pod khác | Bắt đăng nhập, sau đó 403; cổng từ chối kết nối |
 
 T13 đáng chú ý vì nó chặn lỗi kiểu "ai đó thêm `is_sar` vào bảng feature". Nó cần so với danh sách cột nhãn đã biết (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
 
