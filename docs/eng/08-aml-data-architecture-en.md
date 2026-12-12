@@ -202,7 +202,7 @@ The Spark UI of a job exists only while its driver pod is alive, and the daily j
 | `spark.hadoop.fs.s3a.aws.credentials.provider` | `com.amazonaws.auth.EnvironmentVariableCredentialsProvider` | The job's MinIO key comes from environment variables filled from its Secret. **Never put a key in Spark configuration**: the configuration is written into the event log |
 | `SparkApplication` name | `<dag>-<task>-<ds_nodash>` | The History Server search box matches the application name, so a job can be found from its DAG run |
 
-**History Server pod** (a Deployment with 1 replica, built from the same shared image, so its Spark version, 3.5.2, is never older than the jobs that wrote the logs):
+**History Server pod** (a Deployment with 1 replica, built from the shared image once it exists, so that its Spark version, 3.5.2, is never older than the jobs that wrote the logs; until then a minimal image from `deploy/images/spark-history` is used: the official Spark 3.5.2 plus `hadoop-aws` 3.3.4):
 
 | Setting | Value | Why |
 |---|---|---|
@@ -223,7 +223,14 @@ The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 
 - only `analyst` and `admin` may open the UI, and only `svc-history` reads the bucket for it (document 06, tests G17 and G19);
 - interactive Kyuubi engines do **not** write event logs for now: they carry analysts' own SQL, and switching that on is a separate decision.
 
-**Cost and deployment.** About 0.5 to 1 GB of RAM including the proxy (section 10). It can be scaled to 0 at any time without losing anything, because the logs stay in MinIO. It is installed like `serving`: a small chart of our own, `deploy/helm/spark-history` (Deployment, Service, Ingress), and one Argo CD Application. Log volume is not measured: a job with tens of thousands of tasks should give some megabytes after compression, and 14 days of daily DAGs should stay well under 1 GB (an estimate).
+**Cost and deployment.** About 0.5 to 1 GB of RAM including the proxy (section 10). It can be stopped at any time without losing anything, because the logs stay in MinIO (`replicaCount: 0` in its values; Argo CD reverts a `kubectl scale`). It is installed like `serving`: a small chart of our own, `deploy/helm/spark-history`, and one Argo CD Application; the Service and the Ingress come with the login proxy. Log volume, from one measured case: 400 tasks gave 812 events, 1.2 MB raw and 54 KB compressed (about 135 bytes per task), so a job with 50 000 tasks should stay near 7 MB and 14 days of daily DAGs well under 1 GB (an estimate from that one case).
+
+**Status and what the first real run changed (12 Dec 2026).** Deployed and tested: the bucket, `svc-history`, the policies, the image, the chart and the Application. Not built: the login proxy, the Service and the Ingress (Keycloak is not in the cluster yet, so the UI is reached with `kubectl port-forward` and nothing else can reach it), and the `SparkApplication` template (no Spark job runs in the cluster yet). A real `SparkPi` job, run as `svc-pipeline` and as `svc-detect` with the settings above, wrote its event log, and the History Server listed it as completed within a minute. The run changed four things in the design:
+
+- The log folder must exist before the History Server starts, and on S3 an empty folder does not exist. The `minio` Application writes a zero-byte `events/.keep` (the server ignores names that start with a dot), and the 14-day rule is limited to `events/eventlog_v2_*`, so the marker never expires.
+- S3A sends `HEAD events` (no trailing slash). Without `GetObject` on that exact key MinIO answers 403 instead of 404 and S3A gives up, so the policies name `events` as well as `events/*` (document 06, section 6.2).
+- The jobs need `DeleteObject` under `events/`. At the end Spark renames `appstatus_<id>.inprogress`, and on S3 a rename is a copy plus a delete; without the right the job logs AccessDenied and its log stays in progress (document 06, section 6.2).
+- A job that calls `appName(...)` in its code overrides `spark.app.name`, and the History Server then shows that name: the test showed "Spark Pi" for both jobs. A job must not set its own name if the `<dag>-<task>-<ds_nodash>` name is to be searchable.
 
 ## 4. Storage
 
@@ -627,11 +634,10 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 | Which Kubeflow Spark Operator release uses a 3.5 spark-submit | Must build the operator image ourselves | Read the operator's version matrix |
 | The OPA input shape of UC OSS 0.8, MLflow OSS alias permissions | Covered in documents 06, 07 | As in those documents |
 | The RAM budget in section 10 | Pods get OOM-killed | Measure with Prometheus once the base is up |
-| Spark event logs on MinIO through S3A (hadoop-aws 3.3.4): a log appears only when it is closed, and `hflush` only logs a warning | A running job shows nothing until its first rolled piece closes | Run one long job and watch `aml-sparklogs/events/` |
-| A job identity with no `DeleteObject` on `aml-sparklogs` can still write its log (S3A deletes directory-marker objects after a write) | Event logs fail to write, or the driver log fills with errors | Run one job as `svc-detect` and read the driver log |
-| `SPARK_LOCAL_IP=127.0.0.1` makes the History Server listen on the loopback only | The History Server is reachable without the proxy | `curl` the pod IP on port 18080 from another pod |
+| A running job shows nothing until its first rolled piece closes (S3A logs the expected warning `Syncable API ... unsupported`; seen in the test, but the test jobs ran only 5 seconds) | A long job is invisible until it ends | Run one job for several minutes and watch `aml-sparklogs/events/` |
 | The Spark 3.5.2 History Server can replay logs that contain events from the OPA extension and the DataHub plugin | An application shows as empty or fails to load | Open the UI of one daily job |
 | The Airflow failure callback can build the History Server link from the `SparkApplication` status | No link in the alert; the UI is opened by hand | Fail one task on purpose |
+| The `oauth2-proxy` lets only the Keycloak groups `grp_analyst` and `grp_admin` through (claim name and format) | Everyone who signs in reaches the UI, or nobody does | Run G19 with one user of each role once Keycloak exists |
 
 ## 12. Approved proposals (10 Dec 2026)
 
@@ -656,7 +662,7 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 | New machine identity `svc-history`; write access to `aml-sparklogs` for the six job identities | Document 06 (2.2, 4.2, 6.2, 6.3, 6.4, 7.1, 7.2) |
 | Tests G17–G19 | Document 06 (8.1) |
 
-Nothing in this section is built yet: the bucket, the identity and the chart are not in `deploy/`.
+Built and tested on 12 Dec 2026: the bucket, the identity, the policies, the image, the chart and the Application (section 3.6). Not built: the login proxy, the Service and the Ingress, which wait for Keycloak, and the Spark job template. Tests G17, the secret-key part of G18 and the network half of G19 ran for real (document 06, section 8.1).
 
 ## Sources
 
