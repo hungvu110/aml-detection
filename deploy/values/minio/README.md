@@ -85,7 +85,7 @@ Everything below is set in `values.yaml` (top-level keys of the upstream chart; 
 | Environment       | `MINIO_BROWSER`              | `on`                                                          | Console enabled                                                                                                          |
 |                   | `MINIO_BROWSER_REDIRECT_URL` | `https://minio-console.aml.localhost` | Console redirects and login work behind the ingress |
 |                   | `MINIO_SERVER_URL`           | not set | Setting it to the public name breaks console login: the console backend calls this URL from inside the pod, where `*.localhost` is the pod's own loopback |
-| Lifecycle         | `customCommands`             | `aml-landing`: expire after 30 days                           | Doc 08 s4.4                                                                                                              |
+| Lifecycle         | `customCommands`             | `aml-landing`: expire after 30 days; `aml-sparklogs`: 14 days on `events/eventlog_v2_*`                           | Doc 08 s4.4                                                                                                              |
 
 `hostpath` does not enforce the size and cannot be expanded. If 30 Gi usable is not enough, raise `persistence.size`, delete the six claims (`export-N-minio-M`) and replay.
 Switching from `standalone` to `distributed` is not an in-place migration: the old claim is removed, so the buckets start empty and landing must be replayed (`aml-gen replay`, about 2 minutes).
@@ -106,6 +106,7 @@ One bucket per security group, so that policies stay simple to write and verify.
 | `aml-audit`    | Access logs                                        | Object lock on (versioning is implied) | The log sources (no account yet)             |
 | `aml-mlflow`   | MLflow artifacts                                   |                                        | `mlflow-server`                              |
 | `aml-evidence` | Model validation reports                           | Versioning on                          | `validator-app`                              |
+| `aml-sparklogs` | Spark event logs, folder `events/` (doc 08 s3.6) | Lifecycle: expire after 14 days (only `events/eventlog_v2_*`); marker `events/.keep` | The six job identities (below) |
 
 Prefix layout follows the sample of doc 06 s7.2: `aml-lake/{silver,features,ml,aml_analysis}/...`, `aml-lake/gold/<table>/...`
 and `aml-labels/<table>/...`.
@@ -124,7 +125,7 @@ Each account has one policy with the same name. Deny always beats Allow. In the 
 (put, delete, abort multipart upload) and **RW** is both; Delta tables need RW on the prefixes a job writes, because it also reads the
 transaction log. Every policy also grants `ListBucket` on the buckets it touches.
 
-### Defined in the documents (doc 06 s3: seven machine identities)
+### Defined in the documents (doc 06 s2.2: eight machine identities)
 
 | Account        | Role                                                      | Read                                                                                                                | Write                                                                                         | Explicit deny                                                                                                                                                                 |
 | -------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,6 +136,12 @@ transaction log. Every policy also grants `ListBucket` on the buckets it touches
 | `svc-eval`     | UC6 measurement                                           | `aml-lake/features`; `aml-labels`; `aml-config`                                                                     | RW `aml-lake/gold/*` and `aml-lake/aml_analysis/*`                                            | writes on the six detection and case tables (`alert_raw`, `graph_pattern_hit`, `customer_risk_daily`, `screening_hit`, `aml_case`, `case_alert`); all actions on `aml-bronze` |
 | `svc-mlops`    | Training sets, training, monitoring (doc 07)              | `aml-lake/features`; `aml-labels`; `aml-config`; list only on `aml-evidence`                                        | RW `aml-lake/ml`, `gold/model_monitoring`, `aml_analysis/dq`                                  | read and write on `aml-labels/laundering_pattern`, `aml-labels/screening_truth`; all actions on `aml-bronze`                                                                  |
 | `svc-metadata` | Pushes metadata to DataHub                                | `aml-lake/aml_analysis/dq` only                                                                                     | none                                                                                          | all actions on `aml-labels`, `aml-bronze`                                                                                                                                     |
+| `svc-history`  | Serves the Spark History Server (doc 08 s3.6)             | `aml-sparklogs/events` only; explicit Deny on `aml-labels`, `aml-bronze`, `aml-lake` | none |
+
+**Event logs.** The six job identities above (`svc-pipeline` to `svc-mlops`) also hold `PutObject`, `GetObject`, `AbortMultipartUpload` and a prefix-limited
+`ListBucket` on `aml-sparklogs/events/`, so each Spark job can write its own event log. Nobody has `DeleteObject` there: the 14-day clean-up is a lifecycle rule.
+`GetObject` is needed because S3A checks a path with HEAD before it writes, so a job identity can read another job's log (doc 06 s6.2 accepts this; test G18 checks
+the logs hold no secrets).
 
 ### Derived from the documents (the role exists, the account name is mine; rename in `values.yaml` if you prefer)
 
