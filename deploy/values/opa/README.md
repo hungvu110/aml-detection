@@ -14,7 +14,7 @@ Service `opa.aml.svc:8181`, inside the cluster only: the decision API has no sig
 Run the tests: `docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests -v` (CI runs them in the workflow `deploy`).
 
 How UC asks: for each privilege it needs, one call to `POST /v1/data/aml/uc/decision` with `{"input": {principal, privilege, resource}}`, and it takes `result.allow`.
-A listing is one call per item. If OPA fails or times out, UC answers 503 and never falls back to its own grants (doc 06 test T20).
+A listing is one call per item. If OPA fails or times out, UC never falls back to its own grants (doc 06 test T20): a create or a read of one object answers 503, and a listing comes back empty (checked by stopping OPA).
 
 What the rules say, in short:
 
