@@ -11,14 +11,17 @@ settings and the reasoning behind them: doc 08 section 3.6; access rules: doc 06
 
 ## Open the UI
 
-There is no Ingress and no Service yet. The server listens on the pod's loopback only (`SPARK_LOCAL_IP=127.0.0.1`), because it has no login of its own
-and doc 08 s3.6 puts a Keycloak login proxy in front of it; Keycloak is not in the cluster yet. Until then:
+**https://spark-history.aml.localhost**. The browser is sent to the Keycloak login (realm `aml`, see `../keycloak/README.md`); only the groups `grp_analyst`
+(`analyst1`, `analyst2`) and `grp_admin` (`admin1`, `admin2`) get in, and the other five users get a 403. Trust the AML CA first (`../minio/README.md`, section HTTPS).
 
-```bash
-kubectl -n aml port-forward deploy/spark-history 18080:18080     # then open http://localhost:18080
-```
+How it is put together:
 
-`kubectl port-forward` connects through the pod's loopback, so it works; another pod cannot reach the port (test G19).
+- The pod has two containers. The History Server listens on `127.0.0.1:18080` only (`SPARK_LOCAL_IP`), so nothing else in the cluster can reach it. `oauth2-proxy`
+  listens on 4180, and the Service and the Ingress point at it. The chart refuses an Ingress without the proxy.
+- The browser is sent to Keycloak at its public address. A pod cannot reach `*.localhost` (inside a pod it is the pod's own loopback), so the proxy does not use
+  OIDC discovery: it fetches the token and the keys from `http://keycloak.aml.svc:8080/realms/aml`, and only compares the issuer with the public name in the token.
+- `spark.ui.proxyRedirectUri` is set to the public address, so the redirects of the Spark UI point at `https://spark-history.aml.localhost` and not at the loopback.
+- `kubectl -n aml port-forward deploy/spark-history 18080:18080` still reaches the server directly, without a login. It is for debugging and needs access to the cluster.
 
 ## Settings
 
@@ -31,11 +34,12 @@ kubectl -n aml port-forward deploy/spark-history 18080:18080     # then open htt
 | `SPARK_DAEMON_MEMORY` | `512m` | Pod limit 768 Mi |
 | `SPARK_LOCAL_IP` | `127.0.0.1` | Loopback only; probes therefore run inside the container |
 | S3A | endpoint `http://minio.aml.svc:9000`, path-style, no SSL, key from the environment | Same as every job; the key is never a Spark property |
+| `spark.ui.proxyRedirectUri` | `https://spark-history.aml.localhost` | Redirects of the UI use the public address |
+| Proxy | `oauth2-proxy` v7.15.6, groups `grp_analyst` and `grp_admin`, PKCE, secure cookie | Doc 06 s6.3; secrets in `keycloak-clients` and `oauth2-proxy-cookie` |
 
 To stop it, add `replicaCount: 0` to `values.yaml` in this folder and merge; Argo CD reverts a `kubectl scale`. The logs stay in MinIO.
 
 ## What is not built yet
 
-- The login proxy (`oauth2-proxy` with Keycloak), the Service and the Ingress `spark-history.aml.localhost`: they wait for Keycloak.
 - The `SparkApplication` template that makes every job write an event log (doc 08 s3.6 lists its settings): no Spark job runs in this cluster yet.
   Until then the folder only holds what a test job writes.

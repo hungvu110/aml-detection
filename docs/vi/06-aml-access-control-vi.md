@@ -89,6 +89,7 @@ Hệ quả: nếu một danh tính phát hiện có `USE SCHEMA` trên `bronze`,
 Dự án là của một người, nên không thể có từng ấy con người thật. Cách làm cho bài học vẫn có giá trị:
 
 - Tạo **9 user** trong IdP: hai user cho mỗi vai `investigator`, `analyst`, `admin` (để thực hiện bốn mắt), một user cho `mlro`, một cho `auditor`, một cho `validator`. Khi làm việc, anh đăng nhập đúng user cho việc đó.
+- Chín user đã triển khai ngày 13/12/2026 là `investigator1`, `investigator2`, `analyst1`, `analyst2`, `admin1`, `admin2`, `mlro1`, `auditor1` và `validator1`, mỗi người trong nhóm `grp_<vai>` (tên do dự án tự đặt; xem `deploy/values/keycloak/README.md`).
 - Bộ **kiểm thử âm** ở phần 8 chạy bằng đúng các danh tính này, và đây là phần chứng minh thiết kế hoạt động: "đăng nhập `hung.detect`, thử đọc nhãn, bị từ chối".
 - Ràng buộc bốn mắt vẫn được thực thi bằng mã: hai user khác nhau, dù cùng một người thật ngồi sau, vì ràng buộc kiểm tra danh tính chứ không kiểm tra con người.
 
@@ -851,7 +852,7 @@ Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã
 | G18 | Kiểm tra cấu trúc | Sau một job sàng lọc và một job dùng khoá MinIO, tìm trong `aml-sparklogs/events/` khoá bí mật MinIO, client secret Keycloak và một tên khách hàng đã cấy (tài liệu 09) | Không thấy |
 | G19 | `investigator`, `mlro`, `auditor`, `validator`, và người chưa đăng nhập | Mở `https://spark-history.aml.localhost`, hoặc chạm cổng 18080 của pod từ một pod khác | Bắt đăng nhập, sau đó 403; cổng từ chối kết nối |
 
-G17, phần khóa bí mật của G18 và nửa mạng của G19 đã chạy thật ngày 12/12/2026 trên MinIO và History Server đã triển khai: `svc-history` bị 403 ở `aml-lake`, `aml-labels` và `aml-bronze` và không ghi hay xóa được trong `aml-sparklogs`; một event log 812 sự kiện không chứa khóa của ba job, khóa của `svc-history` hay mật khẩu root; và pod khác không kết nối được cổng 18080 của pod History Server. Nửa đăng nhập của G19 và phần tên khách hàng đã cấy của G18 chờ Keycloak và một job sàng lọc.
+G17, phần khóa bí mật của G18 và nửa mạng của G19 đã chạy thật ngày 12/12/2026 trên MinIO và History Server đã triển khai: `svc-history` bị 403 ở `aml-lake`, `aml-labels` và `aml-bronze` và không ghi hay xóa được trong `aml-sparklogs`; một event log 812 sự kiện không chứa khóa của ba job, khóa của `svc-history` hay mật khẩu root; và pod khác không kết nối được cổng 18080 của pod History Server. Ngày 13/12/2026 nửa đăng nhập của G19 cũng đã chạy thật: đăng nhập bằng từng người trong chín user qua Keycloak và `oauth2-proxy`, chỉ `analyst1`, `analyst2`, `admin1` và `admin2` vào được UI, năm người kia nhận 403, mật khẩu sai bị từ chối và truy cập ẩn danh bị chuyển sang trang đăng nhập Keycloak. Phần tên khách hàng đã cấy của G18 chờ một job sàng lọc.
 
 T13 đáng chú ý vì nó chặn lỗi kiểu "ai đó thêm `is_sar` vào bảng feature". Nó cần so với danh sách cột nhãn đã biết (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
 
