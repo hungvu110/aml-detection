@@ -10,6 +10,16 @@ _actions:
   rw: &rw [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
   write: &write [s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
   all: &all ["s3:*"]
+# Spark event logs (doc 06 s7.2, doc 08 s3.6): every identity that runs Spark writes its own log under events/.
+# S3A checks a path with HEAD and LIST before it writes, hence GetObject and ListBucket; nobody gets DeleteObject.
+_eventlog:
+  list: &eventlog_list
+    actions: [s3:ListBucket]
+    resources: [arn:aws:s3:::aml-sparklogs]
+    conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }]
+  write: &eventlog_write
+    actions: [s3:PutObject, s3:GetObject, s3:AbortMultipartUpload]
+    resources: [arn:aws:s3:::aml-sparklogs/events/*]
 _sealed:
   labels_bronze: &deny_labels_bronze
     - arn:aws:s3:::aml-labels
@@ -98,12 +108,21 @@ buckets:
   - { name: aml-audit,    policy: none, purge: false, versioning: true, objectlocking: true }
   - { name: aml-mlflow,   policy: none, purge: false }
   - { name: aml-evidence, policy: none, purge: false, versioning: true }
+  - { name: aml-sparklogs, policy: none, purge: false }
 
 # Doc 08 s4.4: aml-landing is kept 30 days (age based here; the doc says 30 days after bronze loads).
 # Idempotent: the job re-runs on every helm upgrade, so clear the rules first ("|| true": rm errors when none exist).
 customCommands:
   - command: "ilm rule rm --all --force myminio/aml-landing || true"
   - command: "ilm rule add myminio/aml-landing --expire-days 30"
+  # Doc 08 s4.4: Spark event logs are kept 14 days. The rule covers only events/eventlog_v2_* (the rolling logs the
+  # jobs write), so the marker below never expires.
+  - command: "ilm rule rm --all --force myminio/aml-sparklogs || true"
+  - command: "ilm rule add myminio/aml-sparklogs --prefix events/eventlog_v2_ --expire-days 14"
+  # On S3 an empty folder does not exist, and the Spark History Server exits at start when its log folder is missing.
+  # This zero-byte object makes events/ exist before the first job has written a log (a name starting with "." is
+  # ignored by the History Server).
+  - command: "pipe myminio/aml-sparklogs/events/.keep < /dev/null"
 
 # Machine identities. Humans have no MinIO key (doc 06 T16). Secret keys live in Secret `minio-users`.
 users:
@@ -114,6 +133,7 @@ users:
   - { accessKey: svc-eval,     existingSecret: minio-users, existingSecretKey: svc-eval,     policy: svc-eval }
   - { accessKey: svc-mlops,    existingSecret: minio-users, existingSecretKey: svc-mlops,    policy: svc-mlops }
   - { accessKey: svc-metadata, existingSecret: minio-users, existingSecretKey: svc-metadata, policy: svc-metadata }
+  - { accessKey: svc-history,  existingSecret: minio-users, existingSecretKey: svc-history,  policy: svc-history }
   - { accessKey: mlflow-server, existingSecret: minio-users, existingSecretKey: mlflow-server, policy: mlflow-server }
   - { accessKey: validator-app, existingSecret: minio-users, existingSecretKey: validator-app, policy: validator-app }
   - { accessKey: access-sync,  existingSecret: minio-users, existingSecretKey: access-sync,  policy: access-sync }
@@ -123,12 +143,16 @@ users:
 policies:
   - name: svc-pipeline          # ingestion, label separation, bronze -> silver -> features
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-landing, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-landing/*, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*] }
       - { actions: *read, resources: [arn:aws:s3:::aml-config/*] }
 
   - name: svc-detect            # UC1, UC3, UC4 (doc 06 s7.2)
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-config/*] }
       - { actions: *write, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*] }
@@ -136,6 +160,8 @@ policies:
 
   - name: svc-screen            # UC2 screening
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-config/*] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/screening_hit/*] }
@@ -143,6 +169,8 @@ policies:
 
   - name: svc-case              # UC5 case grouping; Postgres access is separate
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/transaction/*, arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*, arn:aws:s3:::aml-lake/gold/screening_hit/*, arn:aws:s3:::aml-config/*] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/aml_case/*, arn:aws:s3:::aml-lake/gold/case_alert/*] }
@@ -150,6 +178,8 @@ policies:
 
   - name: svc-eval              # UC6 measurement; reads labels, writes only the measurement block
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-config/*] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/*, arn:aws:s3:::aml-lake/aml_analysis/*] }
@@ -160,6 +190,8 @@ policies:
 
   - name: svc-mlops             # training sets, training, monitoring (doc 07)
     statements:
+      - *eventlog_list
+      - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config, arn:aws:s3:::aml-evidence] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-config/*] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-lake/ml/*, arn:aws:s3:::aml-lake/gold/model_monitoring/*, arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
@@ -174,6 +206,12 @@ policies:
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
       - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
+
+  - name: svc-history           # Spark History Server: reads the event logs and nothing else (doc 06 s7.2)
+    statements:
+      - { actions: [s3:ListBucket], resources: [arn:aws:s3:::aml-sparklogs], conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-sparklogs/events/*] }
+      - { effect: Deny, actions: *all, resources: [arn:aws:s3:::aml-labels, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-lake/*] }
 
   - name: mlflow-server         # MLflow artifact proxy: its own key, limited to one bucket (doc 06 s6.2)
     statements:

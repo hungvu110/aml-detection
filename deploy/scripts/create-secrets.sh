@@ -3,7 +3,7 @@
 # Idempotent: existing secrets are never rotated, only missing keys are added. Nothing is printed.
 set -euo pipefail
 NS="${NS:-aml}"
-USERS=(svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata mlflow-server validator-app access-sync)
+USERS=(svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync)
 
 pw() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32; }
 
