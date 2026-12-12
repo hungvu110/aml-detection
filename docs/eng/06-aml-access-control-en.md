@@ -51,7 +51,7 @@ Outside the system there are two data partners: the **Anti-Money Laundering Depa
 
 ### 2.2 Machines (service principals)
 
-Seven identities, each matching a different data boundary. `svc-mlops` and `svc-metadata` were added on 10 Dec 2026, following documents 07 and 08. The names used here are the user names in MinIO, Postgres, UC and the IdP.
+Eight identities, each matching a different data boundary. `svc-mlops` and `svc-metadata` were added on 10 Dec 2026, following documents 07 and 08; `svc-history` was added on 12 Dec 2026, following document 08 (section 3.6). The names used here are the user names in MinIO, Postgres, UC and the IdP.
 
 | Identity | Work it runs | Reads | Writes |
 |---|---|---|---|
@@ -62,6 +62,9 @@ Seven identities, each matching a different data boundary. `svc-mlops` and `svc-
 | `svc-eval` | UC6 effectiveness measurement; cross-domain evaluation of M1–M4; investigator simulation (lab only) | `gold`, `features`, `aml_labels`, `config`, MLflow (read models) | `gold` (measurement block), `aml_analysis`; decisions with `decision_source = 'SIMULATOR'` through the Case API |
 | `svc-mlops` | Builds training sets, trains M1–M4 on a schedule, runs the automatic gate, activates validated versions (`champion` alias), monitors models (document 07) | `features`, `ml`, `aml_labels` (to build training sets), `config` | `ml`, MLflow (runs, artifacts, aliases), `gold.model_monitoring`, `aml_analysis.dq` |
 | `svc-metadata` | Pushes metadata into DataHub: schemas from UC OSS, owners and classification from ODCS contracts, `dq_result` outcomes (document 08) | UC OSS metadata REST API, `aml_analysis.dq` | DataHub only (metadata); writes no data table |
+| `svc-history` | Serves the Spark History Server: reads the Spark event logs so finished jobs can be inspected (document 08, section 3.6) | `aml-sparklogs` only | Nothing |
+
+Every identity that runs Spark also writes its own event log to `aml-sparklogs` (section 6.2). That is a write to a monitoring bucket, not to a data zone, so it has no column in the matrix of section 4.2.
 
 Three functions that previously had their own identity are now just configuration: the Airflow scheduler (reads no data), the `access_sync` DAG that applies policy (IAM rights only), and the DAG that promotes a model to `champion` (now run as `svc-mlops`; the approval process before `champion` is in document 07).
 
@@ -97,7 +100,7 @@ Classification is the basis for tagging (ABAC on Databricks) and for deciding st
 |---|---|---|---|
 | C0 | Public | Sanctions and PEP lists, exchange rates | `aml_shared.reference.*` |
 | C1 | Internal | Configuration, feature catalog, source metadata | `aml_shared.config.*` |
-| C2 | Confidential | Transactions, accounts, features, risk scores (keys pseudonymized); numeric KYC such as age and salary | `silver`, `features`, `gold.customer_risk_daily` |
+| C2 | Confidential | Transactions, accounts, features, risk scores (keys pseudonymized); numeric KYC such as age and salary; Spark event logs (job metadata and SQL text, no data rows) | `silver`, `features`, `gold.customer_risk_daily`, `aml-sparklogs` |
 | C3 | PII | Customer and entity names | `silver.account_ext` (columns `customer_name`, `entity_name`), `bronze.customer_name_seed`, `gold.screening_hit.name_matched` |
 | C4 | AML-sensitive | Alerts, cases, decisions, STR | `gold.alert_raw`, `aml_case`, `case_alert`, `case_decision`, `graph_pattern_hit`, `screening_hit`; Postgres `case_mgmt.*` |
 | C5 | Sealed (labels) | Answers and labels, including those mixed into bronze; the validator's 8-week holdout is the strictest part | `aml_labels.*`, and the tables/columns in section 2.3 |
@@ -137,8 +140,9 @@ Notes:
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | via API | READ |
 | `svc-mlops` | — | — | — | — | R | — | — | W (`model_monitoring`) | R (except holdout) | R | W (`model_gov` through `transition`) | EDIT + alias |
 | `svc-metadata` | — | — | — | — | — | — | — | — | — | — | — | — |
+| `svc-history` | — | — | — | — | — | — | — | — | — | — | — | — |
 
-`svc-metadata` has no cell: it only reads metadata through the UC OSS API and the `aml_analysis.dq` table (C6), reads no data table, and writes only to DataHub. `validator` records validation outcomes in `model_gov` through its `transition` function, using a small app or `psql`; reports go to the `aml-evidence` bucket.
+`svc-metadata` has no cell: it only reads metadata through the UC OSS API and the `aml_analysis.dq` table (C6), reads no data table, and writes only to DataHub. `validator` records validation outcomes in `model_gov` through its `transition` function, using a small app or `psql`; reports go to the `aml-evidence` bucket. `svc-history` has no cell either: it reads only the Spark event logs in `aml-sparklogs`, which belong to no data zone, and writes nothing.
 
 The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. The two conditions are not equally hard. Labels are blocked at MinIO (403, no way around it). The name column is masked by the Spark extension following OPA's decision, and since `svc-detect`'s job is hand-written Spark code, this layer is a soft barrier: the job's Spark session can disable the extension itself (see 6.4). To make it as hard as labels the table would have to be split into `account_pii`; you chose to keep the table (D2), so this is an accepted risk. An automated test must check both on every run.
 
@@ -222,6 +226,9 @@ Storage layout convention: **one bucket per security group**, so that MinIO poli
 | `aml-audit` | Access logs, object lock enabled | the log sources | `auditor` |
 | `aml-evidence` | Model validation reports (document 07), versioning on | `validator` (through an app; people hold no MinIO keys) | `auditor`, `svc-mlops` (checks the path exists only) |
 | `aml-mlflow` | MLflow artifacts (renamed from `mlflow-artifacts` to follow the `aml-*` convention) | the MLflow server, with its own key limited to this bucket (clients go through the proxy) | per MLflow rights |
+| `aml-sparklogs` | Spark event logs, folder `events/` (document 08, section 3.6); 14-day lifecycle | the six job identities (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), under `events/` | `svc-history` |
+
+Event logs: each job identity may write under `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) and also holds `GetObject` and `ListBucket` there, because S3A checks a path with HEAD and LIST before it writes. None of them has `DeleteObject`. So a job identity can read another job's event log. That is accepted: a log holds timings, plans, paths and configuration but no data rows, credentials are kept out of Spark configuration, and G18 checks it. `svc-history` reads only this bucket and has a hard Deny on the others.
 
 The `analyst` role reads labels through OPA and the extension (Spark SQL), not through a MinIO key. In MinIO each machine identity has an access key bound to its own policy; the policy uses the same syntax as AWS IAM and Deny always beats Allow, so a hard Deny for `aml-labels` and `aml-bronze` can be added on every detection identity as a second line of insurance.
 
@@ -240,6 +247,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | MLflow | `mlflow-oidc-auth` plugin (Keycloak groups) | A separate user per machine; how to issue tokens to machine clients needs verification |
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses a DataHub personal access token and writes metadata only |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
+| Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
 
 ### 6.4 Limits of each component
 
@@ -253,6 +261,7 @@ This section says plainly what the tools **cannot** do, so that nobody trusts a 
 | Postgres | Row-level RLS, `SECURITY DEFINER`, separate roles; four eyes | Not used for the lakehouse | Used for the case store |
 | Airflow (Keycloak provider) | Users, roles, groups and admin rights managed in Keycloak; per-team permissions | Isolate secrets between DAGs; the provider is young (its first release was alpha) | Each task runs under its own identity; pin the provider version; test on the Airflow version you use |
 | DataHub | Shows metadata, lineage and check results; rights by group | Prevent data leaks if profiling or sample values are on: DataHub becomes a path to labels and PII that bypasses OPA | Turn profiling and sample values off for every source (G13) |
+| Spark History Server | Shows every finished job: stages, SQL text and plans, configuration, executor memory | Has no users or per-application rights: whoever reaches the port sees every application, so a job cannot be hidden from a viewer; SQL text can hold a literal | The server listens on the loopback only, behind an OIDC proxy that checks the group; credentials stay out of Spark configuration and no SQL is built from customer names (G17–G19) |
 | MLflow (`mlflow-oidc-auth`) | Rights by group and by regex; levels READ, EDIT, MANAGE, NO_PERMISSIONS | A community-maintained plugin; separating "register a version" from "change an alias" if both need `EDIT` (re-check on your version) | The `champion` alias is changed only by `svc-mlops`, and only for a `VALIDATED` version in `model_gov`; alert when the alias is changed by another identity (G12) |
 
 One point I found only when re-reviewing Airflow: **a DAG's rights are the rights of the machine identity that runs it**. Whoever can edit the code of a DAG that runs as `svc-pipeline` inherits the right to read labels in bronze. So the DAG repo must be protected as a rights layer: locked main branch, every change through a pull request, `CODEOWNERS` requiring another `admin` to approve, and the list of people allowed to edit sensitive machines' DAGs kept separate from the rest.
@@ -313,6 +322,7 @@ roles:
       - { zone: gold_detect, catalogs: [aml_amlgentex, aml_ibm], schemas: [gold],
           tables: [alert_raw, graph_pattern_hit, customer_risk_daily], access: write }
       - { zone: config,    catalogs: [aml_shared], schemas: [config, reference], access: read }
+      - { zone: spark_logs, prefix: events/, access: eventlog }   # Put + Get + List, no Delete; every identity that runs Spark has this line
     deny:
       - { zone: labels }          # second insurance: Deny in MinIO, beats every Allow
       - { zone: bronze }
@@ -345,6 +355,15 @@ roles:
     deny:
       - { zone: labels }
       - { zone: bronze }
+  svc_history:
+    kind: service
+    identity: svc-history
+    grants:
+      - { zone: spark_logs, prefix: events/, access: read }   # event logs only; no catalog, no data zone
+    deny:
+      - { zone: labels }
+      - { zone: bronze }
+      - { zone: lake }
 separation_of_duties:
   - { action: rule_activate,  proposer: analyst,      approver: mlro,         distinct: true }
   - { action: case_close,     proposer: investigator, approver: investigator, distinct: true }
@@ -355,7 +374,7 @@ holdout:
   readers: [validator, svc_eval]
 ```
 
-The generator reads this file and emits five things: the MinIO policy (machine identities only), the OPA bundle (the `data.policy` data plus fixed Rego files, pushed to where OPA loads it), the groups and roles in Keycloak (with Airflow, MLflow, DataHub and Superset rights), the UC configuration (pointing `decision-url` at OPA on OSS; group-based grants on Databricks), and the roles and RLS for Postgres. A DAG compares the real state with Git and reports drift.
+The generator reads this file and emits five things: the MinIO policy (machine identities only), the OPA bundle (the `data.policy` data plus fixed Rego files, pushed to where OPA loads it), the groups and roles in Keycloak (with Airflow, MLflow, DataHub, Superset and Spark History Server rights; the proxy's group list `grp_analyst`, `grp_admin` comes from here), the UC configuration (pointing `decision-url` at OPA on OSS; group-based grants on Databricks), and the roles and RLS for Postgres. A DAG compares the real state with Git and reports drift.
 
 ### 7.2 MinIO: the detection identity
 
@@ -385,6 +404,19 @@ The generator reads this file and emits five things: the MinIO policy (machine i
       ]
     },
     {
+      "Sid": "WriteOwnSparkEventLog",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+    },
+    {
+      "Sid": "ListSparkEventLogFolder",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs"],
+      "Condition": { "StringLike": { "s3:prefix": ["events", "events/*"] } }
+    },
+    {
       "Sid": "HardDenySealedZones",
       "Effect": "Deny",
       "Action": ["s3:*"],
@@ -398,6 +430,41 @@ The generator reads this file and emits five things: the MinIO policy (machine i
 ```
 
 Note: granting `ListBucket` at the `aml-lake` bucket level lets this identity list the names of the other folders in the bucket, although it cannot read their content. If table names are also sensitive, add an `s3:prefix` condition to the Allow statement. This policy allows reading even the customer-name column at the file level (silver shares the `aml-lake` bucket); masking the column is the job of the Spark extension, so this is a soft barrier against hand-written jobs, as stated in section 4.2.
+
+The two `aml-sparklogs` statements are the same for every identity that runs Spark. `svc-history` has its own read-only policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadSparkEventLogs",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+    },
+    {
+      "Sid": "ListSparkEventLogs",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aml-sparklogs"],
+      "Condition": { "StringLike": { "s3:prefix": ["events", "events/*"] } }
+    },
+    {
+      "Sid": "HardDenyDataBuckets",
+      "Effect": "Deny",
+      "Action": ["s3:*"],
+      "Resource": [
+        "arn:aws:s3:::aml-labels", "arn:aws:s3:::aml-labels/*",
+        "arn:aws:s3:::aml-bronze", "arn:aws:s3:::aml-bronze/*",
+        "arn:aws:s3:::aml-lake", "arn:aws:s3:::aml-lake/*"
+      ]
+    }
+  ]
+}
+```
+
+Neither policy gives `DeleteObject` on `aml-sparklogs`: the 14-day clean-up is a MinIO lifecycle rule, not something a client does. Like the policy above, both have only been checked as valid JSON.
 
 ### 7.3 Postgres: the case store with row-level security
 
@@ -760,7 +827,7 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T23 | `svc-detect` | Read a masked column through a CTE, subquery, join, view, DataFrame, streaming and an old version | Always masked |
 | T24 | Performance check | Number of OPA calls for a query that reads N tables | Equals N (one call per table) |
 
-Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Postgres 16) and for DataHub and the quality gate (G13–G16, document 08). Added on 10 Dec 2026.
+Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Postgres 16) and for DataHub and the quality gate (G13–G16, document 08). Added on 10 Dec 2026. The tests for the Spark History Server (G17–G19, document 08, section 3.6) were added on 12 Dec 2026.
 
 | # | Identity | Action | Correct result |
 |---|---|---|---|
@@ -780,6 +847,9 @@ Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Post
 | G14 | `investigator` | Log in to DataHub | Denied |
 | G15 | `svc-metadata` | Read a data table through Spark or MinIO | Denied |
 | G16 | Any job | Write a partition when GX reports a blocking failure | The old partition stays |
+| G17 | `svc-history` | Read `aml-lake`, `aml-labels` or `aml-bronze` over S3; write or delete anything in `aml-sparklogs` | 403 |
+| G18 | Structural check | After a screening job and a job that used a MinIO key, search `aml-sparklogs/events/` for a MinIO secret key, a Keycloak client secret and a planted customer name (document 09) | Not found |
+| G19 | `investigator`, `mlro`, `auditor`, `validator`, and a user who is not signed in | Open `https://spark-history.aml.localhost`, or reach port 18080 of the pod from another pod | Login required, then 403; the port refuses the connection |
 
 T13 matters because it stops errors like "someone added `is_sar` to a feature table". It needs a comparison with the list of known label columns (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
 
