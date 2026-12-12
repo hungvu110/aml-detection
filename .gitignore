@@ -1,4 +1,4 @@
-# Source data (read-only, large) and generated staging (reproducible from configs/datagen.yaml)
+# Source data (read-only, large) and generated staging (reproducible from datagen/configs/datagen.yaml)
 dataset/
 _gen/
 
@@ -29,8 +29,8 @@ htmlcov/
 
 # AMLGentex checkout and experiment outputs (cloned separately)
 AMLGentex/
-configs/amlgentex/*/spatial/
-configs/amlgentex/*/temporal/
+datagen/configs/amlgentex/*/spatial/
+datagen/configs/amlgentex/*/temporal/
 
 # Editors / OS
 .vscode/

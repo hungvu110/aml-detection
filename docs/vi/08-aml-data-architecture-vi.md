@@ -46,6 +46,24 @@ Cách đọc: mục 1 là bức tranh chung; mục 2–8 là từng module; mụ
 | Nền tảng | k8s Docker Desktop, Argo CD, GitHub Actions + GHCR, Sealed Secrets | Triển khai | Đã chốt |
 | Vận hành | kube-prometheus-stack, Grafana, sao lưu | Giám sát, khôi phục | Bổ sung (mục 9) |
 
+### 1.5 Code nằm ở đâu (repo `aml-app`)
+
+Mỗi thành phần một thư mục. Thành phần Python nào cũng có `pyproject.toml`, `src/`, `tests/` riêng và, nếu được triển khai, một `Dockerfile`; tất cả dùng chung một `uv.lock` (uv workspace).
+
+| Module | Thư mục | Trạng thái |
+|---|---|---|
+| Phía nguồn: sinh dữ liệu, cấy tên, replayer (tài liệu 09) | `datagen/` (package `aml_datagen`: `sources/`, `naming/`, `landing/`), CLI `aml-gen` | Đã làm |
+| Hàm dùng chung (chuẩn hoá tên và tính điểm) | `libs/common/` (`aml_common`) | Đã làm |
+| Ingestion: landing → bronze | `ingestion/` | Chỗ trống |
+| Xử lý: bronze → silver → gold, features | `processing/` | Chỗ trống |
+| Serving: Case API (FastAPI) | `serving/`, package và Docker image riêng | Mới có endpoint health |
+| MLOps: Feast, huấn luyện, `model_gov`, chấm điểm | `mlops/` | Chỗ trống |
+| Governance: bộ chuyển ODCS → GX, quality gate | `governance/` | Chỗ trống |
+| DAG Airflow (mỏng, gọi các thành phần), data contract | `dags/`, `contracts/` | Chỗ trống |
+| Helm chart, manifest Kubernetes, Argo CD application | `deploy/helm/`, `deploy/k8s/`, `deploy/argocd/` | Chỗ trống |
+
+`ingestion/`, `processing/` và `governance/` chạy trong một Spark image chung (mục 3.2): bước build image cài các package này cùng `aml_common`, nên chúng vẫn là các package tách riêng với test riêng nhưng đóng gói thành một artifact. Việc `deploy/` ở lại repo này hay chuyển sang repo `aml-gitops` riêng như nguyên tắc 5 vẫn chưa chốt; trước mắt manifest nằm ở đây.
+
 ## 2. Ingestion từ nguồn
 
 ![ingestion](../images/arch-02-ingestion.png)
@@ -403,7 +421,7 @@ Data Contract CLI **không** dùng lệnh `test` ở dự án này: việc kiể
 
 ### 8.3 Bộ chuyển ODCS → GX (tự viết)
 
-Một module Python nhỏ trong `aml-app`: đọc file ODCS, sinh một `ExpectationSuite` của GX 1.x cho mỗi bảng, lưu thành JSON cạnh contract. Job Spark nạp suite đã sinh, không đọc ODCS lúc chạy, nên lỗi của bộ chuyển lộ ra ở CI chứ không ở pipeline.
+Một module Python nhỏ trong `aml-app` (`governance/`): đọc file ODCS, sinh một `ExpectationSuite` của GX 1.x cho mỗi bảng, lưu thành JSON cạnh contract. Job Spark nạp suite đã sinh, không đọc ODCS lúc chạy, nên lỗi của bộ chuyển lộ ra ở CI chứ không ở pipeline.
 
 | ODCS | Expectation GX | Ghi chú |
 |---|---|---|

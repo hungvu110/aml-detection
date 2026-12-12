@@ -46,6 +46,24 @@ How to read it: section 1 is the overall picture; sections 2–8 cover the modul
 | Platform | Docker Desktop k8s, Argo CD, GitHub Actions + GHCR, Sealed Secrets | Deployment | Decided |
 | Operations | kube-prometheus-stack, Grafana, backups | Monitoring, recovery | Added (section 9) |
 
+### 1.5 Where the code lives (repo `aml-app`)
+
+One folder per component. Each Python component has its own `pyproject.toml`, `src/`, `tests/` and, if deployed, a `Dockerfile`; all share one `uv.lock` (uv workspace).
+
+| Module | Folder | State |
+|---|---|---|
+| Source side: generation, planting, replayer (document 09) | `datagen/` (package `aml_datagen`: `sources/`, `naming/`, `landing/`), CLI `aml-gen` | Implemented |
+| Shared helpers (name normalisation and scoring) | `libs/common/` (`aml_common`) | Implemented |
+| Ingestion: landing → bronze | `ingestion/` | Placeholder |
+| Processing: bronze → silver → gold, features | `processing/` | Placeholder |
+| Serving: Case API (FastAPI) | `serving/`, own package and Docker image | Health endpoint only |
+| MLOps: Feast, training, `model_gov`, scoring | `mlops/` | Placeholder |
+| Governance: ODCS → GX converter, quality gate | `governance/` | Placeholder |
+| Airflow DAGs (thin wrappers around the components), data contracts | `dags/`, `contracts/` | Placeholder |
+| Helm charts, Kubernetes manifests, Argo CD applications | `deploy/helm/`, `deploy/k8s/`, `deploy/argocd/` | Placeholder |
+
+`ingestion/`, `processing/` and `governance/` run inside the one shared Spark image (section 3.2): the image build installs these packages and `aml_common` together, so they stay separate packages with their own tests but ship as one artifact. Whether `deploy/` stays in this repo or moves to the separate `aml-gitops` repo of principle 5 is still open; until then the manifests live here.
+
 ## 2. Ingestion from sources
 
 ![ingestion](../images/arch-02-ingestion-en.png)
@@ -403,7 +421,7 @@ Data Contract CLI's `test` command is **not** used in this project: checking dat
 
 ### 8.3 ODCS → GX converter (own code)
 
-A small Python module in `aml-app`: it reads an ODCS file and generates one GX 1.x `ExpectationSuite` per table, saved as JSON next to the contract. The Spark job loads the generated suite and never reads ODCS at runtime, so converter bugs show up in CI rather than in the pipeline.
+A small Python module in `aml-app` (`governance/`): it reads an ODCS file and generates one GX 1.x `ExpectationSuite` per table, saved as JSON next to the contract. The Spark job loads the generated suite and never reads ODCS at runtime, so converter bugs show up in CI rather than in the pipeline.
 
 | ODCS | GX expectation | Notes |
 |---|---|---|

@@ -1,31 +1,40 @@
 # aml-detection
 
 Implementation of the AML platform described in `docs/` (Vietnamese in `docs/vi`, English in `docs/eng`).
+One repo, one folder per component. Each Python component has its own `pyproject.toml`, `src/`, `tests/`
+and (if deployed) `Dockerfile`; they share one `uv.lock` through a uv workspace declared in the root `pyproject.toml`.
 
 ## Layout
 
-| Path | Role | Docs |
-|---|---|---|
-| `aml/common/` | Shared helpers (name normalisation and scoring) | 09 |
-| `aml/datagen/` | Source side: AMLGentex, IBM presplit, name planting, staging, replayer. CLI `aml-gen` | 09 |
-| `aml/ingestion/` | Landing to bronze | 08 s2 |
-| `aml/processing/` | Bronze to silver to gold, features | 03, 08 s3 |
-| `apps/serving/` | Case API (FastAPI), its own package and Docker image (`aml-serving`) | 06, 08 s5 |
-| `aml/mlops/` | Feast, training, `model_gov`, scoring, monitoring | 07, 08 s6 |
-| `aml/governance/` | ODCS to GX converter, quality gate, DataHub | 08 s8 |
-| `dags/` | Airflow DAGs (thin wrappers around `aml/`) | 08 s3 |
-| `contracts/` | ODCS v3 data contracts | 08 s8 |
-| `deploy/` | Kubernetes, Argo CD manifests | 08 |
-| `configs/` | `datagen.yaml` and the AMLGentex seed config (`configs/amlgentex/aml_demo`) | 09 |
-| `tests/<module>/` | One test folder per module | |
+| Path | Role | Docs | State |
+|---|---|---|---|
+| `libs/common/` | `aml-common`: name normalisation and scoring, shared | 09 | done |
+| `datagen/` | `aml-datagen`: source side, CLI `aml-gen`. `sources/`, `naming/`, `landing/`; its own `configs/` | 09 | done |
+| `serving/` | `aml-serving`: Case API (FastAPI), own Docker image | 06, 08 s5 | health endpoint |
+| `ingestion/` | Landing to bronze (Spark jobs) | 08 s2 | placeholder |
+| `processing/` | Bronze to silver to gold, features (Spark jobs) | 03, 08 s3 | placeholder |
+| `mlops/` | Feast, training, `model_gov`, scoring, monitoring | 07, 08 s6 | placeholder |
+| `governance/` | ODCS to GX converter, quality gate, DataHub | 08 s8 | placeholder |
+| `dags/` | Airflow DAGs (thin wrappers around the components) | 08 s3 | placeholder |
+| `contracts/` | ODCS v3 data contracts | 08 s8 | placeholder |
+| `deploy/` | `helm/` (charts), `k8s/` (manifests, Kustomize), `argocd/` (Applications) | 08 | placeholder |
+| `docs/` | Documentation | | |
 
-Only `aml/common`, `aml/datagen` and `apps/serving` (a health endpoint) have code so far; the other packages are placeholders. `apps/*` are uv workspace members that share `uv.lock`. Not in git:
-`dataset/` (IBM files, read-only), `_gen/` (everything generated), `AMLGentex/` (a separate checkout).
+A placeholder becomes a workspace member when it gets code (add it to `members` in the root `pyproject.toml`).
+Not in git: `dataset/` (IBM files, read-only), `_gen/` (everything generated), `AMLGentex/` (a separate checkout).
+Data paths in `datagen/configs/datagen.yaml` are relative to the repo root.
 
-## Data generation
+## Working with the repo
 
 ```bash
-uv sync --extra dev
+uv sync --all-packages --all-extras      # one virtualenv for every component
+uv run pytest                            # all components; or: uv run pytest datagen
+uv run --package aml-serving aml-serving # run one component
+```
+
+## Data generation (`datagen/`)
+
+```bash
 git clone --depth 1 https://github.com/aidotse/AMLGentex.git AMLGentex && (cd AMLGentex && uv sync)
 
 uv run aml-gen opensanctions pin --snapshot S0       # B1  (2.6 GB)
@@ -35,7 +44,7 @@ uv run aml-gen names build                           # B4 + B5 + B6b + B7  (abou
 uv run aml-gen staging build                         # B8  (moves the B6 partitions into staging)
 uv run aml-gen replay --date 2025-01-01              # B9  (needs MinIO; or add --endpoint file:///some/dir)
 uv run aml-gen staging prune --before 2025-02-01 --dry-run   # B9b
-uv run pytest tests                                  # B10  (D1-D12 on a small config)
+uv run pytest datagen                                # B10  (D1-D12 on a small config)
 ```
 
 MinIO keys come from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`.

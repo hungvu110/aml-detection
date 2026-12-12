@@ -1,0 +1,38 @@
+# datagen/configs/datagen.yaml: single source of truth for the source-data generation (docs/*/09-*).
+master_seed: 20261210
+paths:
+  work_dir: ./_gen                 # staging, not landing
+  opensanctions_dir: ./_gen/opensanctions
+landing:
+  endpoint: http://localhost:9000   # on the laptop: kubectl port-forward svc/minio 9000:9000 -n aml
+                                    # inside the source_replayer DAG: http://minio.aml.svc:9000
+  bucket: aml-landing
+  identity: svc-pipeline            # keys come from environment variables (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY), never from this file
+simulation:
+  start_date: 2025-01-01            # business_date of step 0 (AMLGentex)
+amlgentex:
+  repo_dir: ./AMLGentex             # checkout of github.com/aidotse/AMLGentex (gitignored)
+  experiment_dir: datagen/configs/amlgentex/aml_demo   # relative to the repo root; copied into <repo_dir>/experiments/<name>_<shard>
+  n_accounts: 10000
+  total_steps: 365
+  shards: 1                         # increase for larger scale
+ibm:
+  raw_dir: ./dataset/ibm            # read-only; holds 6 variants but only those below are used
+  variants:                         # variant name: subfolder
+    HI-Large: large
+    LI-Large: large
+    HI-Small: small
+staging:
+  keep_after_drop: false            # if true, prune deletes nothing
+opensanctions:
+  dataset: default
+  s0_date: 2026-12-10                     # S1 fills in and locks
+  s1_date: null                     # demo snapshot, newer than S0; pinned later with `aml-gen opensanctions pin --snapshot S1`
+planting:
+  n_amlgentex: 500                  # for the whole source, split by each shard's share of accounts
+  n_ibm_per_variant: 500            # decided: doc 09 section 7, point 1
+  topic_mix: {sanction: 0.6, pep: 0.4}
+  perturbation_mix: {EXACT: 1, TYPO: 1, TOKEN_SWAP: 1, INITIAL: 1, TRANSLITERATION: 1, ALIAS: 1}
+  collision_threshold: 0.85
+faker:
+  locales: [en_US, en_GB, sv_SE, de_DE]

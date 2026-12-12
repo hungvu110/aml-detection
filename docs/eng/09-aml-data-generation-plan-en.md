@@ -9,35 +9,29 @@ The document is written to be handed directly to a coding agent. Each step has: 
 1. **Do not change the data model.** Table names, column names, types and keys come exactly from document 03 and the file `AML_data_model_EN.xlsx`. If real data does not match (for example AMLGentex produces different columns from the documents), stop and report; do not change the schema yourself.
 2. **Everything is reproducible.** One `master_seed` in the config file. Each step derives its own seed as `sha256(f"{master_seed}:{step_name}")`, so changing one step does not change the results of the others. Re-running with the same config must give **the same sha256** for every output file.
 3. **Do not touch the original data.** The `dataset/ibm/` folder and the original OpenSanctions snapshot are read-only. Never write any file into `dataset/`. Everything generated goes into `_gen/` or into `aml-landing`. The repo's `.gitignore` must contain `dataset/` and `_gen/`; the agent checks this before running the first step.
-4. **One name-normalisation function only,** in `aml/common/names.py`, shared by the Faker-name filter (step 5) and later by UC2. Do not write two versions.
-5. **Stay within a laptop's resources.** IBM HI-Large has 179,702,229 transactions: read it as a stream or in chunks, never load the whole file into RAM.
-6. **Use only the IBM variants in the config.** `dataset/ibm/` holds all 6 variants as a backup, but only the variants named in `ibm.variants` (HI-Large, LI-Large, HI-Small) are processed. Do not scan, split or read any other variant, even if its files are present.
-7. **Language and libraries:** Python 3.11+, `pyarrow`, `duckdb` (splitting large files), `Faker`, `rapidfuzz` (Jaro-Winkler), `pyyaml`, `boto3` (MinIO through the S3 API), `pytest`. Give a reason for any other library.
-
-## 1. Overview of the flow
-
-![Overall data generation flow](../images/datagen-01-overview-en.png)
-
-## 2. Suggested code layout (`aml-app` repo)
-
-```
-aml/common/names.py        # name normalisation + scoring, shared with UC2
-aml/datagen/
-  config.py                # reads and validates configs/datagen.yaml
-  seeds.py                 # per-step seeds
-  opensanctions.py         # S1, S4
-  amlgentex.py             # S2, S3
-  ibm_presplit.py          # S6
-  names_faker.py           # S5
-  plant.py                 # S6b, S7 (selection, alteration, writing the seeds)
-  perturb.py               # the 6 alteration types
-  staging.py               # S8
-  manifest.py              # builds and checks _manifest.json
-  replay.py                # S9
-  cli.py                   # the aml-gen commands
-tests/datagen/                # S10
-configs/datagen.yaml
-configs/amlgentex/aml_demo/    # seed config of AMLGentex
+4. **One name-normalisation function only,** in `libs/common/src/aml_common/names.py   # name normalisation + scoring, shared with UC2
+datagen/
+  src/aml_datagen/
+    config.py              # reads and validates datagen/configs/datagen.yaml
+    seeds.py               # per-step seeds
+    cli.py                 # the aml-gen commands
+    sources/
+      opensanctions.py     # B1, B4
+      amlgentex.py         # B2, B3
+      ibm_presplit.py      # B6
+    naming/
+      generate.py          # B5
+      plant.py             # B6b, B7 (selection, alteration, writing the seeds)
+      perturb.py           # the 6 alteration types
+    landing/
+      staging.py           # B8
+      manifest.py          # builds and checks _manifest.json
+      store.py             # local and S3 landing backends
+      replay.py            # B9
+  tests/                   # B10
+  configs/
+    datagen.yaml
+    amlgentex/aml_demo/    # seed config of AMLGentex
 ```
 
 Command line (suggested):
@@ -57,7 +51,7 @@ aml-gen replay --from 2025-01-01 --to 2025-01-31
 ## 3. Config file
 
 ```yaml
-# configs/datagen.yaml
+# datagen/configs/datagen.yaml
 master_seed: 20261210
 paths:
   work_dir: ./_gen                 # staging, not landing
@@ -70,7 +64,7 @@ landing:
 simulation:
   start_date: 2025-01-01            # business_date of step 0 (AMLGentex)
 amlgentex:
-  experiment_dir: configs/amlgentex/aml_demo
+  experiment_dir: datagen/configs/amlgentex/aml_demo
   shards: 1                         # increase for larger scale
 ibm:
   raw_dir: ./dataset/ibm            # read-only; holds 6 variants but only those below are used
@@ -108,7 +102,7 @@ faker:
 ### S2. Generate AMLGentex data
 
 - **Goal:** generate a labelled transaction network over 365 days.
-- **Input:** the config folder `configs/amlgentex/<name>/config/` (`data.yaml`, `accounts.csv`, `degree.csv`, `normalModels.csv`, `alertPatterns.csv`, `demographics.csv`); the seed from `seeds.py`.
+- **Input:** the config folder `datagen/configs/amlgentex/<name>/config/` (`data.yaml`, `accounts.csv`, `degree.csv`, `normalModels.csv`, `alertPatterns.csv`, `demographics.csv`); the seed from `seeds.py`.
 - **Output:** per shard: `spatial/accounts.csv`, `spatial/alert_models.csv`, `spatial/normal_models.csv`, `temporal/tx_log.parquet`, plus a copy of the config used.
 - **How:** run the generator as described in the AMLGentex README (a command of the form `uv run python scripts/generate.py --conf_file experiments/<name>/config/data.yaml`). Start with 10,000 accounts × 365 days, 1 shard. Record `random_seed`, `total_steps`, `start_date` and the config contents in the shard's `run_config.json` (the source of the bronze `run_config` table).
 - **Check first:** the exact command and how the seed is passed in the AMLGentex version used; record the AMLGentex repo commit hash in `run_config.json`.
@@ -132,7 +126,7 @@ faker:
   - `PERSON` comes from `schema = Person`; `ORG` from `Organization`, `Company`, `LegalEntity`.
   - Keep only Latin-script names with at least 2 words and 5–60 characters (Faker names are Latin script; names in another script would never match and would distort the measurements).
   - Group by `topics`: `sanction` if a topic starts with `sanction`, `pep` if it has `role.pep`; drop entities in neither group.
-  - Compute `name_norm` with `aml/common/names.py`: strip diacritics (NFKD), lower-case, drop characters that are not letters or digits, sort the words, collapse whitespace.
+  - Compute `name_norm` with `libs/common/src/aml_common/names.py`: strip diacritics (NFKD), lower-case, drop characters that are not letters or digits, sort the words, collapse whitespace.
 - **Acceptance:** each group (PERSON and ORG × sanction and pep) holds at least 5 times the number of names to plant; no empty `name_norm`.
 
 ### S5. Generate Faker names for AMLGentex and filter accidental matches
@@ -247,7 +241,7 @@ faker:
 
 ### S10. Acceptance tests
 
-Written with `pytest` in `tests/datagen/`, runnable on a small config (500 AMLGentex accounts, a small slice of HI-Small) in CI.
+Written with `pytest` in `datagen/tests/`, runnable on a small config (500 AMLGentex accounts, a small slice of HI-Small) in CI.
 
 | # | Check | Step |
 |---|---|---|
@@ -269,7 +263,7 @@ Written with `pytest` in `tests/datagen/`, runnable on a small config (500 AMLGe
 Work that is **not** part of this plan, so the agent does not overreach:
 
 - Loading bronze, splitting labels into `aml_labels`, building `screening_truth` by `account_key`: that is the silver job (document 03). For IBM, `screening_truth` has one row for **every account** of a planted entity.
-- Normalising `watchlist_entity` from a snapshot: that is the OpenSanctions DAG (document 08, section 2.1), but it must use **the same** `aml/common/names.py`.
+- Normalising `watchlist_entity` from a snapshot: that is the OpenSanctions DAG (document 08, section 2.1), but it must use **the same** `libs/common/src/aml_common/names.py`.
 - UC2 and UC6.
 
 ## 6. Order of work and milestones

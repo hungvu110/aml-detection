@@ -10,15 +10,34 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "aml-app",
+    "aml-common",
+    "aml-datagen",
     "aml-serving",
 ]
 
+[manifest.dependency-groups]
+dev = [
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-cov", specifier = ">=5" },
+]
+
 [[package]]
-name = "aml-app"
+name = "aml-common"
 version = "0.1.0"
-source = { editable = "." }
+source = { editable = "libs/common" }
 dependencies = [
+    { name = "rapidfuzz" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rapidfuzz", specifier = ">=3.6" }]
+
+[[package]]
+name = "aml-datagen"
+version = "0.1.0"
+source = { editable = "datagen" }
+dependencies = [
+    { name = "aml-common" },
     { name = "boto3" },
     { name = "duckdb" },
     { name = "faker" },
@@ -26,30 +45,25 @@ dependencies = [
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyarrow" },
     { name = "pyyaml" },
-    { name = "rapidfuzz" },
 ]
 
 [package.optional-dependencies]
 dev = [
     { name = "moto", extra = ["s3"] },
-    { name = "pytest" },
-    { name = "pytest-cov" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "aml-common", editable = "libs/common" },
     { name = "boto3", specifier = ">=1.34" },
     { name = "duckdb", specifier = ">=1.0" },
     { name = "faker", specifier = ">=24" },
     { name = "moto", extras = ["s3"], marker = "extra == 'dev'", specifier = ">=5" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pyarrow", specifier = ">=15" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5" },
     { name = "pyyaml", specifier = ">=6" },
-    { name = "rapidfuzz", specifier = ">=3.6" },
     { name = "scipy", marker = "extra == 'dev'", specifier = ">=1.11" },
 ]
 provides-extras = ["dev"]
@@ -57,7 +71,7 @@ provides-extras = ["dev"]
 [[package]]
 name = "aml-serving"
 version = "0.1.0"
-source = { editable = "apps/serving" }
+source = { editable = "serving" }
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },

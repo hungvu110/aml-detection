@@ -9,35 +9,29 @@ Tài liệu viết để đưa thẳng cho một coding agent. Mỗi bước có
 1. **Không sửa data model.** Tên bảng, tên cột, kiểu và khoá lấy đúng từ tài liệu 03 và file `AML_data_model_VI.xlsx`. Nếu dữ liệu thật không khớp (ví dụ AMLGentex sinh ra cột khác với tài liệu), dừng lại và báo, không tự đổi schema.
 2. **Mọi thứ tái lập được.** Một `master_seed` trong file cấu hình. Mỗi bước lấy seed riêng bằng `sha256(f"{master_seed}:{tên_bước}")`, để đổi một bước không làm đổi kết quả các bước khác. Chạy lại với cùng cấu hình phải ra **cùng sha256** cho mọi file đầu ra.
 3. **Không chạm vào dữ liệu gốc.** Thư mục `dataset/ibm/` và snapshot OpenSanctions gốc chỉ đọc. Không ghi bất kỳ file nào vào `dataset/`. Mọi file sinh ra nằm ở `_gen/` hoặc ở `aml-landing`. `.gitignore` của repo phải có `dataset/` và `_gen/`; agent kiểm điều này trước khi chạy bước đầu tiên.
-4. **Một hàm chuẩn hoá tên duy nhất,** đặt ở `aml/common/names.py`, dùng chung cho bước lọc tên Faker (bước 5) và cho UC2 sau này. Không viết hai bản.
-5. **Không dùng tài nguyên vượt laptop.** IBM HI-Large có 179.702.229 giao dịch: đọc theo luồng hoặc theo khối, không nạp cả file vào RAM.
-6. **Chỉ dùng các biến thể IBM trong cấu hình.** `dataset/ibm/` chứa đủ 6 biến thể để dự phòng, nhưng chỉ xử lý những biến thể có tên trong `ibm.variants` (HI-Large, LI-Large, HI-Small). Không quét, không cắt, không đọc biến thể khác, kể cả khi thấy file.
-7. **Ngôn ngữ và thư viện:** Python 3.11+, `pyarrow`, `duckdb` (cắt file lớn), `Faker`, `rapidfuzz` (Jaro-Winkler), `pyyaml`, `boto3` (MinIO qua API S3), `pytest`. Muốn thêm thư viện khác thì ghi lý do.
-
-## 1. Tổng quan luồng
-
-![Luồng sinh dữ liệu tổng thể](../images/datagen-01-tong-the.png)
-
-## 2. Cấu trúc code đề xuất (repo `aml-app`)
-
-```
-aml/common/names.py        # chuẩn hoá tên + hàm điểm, dùng chung với UC2
-aml/datagen/
-  config.py                # đọc và kiểm configs/datagen.yaml
-  seeds.py                 # seed theo bước
-  opensanctions.py         # B1, B4
-  amlgentex.py             # B2, B3
-  ibm_presplit.py          # B6
-  names_faker.py           # B5
-  plant.py                 # B6b, B7 (chọn, biến dạng, ghi seed)
-  perturb.py               # 6 kiểu biến dạng
-  staging.py               # B8
-  manifest.py              # tạo và kiểm _manifest.json
-  replay.py                # B9
-  cli.py                   # lệnh aml-gen ...
-tests/datagen/              # B10
-configs/datagen.yaml
-configs/amlgentex/aml_demo/  # cấu hình seed của AMLGentex
+4. **Một hàm chuẩn hoá tên duy nhất,** đặt ở `libs/common/src/aml_common/names.py   # chuẩn hoá tên + hàm điểm, dùng chung với UC2
+datagen/
+  src/aml_datagen/
+    config.py              # đọc và kiểm datagen/configs/datagen.yaml
+    seeds.py               # seed theo bước
+    cli.py                 # lệnh aml-gen ...
+    sources/
+      opensanctions.py     # B1, B4
+      amlgentex.py         # B2, B3
+      ibm_presplit.py      # B6
+    naming/
+      generate.py          # B5
+      plant.py             # B6b, B7 (chọn, biến dạng, ghi seed)
+      perturb.py           # 6 kiểu biến dạng
+    landing/
+      staging.py           # B8
+      manifest.py          # tạo và kiểm _manifest.json
+      store.py             # backend landing cục bộ và S3
+      replay.py            # B9
+  tests/                   # B10
+  configs/
+    datagen.yaml
+    amlgentex/aml_demo/    # cấu hình seed của AMLGentex
 ```
 
 Lệnh dòng lệnh (gợi ý):
@@ -57,38 +51,47 @@ aml-gen replay --from 2025-01-01 --to 2025-01-31
 ## 3. File cấu hình
 
 ```yaml
-# configs/datagen.yaml
+# datagen/configs/datagen.yaml
 master_seed: 20261210
 paths:
-  work_dir: ./_gen                 # staging, không phải landing
+  work_dir: ./_gen # staging, không phải landing
   opensanctions_dir: ./_gen/opensanctions
 landing:
-  endpoint: http://localhost:9000   # chạy trên laptop: kubectl port-forward svc/minio 9000:9000 -n aml
-                                    # khi chạy trong DAG source_replayer: http://minio.aml.svc:9000
+  endpoint:
+    http://localhost:9000 # chạy trên laptop: kubectl port-forward svc/minio 9000:9000 -n aml
+    # khi chạy trong DAG source_replayer: http://minio.aml.svc:9000
   bucket: aml-landing
-  identity: svc-pipeline            # khoá lấy từ biến môi trường, không ghi vào file
+  identity: svc-pipeline # khoá lấy từ biến môi trường, không ghi vào file
 simulation:
-  start_date: 2025-01-01            # business_date của step 0 (AMLGentex)
+  start_date: 2025-01-01 # business_date của step 0 (AMLGentex)
 amlgentex:
-  experiment_dir: configs/amlgentex/aml_demo
-  shards: 1                         # tăng khi cần quy mô lớn
+  experiment_dir: datagen/configs/amlgentex/aml_demo
+  shards: 1 # tăng khi cần quy mô lớn
 ibm:
-  raw_dir: ./dataset/ibm            # chỉ đọc; có 6 biến thể nhưng chỉ dùng các biến thể dưới đây
-  variants:                         # tên biến thể: thư mục con
+  raw_dir: ./dataset/ibm # chỉ đọc; có 6 biến thể nhưng chỉ dùng các biến thể dưới đây
+  variants: # tên biến thể: thư mục con
     HI-Large: large
     LI-Large: large
     HI-Small: small
 staging:
-  keep_after_drop: false            # true thì prune không xoá gì
+  keep_after_drop: false # true thì prune không xoá gì
 opensanctions:
   dataset: default
-  s0_date: null                     # B1 điền và khoá lại
-  s1_date: null                     # snapshot demo, mới hơn S0
+  s0_date: null # B1 điền và khoá lại
+  s1_date: null # snapshot demo, mới hơn S0
 planting:
-  n_amlgentex: 500                  # cho cả nguồn, chia theo tỷ lệ số tài khoản mỗi shard
-  n_ibm_per_variant: 500            # đã chốt, xem mục 7, điểm 1
-  topic_mix: {sanction: 0.6, pep: 0.4}
-  perturbation_mix: {EXACT: 1, TYPO: 1, TOKEN_SWAP: 1, INITIAL: 1, TRANSLITERATION: 1, ALIAS: 1}
+  n_amlgentex: 500 # cho cả nguồn, chia theo tỷ lệ số tài khoản mỗi shard
+  n_ibm_per_variant: 500 # đã chốt, xem mục 7, điểm 1
+  topic_mix: { sanction: 0.6, pep: 0.4 }
+  perturbation_mix:
+    {
+      EXACT: 1,
+      TYPO: 1,
+      TOKEN_SWAP: 1,
+      INITIAL: 1,
+      TRANSLITERATION: 1,
+      ALIAS: 1,
+    }
   collision_threshold: 0.85
 faker:
   locales: [en_US, en_GB, sv_SE, de_DE]
@@ -108,7 +111,7 @@ faker:
 ### B2. Sinh dữ liệu AMLGentex
 
 - **Mục tiêu:** sinh mạng giao dịch có nhãn, 365 ngày.
-- **Input:** thư mục cấu hình `configs/amlgentex/<tên>/config/` (`data.yaml`, `accounts.csv`, `degree.csv`, `normalModels.csv`, `alertPatterns.csv`, `demographics.csv`); seed lấy từ `seeds.py`.
+- **Input:** thư mục cấu hình `datagen/configs/amlgentex/<tên>/config/` (`data.yaml`, `accounts.csv`, `degree.csv`, `normalModels.csv`, `alertPatterns.csv`, `demographics.csv`); seed lấy từ `seeds.py`.
 - **Output:** cho mỗi shard: `spatial/accounts.csv`, `spatial/alert_models.csv`, `spatial/normal_models.csv`, `temporal/tx_log.parquet`, cùng bản sao cấu hình đã dùng.
 - **Cách làm:** chạy bộ sinh theo README của AMLGentex (lệnh dạng `uv run python scripts/generate.py --conf_file experiments/<tên>/config/data.yaml`). Bắt đầu với 10.000 tài khoản × 365 ngày, 1 shard. Ghi lại `random_seed`, `total_steps`, `start_date` và nội dung cấu hình vào `run_config.json` của shard (đây là nguồn của bảng bronze `run_config`).
 - **Kiểm trước:** lệnh chạy chính xác và cách truyền seed trong phiên bản AMLGentex đang dùng; ghi commit hash của repo AMLGentex vào `run_config.json`.
@@ -132,7 +135,7 @@ faker:
   - `PERSON` lấy từ `schema = Person`; `ORG` lấy từ `Organization`, `Company`, `LegalEntity`.
   - Chỉ giữ tên chữ Latin, có ít nhất 2 từ, dài 5–60 ký tự (tên Faker là chữ Latin; tên khác hệ chữ sẽ không bao giờ khớp và làm hỏng số đo).
   - Gắn nhóm theo `topics`: `sanction` nếu có topic bắt đầu bằng `sanction`, `pep` nếu có `role.pep`; bỏ thực thể không thuộc nhóm nào.
-  - Tính `name_norm` bằng `aml/common/names.py`: bỏ dấu (NFKD), chữ thường, bỏ ký tự không phải chữ hoặc số, sắp xếp các từ, gộp khoảng trắng.
+  - Tính `name_norm` bằng `libs/common/src/aml_common/names.py`: bỏ dấu (NFKD), chữ thường, bỏ ký tự không phải chữ hoặc số, sắp xếp các từ, gộp khoảng trắng.
 - **Nghiệm thu:** mỗi nhóm (PERSON và ORG × sanction và pep) có ít nhất 5 lần số tên cần cấy; không có `name_norm` rỗng.
 
 ### B5. Sinh tên Faker cho AMLGentex và lọc tên vô tình trùng
@@ -166,7 +169,6 @@ faker:
 
 ![Luồng cấy tên](../images/datagen-02-cay-ten.png)
 
-
 - **Mục tiêu:** tạo bảng tên cấy cho cả hai nguồn, kèm đáp án.
 - **Input:** tài khoản được chọn (AMLGentex: chọn ngẫu nhiên `n_amlgentex` tài khoản, chia theo tỷ lệ số tài khoản mỗi shard, không nhìn `isSAR` hay `IS_SAR`); thực thể IBM từ B6b; `candidates.parquet`; `faker_names.parquet`.
 - **Output:**
@@ -176,16 +178,16 @@ faker:
   - Mỗi tài khoản hoặc thực thể được chọn nhận một ứng viên khác nhau (không dùng lại một thực thể OpenSanctions hai lần trong cùng một nguồn), cùng `entity_kind`, theo tỷ lệ `topic_mix`.
   - Chia đều 6 kiểu biến dạng theo `perturbation_mix`, áp lên tên chính của ứng viên:
 
-| Kiểu | Cách làm | Ví dụ |
-|---|---|---|
-| `EXACT` | Giữ nguyên | Ivan Petrov |
-| `TYPO` | 1–2 thao tác: đổi chỗ hai ký tự kề nhau, thay, thêm hoặc bớt một ký tự; không đụng ký tự đầu | Ivan Petorv |
-| `TOKEN_SWAP` | Đảo thứ tự các từ | Petrov Ivan |
-| `INITIAL` | Rút tên đệm (hoặc tên đầu nếu chỉ có 2 từ) thành chữ cái đầu và dấu chấm | Ivan S. Petrov |
-| `TRANSLITERATION` | Đổi theo bảng cố định: ü→ue, ö→oe, ä→ae, ß→ss, é→e, và cặp phiên âm như v↔w, ph↔f, y↔j; nếu tên không có ký tự nào áp được thì bỏ dấu | Müller → Mueller |
-| `ALIAS` | Dùng một alias chữ Latin của ứng viên; không có alias thì chọn ứng viên khác | Tên gọi khác trong `aliases` |
+| Kiểu              | Cách làm                                                                                                                              | Ví dụ                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `EXACT`           | Giữ nguyên                                                                                                                            | Ivan Petrov                  |
+| `TYPO`            | 1–2 thao tác: đổi chỗ hai ký tự kề nhau, thay, thêm hoặc bớt một ký tự; không đụng ký tự đầu                                          | Ivan Petorv                  |
+| `TOKEN_SWAP`      | Đảo thứ tự các từ                                                                                                                     | Petrov Ivan                  |
+| `INITIAL`         | Rút tên đệm (hoặc tên đầu nếu chỉ có 2 từ) thành chữ cái đầu và dấu chấm                                                              | Ivan S. Petrov               |
+| `TRANSLITERATION` | Đổi theo bảng cố định: ü→ue, ö→oe, ä→ae, ß→ss, é→e, và cặp phiên âm như v↔w, ph↔f, y↔j; nếu tên không có ký tự nào áp được thì bỏ dấu | Müller → Mueller             |
+| `ALIAS`           | Dùng một alias chữ Latin của ứng viên; không có alias thì chọn ứng viên khác                                                          | Tên gọi khác trong `aliases` |
 
-  - Tên sau biến dạng phải khác tên gốc, trừ `EXACT`.
+- Tên sau biến dạng phải khác tên gốc, trừ `EXACT`.
 - **Nghiệm thu:** đúng `n_*` dòng có `planted_entity_id` mỗi nguồn; mỗi kiểu biến dạng chiếm 1/6 ± 1 dòng; tỷ lệ SAR trong nhóm được cấy nằm trong khoảng tin cậy 95% của tỷ lệ SAR chung (kiểm sự độc lập với nhãn).
 
 ### B8. Ghi file nguồn tĩnh vào staging
@@ -194,13 +196,13 @@ faker:
 - **Input:** output B2, B6, B7.
 - **Output:** `work_dir/staging/<src>/<dataset>/...` với các dataset:
 
-| Nguồn | Dataset | Loại | Thả vào landing khi nào |
-|---|---|---|---|
-| amlgentex | `tx_log` | Theo ngày | Mỗi ngày D: các dòng có `start_date + step = D` |
-| amlgentex | `accounts`, `alert_models`, `normal_models`, `customer_name_seed`, `run_config` | Tĩnh | Một lần, ở ngày đầu mô phỏng |
-| ibm | `trans` | Theo ngày | Mỗi ngày D: partition của B6 |
-| ibm | `patterns`, `accounts`, `entity_name_seed` | Tĩnh | Một lần, ở ngày đầu của biến thể |
-| opensanctions | `snapshot` | Theo snapshot | S0 ở ngày đầu; S1 khi chạy demo sàng lọc lại |
+| Nguồn         | Dataset                                                                         | Loại          | Thả vào landing khi nào                         |
+| ------------- | ------------------------------------------------------------------------------- | ------------- | ----------------------------------------------- |
+| amlgentex     | `tx_log`                                                                        | Theo ngày     | Mỗi ngày D: các dòng có `start_date + step = D` |
+| amlgentex     | `accounts`, `alert_models`, `normal_models`, `customer_name_seed`, `run_config` | Tĩnh          | Một lần, ở ngày đầu mô phỏng                    |
+| ibm           | `trans`                                                                         | Theo ngày     | Mỗi ngày D: partition của B6                    |
+| ibm           | `patterns`, `accounts`, `entity_name_seed`                                      | Tĩnh          | Một lần, ở ngày đầu của biến thể                |
+| opensanctions | `snapshot`                                                                      | Theo snapshot | S0 ở ngày đầu; S1 khi chạy demo sàng lọc lại    |
 
 - **Cách làm:** cắt `tx_log` theo ngày giống B6. Ghi Parquet (trừ file gốc của OpenSanctions giữ nguyên định dạng).
 - **Nghiệm thu:** tổng số dòng `tx_log` theo ngày bằng số dòng `tx_log.parquet`.
@@ -220,16 +222,16 @@ faker:
   "business_date": "2025-01-01",
   "drop_id": "20261210T091500Z",
   "schema_version": "1",
-  "files": [{"path": "part-00000.parquet", "rows": 2731, "sha256": "…"}],
+  "files": [{ "path": "part-00000.parquet", "rows": 2731, "sha256": "…" }],
   "total_rows": 2731,
   "dropped_at": "2026-12-10T09:15:00Z"
 }
 ```
 
-  - Landing bất biến: nếu ngày D đã có manifest thì không ghi đè; chạy với `--redrop` thì ghi vào `business_date=D/drop_id=<mới>/` và manifest mới trỏ tới đó.
-  - Dùng danh tính `svc-pipeline`; khoá MinIO đọc từ biến môi trường.
-  - Chạy trên laptop: mở `kubectl port-forward svc/minio 9000:9000 -n aml` trước, endpoint là `http://localhost:9000`. Nếu không kết nối được MinIO thì dừng với thông báo rõ ràng, không thử lại vô hạn.
-  - Sau này lệnh này được gói thành DAG `source_replayer` (tài liệu 08); trong tài liệu này chỉ cần CLI.
+- Landing bất biến: nếu ngày D đã có manifest thì không ghi đè; chạy với `--redrop` thì ghi vào `business_date=D/drop_id=<mới>/` và manifest mới trỏ tới đó.
+- Dùng danh tính `svc-pipeline`; khoá MinIO đọc từ biến môi trường.
+- Chạy trên laptop: mở `kubectl port-forward svc/minio 9000:9000 -n aml` trước, endpoint là `http://localhost:9000`. Nếu không kết nối được MinIO thì dừng với thông báo rõ ràng, không thử lại vô hạn.
+- Sau này lệnh này được gói thành DAG `source_replayer` (tài liệu 08); trong tài liệu này chỉ cần CLI.
 - **Nghiệm thu:** số dòng và sha256 trong manifest khớp file đã ghi; chạy lại cùng ngày không đổi gì trên landing.
 
 ### B9b. Dọn staging sau khi thả
@@ -247,40 +249,40 @@ faker:
 
 ### B10. Bộ kiểm thử nghiệm thu
 
-Viết bằng `pytest` trong `tests/datagen/`, chạy được với cấu hình nhỏ (500 tài khoản AMLGentex, một phần nhỏ của HI-Small) trong CI.
+Viết bằng `pytest` trong `datagen/tests/`, chạy được với cấu hình nhỏ (500 tài khoản AMLGentex, một phần nhỏ của HI-Small) trong CI.
 
-| # | Kiểm tra | Bước |
-|---|---|---|
-| D1 | Cùng cấu hình chạy hai lần cho cùng sha256 mọi file trong staging | Tất cả |
-| D2 | Schema AMLGentex khớp tài liệu 03 | B3 |
-| D3 | Không tên Faker nào khớp S0 với điểm ≥ 0,85 | B5 |
-| D4 | Số tên cấy mỗi nguồn đúng cấu hình; không dùng lại một thực thể OpenSanctions | B7 |
-| D5 | Phân bố 6 kiểu biến dạng đều | B7 |
-| D6 | Tỷ lệ SAR của nhóm được cấy không khác tỷ lệ chung (kiểm định tỷ lệ, mức 5%) | B7 |
-| D7 | Mọi tên `EXACT` có điểm 1,0 với tên gốc; mọi tên khác `EXACT` khác tên gốc | B7 |
-| D8 | IBM: `entity_type` của thực thể được cấy khớp `entity_kind` của tên cấy | B6b, B7 |
-| D9 | Tổng số dòng theo ngày bằng số dòng nguồn, cho cả `tx_log` và `trans` | B6, B8 |
-| D10 | Manifest khớp file; chạy lại không ghi đè landing | B9 |
-| D11 | Không file nào trong staging hay landing chứa cột nhãn ngoài các dataset vốn là đáp án (`tx_log`, `alert_models`, `normal_models`, `trans`, `patterns`, hai bảng seed, và `accounts` của AMLGentex vì cột `IS_SAR` nằm ngay trong file nguồn, xem tài liệu 03) | B8, B9 |
-| D12 | `prune` chỉ xoá ngày đã có manifest khớp trên landing; không xoá file tĩnh; `--dry-run` không thay đổi gì | B9b |
+| #   | Kiểm tra                                                                                                                                                                                                                                                       | Bước    |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| D1  | Cùng cấu hình chạy hai lần cho cùng sha256 mọi file trong staging                                                                                                                                                                                              | Tất cả  |
+| D2  | Schema AMLGentex khớp tài liệu 03                                                                                                                                                                                                                              | B3      |
+| D3  | Không tên Faker nào khớp S0 với điểm ≥ 0,85                                                                                                                                                                                                                    | B5      |
+| D4  | Số tên cấy mỗi nguồn đúng cấu hình; không dùng lại một thực thể OpenSanctions                                                                                                                                                                                  | B7      |
+| D5  | Phân bố 6 kiểu biến dạng đều                                                                                                                                                                                                                                   | B7      |
+| D6  | Tỷ lệ SAR của nhóm được cấy không khác tỷ lệ chung (kiểm định tỷ lệ, mức 5%)                                                                                                                                                                                   | B7      |
+| D7  | Mọi tên `EXACT` có điểm 1,0 với tên gốc; mọi tên khác `EXACT` khác tên gốc                                                                                                                                                                                     | B7      |
+| D8  | IBM: `entity_type` của thực thể được cấy khớp `entity_kind` của tên cấy                                                                                                                                                                                        | B6b, B7 |
+| D9  | Tổng số dòng theo ngày bằng số dòng nguồn, cho cả `tx_log` và `trans`                                                                                                                                                                                          | B6, B8  |
+| D10 | Manifest khớp file; chạy lại không ghi đè landing                                                                                                                                                                                                              | B9      |
+| D11 | Không file nào trong staging hay landing chứa cột nhãn ngoài các dataset vốn là đáp án (`tx_log`, `alert_models`, `normal_models`, `trans`, `patterns`, hai bảng seed, và `accounts` của AMLGentex vì cột `IS_SAR` nằm ngay trong file nguồn, xem tài liệu 03) | B8, B9  |
+| D12 | `prune` chỉ xoá ngày đã có manifest khớp trên landing; không xoá file tĩnh; `--dry-run` không thay đổi gì                                                                                                                                                      | B9b     |
 
 ## 5. Ranh giới với phần sau
 
 Những việc **không** làm trong kế hoạch này, để tránh agent làm lấn:
 
 - Nạp bronze, tách nhãn sang `aml_labels`, dựng `screening_truth` theo `account_key`: thuộc job silver (tài liệu 03). Với IBM, `screening_truth` có một dòng cho **mỗi tài khoản** của thực thể được cấy.
-- Chuẩn hoá `watchlist_entity` từ snapshot: thuộc DAG OpenSanctions (tài liệu 08, mục 2.1), nhưng phải dùng **cùng** hàm `aml/common/names.py`.
+- Chuẩn hoá `watchlist_entity` từ snapshot: thuộc DAG OpenSanctions (tài liệu 08, mục 2.1), nhưng phải dùng **cùng** hàm `libs/common/src/aml_common/names.py`.
 - UC2 và UC6.
 
 ## 6. Thứ tự làm và mốc
 
-| Mốc | Gồm | Xong khi |
-|---|---|---|
-| M1 | B1, B2, B3 | Có S0 đã khoá; AMLGentex sinh tất định; báo cáo schema không lệch (hoặc đã báo lệch) |
-| M2 | B4, B5 | Có danh sách ứng viên và tên Faker sạch |
-| M3 | B6, B6b, B7 | Có hai bảng seed, D4–D8 đạt |
-| M4 | B8, B9, B9b | Thả được một ngày vào MinIO rồi dọn staging của ngày đó, D9, D10, D12 đạt |
-| M5 | B10 trong CI | Toàn bộ D1–D12 chạy trong GitHub Actions với cấu hình nhỏ |
+| Mốc | Gồm          | Xong khi                                                                             |
+| --- | ------------ | ------------------------------------------------------------------------------------ |
+| M1  | B1, B2, B3   | Có S0 đã khoá; AMLGentex sinh tất định; báo cáo schema không lệch (hoặc đã báo lệch) |
+| M2  | B4, B5       | Có danh sách ứng viên và tên Faker sạch                                              |
+| M3  | B6, B6b, B7  | Có hai bảng seed, D4–D8 đạt                                                          |
+| M4  | B8, B9, B9b  | Thả được một ngày vào MinIO rồi dọn staging của ngày đó, D9, D10, D12 đạt            |
+| M5  | B10 trong CI | Toàn bộ D1–D12 chạy trong GitHub Actions với cấu hình nhỏ                            |
 
 ## 7. Các quyết định đã chốt
 

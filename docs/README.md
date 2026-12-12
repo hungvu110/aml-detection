@@ -9,6 +9,8 @@ profiled on disk. IBM has a customer layer (`Entity ID`) and a bank dimension
 is a separate universe, so `variant` is part of every IBM primary key.
 Loaded variants: HI-Large, LI-Large, HI-Small.
 
+The code that implements these documents is in the repo root (see the top-level `README.md` and document 08, section 1.5).
+
 ## Vietnamese
 
 | File | Nội dung |

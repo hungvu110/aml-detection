@@ -1,0 +1,30 @@
+[project]
+name = "aml-datagen"
+version = "0.1.0"
+description = "Source side of the AML platform: data generation, name planting and the landing replayer"
+requires-python = ">=3.11"
+dependencies = [
+  "aml-common",
+  "pyarrow>=15",
+  "duckdb>=1.0",
+  "Faker>=24",
+  "pyyaml>=6",
+  "boto3>=1.34",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["moto[s3]>=5", "scipy>=1.11"]
+
+[project.scripts]
+aml-gen = "aml_datagen.cli:main"
+
+[tool.uv.sources]
+aml-common = { workspace = true }
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

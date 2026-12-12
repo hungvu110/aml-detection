@@ -1,0 +1,13 @@
+[project]
+name = "aml-common"
+version = "0.1.0"
+description = "Helpers shared by AML components: name normalisation and scoring"
+requires-python = ">=3.11"
+dependencies = ["rapidfuzz>=3.6"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
