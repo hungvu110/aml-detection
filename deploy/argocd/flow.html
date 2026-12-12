@@ -141,7 +141,7 @@
 
           <rect class="box cd" x="590" y="410" width="170" height="64" rx="8"/>
           <text class="name" x="675" y="432" text-anchor="middle">Sync the apps</text>
-          <text class="sub" x="675" y="449" text-anchor="middle">root, then its 4</text>
+          <text class="sub" x="675" y="449" text-anchor="middle">root, then its 7</text>
           <text class="sub" x="675" y="464" text-anchor="middle">Applications</text>
 
           <rect class="box cd" x="810" y="410" width="170" height="64" rx="8"/>
@@ -189,63 +189,75 @@
     </div>
     <figure>
       <div class="panel">
-        <svg viewBox="0 0 1000 408" role="img" aria-label="The root Application watches the apps folder and creates five Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2, serving in wave 3 and spark-history in wave 4, each with its namespace and hostname.">
+        <svg viewBox="0 0 1000 562" role="img" aria-label="The root Application watches the apps folder and creates seven Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2, postgres and serving in wave 3, keycloak in wave 4 and spark-history in wave 5, each with its namespace and hostname.">
           <defs>
             <marker id="b-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A8794"/></marker>
           </defs>
-          <rect class="box cd" x="20" y="164" width="200" height="80" rx="8"/>
-          <text class="name" x="120" y="191" text-anchor="middle">root</text>
-          <text class="sub" x="120" y="209" text-anchor="middle">Application, applied once</text>
-          <text class="sub" x="120" y="225" text-anchor="middle">watches deploy/argocd/apps</text>
-
-          <path class="flow" d="M220 204 L275 204"/>
-          <path class="flow" d="M275 47 L275 359"/>
+          <rect class="box cd" x="20" y="241" width="200" height="80" rx="8"/>
+          <text class="name" x="120" y="268" text-anchor="middle">root</text>
+          <text class="sub" x="120" y="286" text-anchor="middle">Application, applied once</text>
+          <text class="sub" x="120" y="302" text-anchor="middle">watches deploy/argocd/apps</text>
+          <path class="flow" d="M220 281 L275 281"/>
+          <path class="flow" d="M275 47 L275 515"/>
           <path class="flow" d="M275 47 L330 47" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M275 125 L330 125" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M275 203 L330 203" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M275 281 L330 281" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M275 359 L330 359" marker-end="url(#b-ink)"/>
-
           <rect class="box" x="330" y="16" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="40">wave 0 · argocd</text>
           <text class="sub" x="345" y="58">argo/argo-cd 10.20.9 · namespace argocd</text>
-          <rect class="box" x="330" y="94" width="310" height="62" rx="8"/>
-          <text class="name" x="345" y="118">wave 1 · traefik</text>
-          <text class="sub" x="345" y="136">traefik/traefik 43.2.0 · namespace ingress</text>
-          <rect class="box" x="330" y="172" width="310" height="62" rx="8"/>
-          <text class="name" x="345" y="196">wave 2 · minio</text>
-          <text class="sub" x="345" y="214">minio/minio 5.4.0 · namespace aml</text>
-          <rect class="box" x="330" y="250" width="310" height="62" rx="8"/>
-          <text class="name" x="345" y="274">wave 3 · serving</text>
-          <text class="sub" x="345" y="292">deploy/helm/serving (ours) · namespace aml</text>
-          <rect class="box" x="330" y="328" width="310" height="62" rx="8"/>
-          <text class="name" x="345" y="352">wave 4 · spark-history</text>
-          <text class="sub" x="345" y="370">deploy/helm/spark-history (ours) · namespace aml</text>
-
           <path class="flow" d="M640 47 L690 47" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M640 125 L690 125" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M640 203 L690 203" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M640 281 L690 281" marker-end="url(#b-ink)"/>
-          <path class="flow" d="M640 359 L690 359" marker-end="url(#b-ink)"/>
-
           <rect class="chip" x="690" y="16" width="290" height="62" rx="8"/>
           <text class="mono" x="705" y="42">argocd.aml.localhost</text>
           <text class="sub" x="705" y="60">UI and API, manages its own chart</text>
+          <path class="flow" d="M275 125 L330 125" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="94" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="118">wave 1 · traefik</text>
+          <text class="sub" x="345" y="136">traefik/traefik 43.2.0 · namespace ingress</text>
+          <path class="flow" d="M640 125 L690 125" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="94" width="290" height="62" rx="8"/>
           <text class="name" x="705" y="120">ingress controller</text>
           <text class="sub" x="705" y="138">ports 80 and 443, HTTP redirected to HTTPS</text>
+          <path class="flow" d="M275 203 L330 203" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="172" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="196">wave 2 · minio</text>
+          <text class="sub" x="345" y="214">minio/minio 5.4.0 · namespace aml</text>
+          <path class="flow" d="M640 203 L690 203" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="172" width="290" height="62" rx="8"/>
-          <text class="mono" x="705" y="196">minio.aml.localhost</text>
-          <text class="mono" x="705" y="214">minio-console.aml.localhost</text>
+          <text class="mono" x="705" y="198">minio.aml.localhost</text>
+          <text class="mono" x="705" y="216">minio-console.aml.localhost</text>
+          <path class="flow" d="M275 281 L330 281" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="250" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="274">wave 3 · postgres</text>
+          <text class="sub" x="345" y="292">deploy/helm/postgres (ours) · namespace aml</text>
+          <path class="flow" d="M640 281 L690 281" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="250" width="290" height="62" rx="8"/>
-          <text class="mono" x="705" y="274">serving.aml.localhost</text>
-          <text class="sub" x="705" y="292">Case API, image tag written by CI</text>
+          <text class="mono" x="705" y="276">postgres.aml.svc:5432</text>
+          <text class="sub" x="705" y="294">inside the cluster only, no host</text>
+          <path class="flow" d="M275 359 L330 359" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="328" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="352">wave 3 · serving</text>
+          <text class="sub" x="345" y="370">deploy/helm/serving (ours) · namespace aml</text>
+          <path class="flow" d="M640 359 L690 359" marker-end="url(#b-ink)"/>
           <rect class="chip" x="690" y="328" width="290" height="62" rx="8"/>
-          <text class="name" x="705" y="352">no host yet</text>
-          <text class="sub" x="705" y="370">UI waits for the login proxy; port-forward for now</text>
+          <text class="mono" x="705" y="354">serving.aml.localhost</text>
+          <text class="sub" x="705" y="372">Case API, image tag written by CI</text>
+          <path class="flow" d="M275 437 L330 437" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="406" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="430">wave 4 · keycloak</text>
+          <text class="sub" x="345" y="448">deploy/helm/keycloak (ours) · namespace aml</text>
+          <path class="flow" d="M640 437 L690 437" marker-end="url(#b-ink)"/>
+          <rect class="chip" x="690" y="406" width="290" height="62" rx="8"/>
+          <text class="mono" x="705" y="432">keycloak.aml.localhost</text>
+          <text class="sub" x="705" y="450">identity provider, realm aml</text>
+          <path class="flow" d="M275 515 L330 515" marker-end="url(#b-ink)"/>
+          <rect class="box" x="330" y="484" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="508">wave 5 · spark-history</text>
+          <text class="sub" x="345" y="526">deploy/helm/spark-history (ours) · namespace aml</text>
+          <path class="flow" d="M640 515 L690 515" marker-end="url(#b-ink)"/>
+          <rect class="chip" x="690" y="484" width="290" height="62" rx="8"/>
+          <text class="mono" x="705" y="510">spark-history.aml.localhost</text>
+          <text class="sub" x="705" y="528">Keycloak login through oauth2-proxy</text>
         </svg>
       </div>
-      <figcaption>Waves only order the Applications; they do not wait for Secrets. <code>minio-root</code>, <code>minio-users</code> and <code>aml-local-tls</code> are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
+      <figcaption>Waves only order the Applications; they do not wait for Secrets. The Secrets (MinIO, PostgreSQL, Keycloak, the login proxy and <code>aml-local-tls</code>) are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>
     </figure>
   </section>
 

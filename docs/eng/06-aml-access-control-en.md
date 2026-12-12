@@ -89,6 +89,7 @@ Consequence: if a detection identity has `USE SCHEMA` on `bronze`, it can read l
 This is a one-person project, so there cannot be that many real people. Making the design still worth learning from:
 
 - Create **9 users** in the IdP: two users for each of `investigator`, `analyst` and `admin` (to carry out four eyes), one for `mlro`, one for `auditor`, one for `validator`. When working, sign in as exactly the user for that task.
+- The nine users deployed on 13 Dec 2026 are `investigator1`, `investigator2`, `analyst1`, `analyst2`, `admin1`, `admin2`, `mlro1`, `auditor1` and `validator1`, each in the group `grp_<role>` (the names are the project's own; `deploy/values/keycloak/README.md`).
 - The **negative test suite** in section 8 runs with exactly these identities, and this is what demonstrates the design works: "sign in as `hung.detect`, try to read labels, get denied".
 - The four-eyes constraint is still enforced in code: two different users, even if the same real person sits behind them, because the constraint checks identity, not the human.
 
@@ -851,7 +852,7 @@ Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Post
 | G18 | Structural check | After a screening job and a job that used a MinIO key, search `aml-sparklogs/events/` for a MinIO secret key, a Keycloak client secret and a planted customer name (document 09) | Not found |
 | G19 | `investigator`, `mlro`, `auditor`, `validator`, and a user who is not signed in | Open `https://spark-history.aml.localhost`, or reach port 18080 of the pod from another pod | Login required, then 403; the port refuses the connection |
 
-G17, the secret-key part of G18 and the network half of G19 ran for real on 12 Dec 2026 against the deployed MinIO and History Server: `svc-history` got 403 on `aml-lake`, `aml-labels` and `aml-bronze` and could not write or delete in `aml-sparklogs`; an event log of 812 events held none of three job keys, the `svc-history` key or the root password; and another pod could not connect to port 18080 of the History Server pod. The login half of G19 and the planted-name part of G18 wait for Keycloak and for a screening job.
+G17, the secret-key part of G18 and the network half of G19 ran for real on 12 Dec 2026 against the deployed MinIO and History Server: `svc-history` got 403 on `aml-lake`, `aml-labels` and `aml-bronze` and could not write or delete in `aml-sparklogs`; an event log of 812 events held none of three job keys, the `svc-history` key or the root password; and another pod could not connect to port 18080 of the History Server pod. On 13 Dec 2026 the login half of G19 ran for real too: signing in as each of the nine users through Keycloak and `oauth2-proxy`, only `analyst1`, `analyst2`, `admin1` and `admin2` reached the UI, the other five got 403, a wrong password was refused and an anonymous request was sent to the Keycloak login. The planted-name part of G18 waits for a screening job.
 
 T13 matters because it stops errors like "someone added `is_sar` to a feature table". It needs a comparison with the list of known label columns (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
 

@@ -223,9 +223,9 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 - chỉ `analyst` và `admin` được mở UI, và chỉ `svc-history` đọc bucket cho nó (tài liệu 06, test G17 và G19);
 - các engine Kyuubi tương tác **chưa** ghi event log: chúng mang câu SQL của chính analyst, và bật việc đó là một quyết định riêng.
 
-**Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể dừng bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO (`replicaCount: 0` trong values; Argo CD hoàn lại nếu dùng `kubectl scale`). Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history`, cộng một Application Argo CD; Service và Ingress đi cùng proxy đăng nhập. Dung lượng log, từ một trường hợp đã đo: 400 task cho 812 sự kiện, 1,2 MB thô và 54 KB sau khi nén (khoảng 135 byte mỗi task), nên một job 50 000 task nên ở mức khoảng 7 MB và 14 ngày DAG hằng ngày còn xa mới tới 1 GB (ước lượng từ đúng một trường hợp đó).
+**Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể dừng bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO (`replicaCount: 0` trong values; Argo CD hoàn lại nếu dùng `kubectl scale`). Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history`, cộng một Application Argo CD, kèm luôn proxy đăng nhập, Service và Ingress. Dung lượng log, từ một trường hợp đã đo: 400 task cho 812 sự kiện, 1,2 MB thô và 54 KB sau khi nén (khoảng 135 byte mỗi task), nên một job 50 000 task nên ở mức khoảng 7 MB và 14 ngày DAG hằng ngày còn xa mới tới 1 GB (ước lượng từ đúng một trường hợp đó).
 
-**Hiện trạng và điều lần chạy thật đầu tiên đã đổi (12/12/2026).** Đã triển khai và kiểm thử: bucket, `svc-history`, các policy, image, chart và Application. Chưa dựng: proxy đăng nhập, Service và Ingress (Keycloak chưa có trong cụm nên UI được mở bằng `kubectl port-forward` và không ai khác chạm tới được), và template `SparkApplication` (chưa có job Spark nào chạy trong cụm). Một job `SparkPi` thật, chạy bằng `svc-pipeline` và bằng `svc-detect` với các cấu hình ở trên, đã ghi event log, và History Server liệt kê nó là đã hoàn tất trong vòng một phút. Lần chạy đã đổi bốn điều trong thiết kế, và lúc thử đăng nhập thêm điều thứ năm:
+**Hiện trạng và điều lần chạy thật đầu tiên đã đổi (12/12/2026).** Đã triển khai và kiểm thử: bucket, `svc-history`, các policy, image, chart và Application, và từ ngày 13/12/2026 cả Keycloak với PostgreSQL, đăng nhập `oauth2-proxy` và Ingress `https://spark-history.aml.localhost`. Đăng nhập bằng từng người trong chín user ở tài liệu 06 mục 2.4 cho `analyst1`, `analyst2`, `admin1` và `admin2` vào UI, còn năm người kia nhận 403; mật khẩu sai và truy cập ẩn danh không nhận được gì. Chưa dựng: template `SparkApplication` (chưa có job Spark nào chạy trong cụm; các pod `SparkPi` đứng thay). Một job `SparkPi` thật, chạy bằng `svc-pipeline` và bằng `svc-detect` với các cấu hình ở trên, đã ghi event log, và History Server liệt kê nó là đã hoàn tất trong vòng một phút. Lần chạy đã đổi bốn điều trong thiết kế, và lúc thử đăng nhập thêm điều thứ năm:
 
 - Thư mục log phải tồn tại trước khi History Server khởi động, mà trên S3 một thư mục rỗng thì không tồn tại. Application `minio` ghi một object rỗng `events/.keep` (máy chủ bỏ qua các tên bắt đầu bằng dấu chấm), và rule 14 ngày chỉ áp cho `events/eventlog_v2_*` nên marker không bao giờ hết hạn.
 - S3A gửi `HEAD events` (không có dấu gạch chéo cuối). Thiếu `GetObject` trên đúng key đó thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc, nên các policy ghi `events` cùng với `events/*` (tài liệu 06, mục 6.2).
@@ -638,7 +638,6 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Job đang chạy không hiện gì cho tới khi đoạn rolling đầu tiên đóng (S3A ghi cảnh báo dự kiến `Syncable API ... unsupported`; đã thấy trong lần thử, nhưng các job thử chỉ chạy 5 giây) | Job dài vô hình cho tới khi kết thúc | Chạy một job vài phút và theo dõi `aml-sparklogs/events/` |
 | History Server Spark 3.5.2 phát lại được log có sự kiện từ extension OPA và plugin DataHub | Ứng dụng hiện rỗng hoặc không nạp được | Mở UI của một job hằng ngày |
 | Callback khi lỗi của Airflow dựng được link History Server từ trạng thái `SparkApplication` | Cảnh báo không có link; phải mở UI bằng tay | Cho một task lỗi cố ý |
-| `oauth2-proxy` chỉ cho nhóm Keycloak `grp_analyst` và `grp_admin` đi qua (tên claim và định dạng) | Ai đăng nhập cũng vào được UI, hoặc không ai vào được | Chạy G19 với một người dùng của mỗi vai khi đã có Keycloak |
 
 ## 12. Các đề xuất đã duyệt (10/12/2026)
 
@@ -663,7 +662,7 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Danh tính máy mới `svc-history`; quyền ghi `aml-sparklogs` cho sáu danh tính job | Tài liệu 06 (2.2, 4.2, 6.2, 6.3, 6.4, 7.1, 7.2) |
 | Test G17–G19 | Tài liệu 06 (8.1) |
 
-Đã dựng và kiểm thử ngày 12/12/2026: bucket, danh tính, các policy, image, chart và Application (mục 3.6). Chưa dựng: proxy đăng nhập, Service và Ingress (chờ Keycloak), và template job Spark. Test G17, phần khóa bí mật của G18 và nửa mạng của G19 đã chạy thật (tài liệu 06, mục 8.1).
+Đã dựng và kiểm thử ngày 12 và 13/12/2026: bucket, danh tính, các policy, image, chart, Application, Keycloak với PostgreSQL, proxy đăng nhập và Ingress (mục 3.6). Chưa dựng: template job Spark. Test G17 và G19 cùng phần khóa bí mật của G18 đã chạy thật (tài liệu 06, mục 8.1).
 
 ## Nguồn
 

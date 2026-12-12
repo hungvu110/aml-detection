@@ -34,8 +34,10 @@ deploy/argocd/
     argocd.yaml           Argo CD itself            wave 0
     traefik.yaml          ingress controller        wave 1
     minio.yaml            object storage            wave 2
+    postgres.yaml         PostgreSQL                wave 3
     serving.yaml          Case API                  wave 3
-    spark-history.yaml    Spark History Server      wave 4
+    keycloak.yaml         identity provider         wave 4
+    spark-history.yaml    Spark History Server      wave 5
 ```
 
 Each third-party Application has two sources: the upstream chart at a pinned version, and this repo as `ref: values`, so the values
@@ -45,7 +47,7 @@ Sync waves only order the Applications; they do not wait for Secrets, which is w
 ## Bootstrap (once per cluster)
 
 ```bash
-deploy/scripts/create-secrets.sh        # namespace aml, Secrets minio-root and minio-users (not in Git)
+deploy/scripts/create-secrets.sh        # namespace aml, every Secret the charts read: MinIO, PostgreSQL, Keycloak, the login proxy (none in Git)
 deploy/scripts/create-tls.sh            # CA, wildcard certificate, Secret aml-local-tls in aml and argocd
 helm repo add argo https://argoproj.github.io/argo-helm
 helm upgrade --install argocd argo/argo-cd --version 10.20.9 -n argocd --create-namespace -f deploy/values/argocd/values.yaml
