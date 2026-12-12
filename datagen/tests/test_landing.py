@@ -53,3 +53,34 @@ def test_drop_to_s3_writes_files_then_manifest_and_is_immutable(parquet_file, mo
 def test_open_store_supports_local_folders(tmp_path):
     s = open_store({"endpoint": f"file://{tmp_path}", "bucket": "b"})
     assert isinstance(s, LocalStore)
+
+
+def test_s3_store_passes_the_ca_bundle_to_boto3(monkeypatch, tmp_path) -> None:
+    # Arrange
+    seen = {}
+
+    class FakeClient:
+        def head_bucket(self, Bucket):  # noqa: N803 - boto3 signature
+            return {}
+
+    def fake_client(*args, **kwargs):
+        seen.update(kwargs)
+        return FakeClient()
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    monkeypatch.setattr("boto3.client", fake_client)
+    ca = tmp_path / "ca.crt"
+
+    # Act
+    open_store({"endpoint": "https://minio.example.test", "bucket": "b", "ca_bundle": str(ca)})
+    default = {}
+    seen.clear()
+    open_store({"endpoint": "https://minio.example.test", "bucket": "b"})
+    default.update(seen)
+
+    # Assert
+    assert default["verify"] is None
+    seen.clear()
+    open_store({"endpoint": "https://minio.example.test", "bucket": "b", "ca_bundle": str(ca)})
+    assert seen["verify"] == str(ca)

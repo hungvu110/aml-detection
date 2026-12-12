@@ -53,7 +53,7 @@ class LocalStore:
 
 
 class S3Store:
-    def __init__(self, endpoint: str, bucket: str):
+    def __init__(self, endpoint: str, bucket: str, ca_bundle: str | None = None):
         import boto3
         from botocore.config import Config as BotoConfig
 
@@ -61,14 +61,17 @@ class S3Store:
             if not os.environ.get(var):
                 raise LandingUnavailable(f"environment variable {var} is not set (identity svc-pipeline)")
         self.bucket = bucket
-        self.client = boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1",
+        # ca_bundle: CA file for an HTTPS endpoint signed by a private CA (None = system CAs / AWS_CA_BUNDLE)
+        verify = os.path.expanduser(ca_bundle) if ca_bundle else None
+        self.client = boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1", verify=verify,
                                    config=BotoConfig(retries={"max_attempts": 2}, connect_timeout=5, read_timeout=60))
         try:
             self.client.head_bucket(Bucket=bucket)
         except Exception as exc:  # no endless retry: fail with a clear message
             raise LandingUnavailable(
-                f"cannot reach MinIO at {endpoint} (bucket {bucket}): {exc}. On the laptop start "
-                "`kubectl port-forward svc/minio 9000:9000 -n aml` first.") from exc
+                f"cannot reach MinIO at {endpoint} (bucket {bucket}): {exc}. Check that the cluster and ingress are up "
+                "(or run `kubectl port-forward svc/minio 9000:9000 -n aml` and use http://localhost:9000), and for HTTPS "
+                "that landing.ca_bundle points at the CA of the certificate.") from exc
 
     def exists(self, key: str) -> bool:
         from botocore.exceptions import ClientError
@@ -100,4 +103,4 @@ def open_store(landing_cfg: dict) -> Store:
     endpoint = str(landing_cfg["endpoint"])
     if endpoint.startswith("file://"):
         return LocalStore(Path(endpoint[len("file://"):]) / landing_cfg["bucket"])
-    return S3Store(endpoint, landing_cfg["bucket"])
+    return S3Store(endpoint, landing_cfg["bucket"], landing_cfg.get("ca_bundle"))

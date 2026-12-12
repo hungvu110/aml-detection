@@ -4,7 +4,8 @@ paths:
   work_dir: ./_gen                 # staging, not landing
   opensanctions_dir: ./_gen/opensanctions
 landing:
-  endpoint: http://localhost:9000   # on the laptop: kubectl port-forward svc/minio 9000:9000 -n aml
+  endpoint: https://minio.aml.localhost   # on the laptop, through the Traefik ingress (deploy/values/minio); fallback: kubectl port-forward svc/minio 9000:9000 -n aml
+  ca_bundle: ~/.config/aml/tls/ca.crt   # CA written by deploy/scripts/create-tls.sh; remove it once the CA is in the system store
                                     # inside the source_replayer DAG: http://minio.aml.svc:9000
   bucket: aml-landing
   identity: svc-pipeline            # keys come from environment variables (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY), never from this file
