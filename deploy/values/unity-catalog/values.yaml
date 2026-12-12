@@ -36,7 +36,7 @@ server:
   db:
     type: postgresql
     postgresqlConfig:
-      host: postgres.platform.svc
+      host: postgres.platform.svc.cluster.local     # a name with `.svc` only does not resolve from another namespace
       dbName: unitycatalog
       username: unitycatalog
       passwordSecretName: unity-catalog-db       # Secret made by deploy/scripts/create-secrets.sh (key password)
@@ -47,7 +47,7 @@ server:
   config:
     extraProperties:
       server.authorization.provider: opa
-      server.authorization.opa.decision-url: http://opa.aml.svc:8181/v1/data/aml/uc/decision
+      server.authorization.opa.decision-url: http://opa.aml.svc.cluster.local:8181/v1/data/aml/uc/decision
       server.authorization.opa.response-timeout: PT5S
   deployment:
     resources:
