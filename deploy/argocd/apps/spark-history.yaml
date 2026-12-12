@@ -1,4 +1,4 @@
-# Spark History Server (doc 08 s3.6). Needs the bucket aml-sparklogs and the user svc-history that the minio Application
+# Spark History Server (doc 08 s3.6). Wave 5: the login goes through Keycloak (wave 4). Needs the bucket aml-sparklogs and the user svc-history that the minio Application
 # creates, and the key of svc-history in Secret minio-users (deploy/scripts/create-secrets.sh adds it). The chart is ours;
 # the image tag in deploy/values/spark-history/values.yaml is written by the spark-history-image workflow.
 apiVersion: argoproj.io/v1alpha1
@@ -7,7 +7,7 @@ metadata:
   name: spark-history
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "4"
+    argocd.argoproj.io/sync-wave: "5"
 spec:
   project: aml
   source:

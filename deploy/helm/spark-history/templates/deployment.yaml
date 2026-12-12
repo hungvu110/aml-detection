@@ -34,8 +34,8 @@ spec:
           env:
             - name: SPARK_DAEMON_MEMORY
               value: {{ .Values.daemonMemory | quote }}
-            # Listen on the loopback only (doc 08 s3.6): nothing but a login proxy in this pod may reach the UI.
-            # Until that proxy exists, use `kubectl port-forward`, which also connects through the loopback.
+            # Listen on the loopback only (doc 08 s3.6): nothing but the login proxy in this pod may reach the UI.
+            # `kubectl port-forward` also connects through the loopback, for debugging.
             - name: SPARK_LOCAL_IP
               value: "127.0.0.1"
             - name: AWS_ACCESS_KEY_ID
@@ -56,6 +56,9 @@ spec:
                 -Dspark.hadoop.fs.s3a.path.style.access=true
                 -Dspark.hadoop.fs.s3a.connection.ssl.enabled=false
                 -Dspark.hadoop.fs.s3a.aws.credentials.provider=com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+                {{- if .Values.proxy.enabled }}
+                -Dspark.ui.proxyRedirectUri={{ .Values.publicUrl }}
+                {{- end }}
           # The port listens on 127.0.0.1, so a kubelet httpGet or tcpSocket probe (which connects to the pod IP) cannot
           # reach it; probe from inside the container instead.
           readinessProbe:
@@ -79,6 +82,62 @@ spec:
           volumeMounts:
             - { name: store, mountPath: /var/lib/spark-history }
             - { name: tmp, mountPath: /tmp }
+{{- if .Values.proxy.enabled }}
+        - name: oauth2-proxy
+          image: "{{ .Values.proxy.image.repository }}:{{ .Values.proxy.image.tag }}"
+          args:
+            - --provider=keycloak-oidc
+            - --client-id={{ .Values.proxy.clientId }}
+            # The issuer is only compared with the `iss` of the token; the other addresses are the ones this pod really calls.
+            - --oidc-issuer-url={{ .Values.proxy.issuerUrl }}
+            - --skip-oidc-discovery=true
+            - --login-url={{ .Values.proxy.issuerUrl }}/protocol/openid-connect/auth
+            - --redeem-url={{ .Values.proxy.internalUrl }}/protocol/openid-connect/token
+            - --oidc-jwks-url={{ .Values.proxy.internalUrl }}/protocol/openid-connect/certs
+            - --profile-url={{ .Values.proxy.internalUrl }}/protocol/openid-connect/userinfo
+            - --redirect-url={{ .Values.publicUrl }}/oauth2/callback
+            - --upstream=http://127.0.0.1:18080
+            - --http-address=0.0.0.0:4180
+            - "--email-domain=*"
+            - "--scope=openid email profile"
+            - --oidc-groups-claim=groups
+            {{- range .Values.proxy.allowedGroups }}
+            - --allowed-group={{ . }}
+            {{- end }}
+            - --code-challenge-method=S256
+            - --reverse-proxy=true
+            - --cookie-secure=true
+            - --skip-provider-button=true
+            - --silence-ping-logging=true
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.proxy.clientSecret.secretName }}
+                  key: {{ .Values.proxy.clientSecret.secretKey }}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.proxy.cookieSecret.secretName }}
+                  key: {{ .Values.proxy.cookieSecret.secretKey }}
+          ports:
+            - name: proxy
+              containerPort: 4180
+          readinessProbe:
+            httpGet: { path: /ping, port: proxy }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: proxy }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.proxy.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+{{- end }}
       volumes:
         # Parsed applications are cached on disk instead of in the heap. They can be rebuilt from the logs, so an
         # emptyDir is enough and losing it costs nothing.
