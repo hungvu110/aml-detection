@@ -138,10 +138,10 @@ transaction log. Every policy also grants `ListBucket` on the buckets it touches
 | `svc-metadata` | Pushes metadata to DataHub                                | `aml-lake/aml_analysis/dq` only                                                                                     | none                                                                                          | all actions on `aml-labels`, `aml-bronze`                                                                                                                                     |
 | `svc-history`  | Serves the Spark History Server (doc 08 s3.6)             | `aml-sparklogs/events` only; explicit Deny on `aml-labels`, `aml-bronze`, `aml-lake` | none |
 
-**Event logs.** The six job identities above (`svc-pipeline` to `svc-mlops`) also hold `PutObject`, `GetObject`, `AbortMultipartUpload` and a prefix-limited
-`ListBucket` on `aml-sparklogs/events/`, so each Spark job can write its own event log. Nobody has `DeleteObject` there: the 14-day clean-up is a lifecycle rule.
-`GetObject` is needed because S3A checks a path with HEAD before it writes, so a job identity can read another job's log (doc 06 s6.2 accepts this; test G18 checks
-the logs hold no secrets).
+**Event logs.** The six job identities above (`svc-pipeline` to `svc-mlops`) also hold `PutObject`, `GetObject`, `DeleteObject`, `AbortMultipartUpload` and a prefix-limited
+`ListBucket` on `aml-sparklogs/events/`, so each Spark job can write its own event log. `GetObject` is needed because S3A checks a path with HEAD before it writes, and `DeleteObject` because Spark renames its `.inprogress` marker when the
+job ends (on S3 a rename is a copy plus a delete). So a job identity can read and delete another job's log (doc 06 s6.2 accepts this: logs are monitoring data;
+test G18 checks they hold no secrets). `svc-history` is read-only. The 14-day clean-up is still a lifecycle rule.
 
 ### Derived from the documents (the role exists, the account name is mine; rename in `values.yaml` if you prefer)
 

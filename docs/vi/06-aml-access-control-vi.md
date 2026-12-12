@@ -228,7 +228,7 @@ Quy ước bố trí lưu trữ: **một bucket cho mỗi nhóm bảo mật**, �
 | `aml-mlflow` | Artifact của MLflow (đổi tên từ `mlflow-artifacts` cho cùng quy ước `aml-*`) | máy chủ MLflow, bằng một khoá riêng chỉ cho bucket này (client đi qua proxy) | theo quyền MLflow |
 | `aml-sparklogs` | Event log của Spark, thư mục `events/` (tài liệu 08, mục 3.6); lifecycle 14 ngày | sáu danh tính job (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), dưới `events/` | `svc-history` |
 
-Event log: mỗi danh tính job được ghi dưới `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) và cũng có `GetObject`, `ListBucket` ở đó, vì S3A kiểm tra một đường dẫn bằng HEAD và LIST trước khi ghi, kể cả HEAD trên chính key `events` (nên policy ghi `events` cùng với `events/*`; thiếu thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc; phát hiện khi triển khai History Server lần đầu). Không ai có `DeleteObject`. Vì vậy một danh tính job đọc được event log của job khác. Điều này được chấp nhận: log chỉ chứa thời gian, kế hoạch, đường dẫn và cấu hình, không có dòng dữ liệu, khoá được giữ ngoài cấu hình Spark, và G18 kiểm tra điều đó. `svc-history` chỉ đọc bucket này và bị Deny cứng ở các bucket còn lại.
+Event log: mỗi danh tính job được ghi dưới `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) và cũng có `GetObject`, `ListBucket` ở đó, vì S3A kiểm tra một đường dẫn bằng HEAD và LIST trước khi ghi, kể cả HEAD trên chính key `events` (nên policy ghi `events` cùng với `events/*`; thiếu thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc; phát hiện khi triển khai History Server lần đầu). Mỗi danh tính cũng có `DeleteObject` ở đó, vì Spark đổi tên `appstatus_<id>.inprogress` khi job kết thúc và trên S3 đổi tên là sao chép rồi xóa (thiếu quyền này job báo lỗi AccessDenied lúc tắt và log của nó mắc kẹt ở trạng thái `.inprogress`; phát hiện ở lần chạy thử đầu-cuối đầu tiên, 12/12/2026). Vì vậy một danh tính job đọc và xóa được event log của job khác. Điều này được chấp nhận: log chỉ chứa thời gian, kế hoạch, đường dẫn và cấu hình, không có dòng dữ liệu, khoá được giữ ngoài cấu hình Spark, và G18 kiểm tra điều đó. `svc-history` chỉ đọc bucket này và bị Deny cứng ở các bucket còn lại.
 
 Vai `analyst` đọc nhãn qua OPA và extension (Spark SQL), không qua khoá MinIO. Với MinIO, mỗi danh tính máy có một access key gắn policy riêng; policy dùng cùng cú pháp với AWS IAM và Deny luôn thắng Allow, nên có thể thêm một câu Deny cứng cho `aml-labels` và `aml-bronze` lên mọi danh tính phát hiện làm lớp bảo hiểm thứ hai.
 
@@ -322,7 +322,7 @@ roles:
       - { zone: gold_detect, catalogs: [aml_amlgentex, aml_ibm], schemas: [gold],
           tables: [alert_raw, graph_pattern_hit, customer_risk_daily], access: write }
       - { zone: config,    catalogs: [aml_shared], schemas: [config, reference], access: read }
-      - { zone: spark_logs, prefix: events/, access: eventlog }   # Put + Get + List, không Delete; mọi danh tính chạy Spark đều có dòng này
+      - { zone: spark_logs, prefix: events/, access: eventlog }   # Put + Get + Delete + List; mọi danh tính chạy Spark đều có dòng này
     deny:
       - { zone: labels }          # bảo hiểm thứ hai: Deny ở MinIO, thắng mọi Allow
       - { zone: bronze }
@@ -406,7 +406,7 @@ Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh
     {
       "Sid": "WriteOwnSparkEventLog",
       "Effect": "Allow",
-      "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
       "Resource": ["arn:aws:s3:::aml-sparklogs/events", "arn:aws:s3:::aml-sparklogs/events/*"]
     },
     {
@@ -464,7 +464,7 @@ Hai câu `aml-sparklogs` này giống nhau cho mọi danh tính có chạy Spark
 }
 ```
 
-Không policy nào cho `DeleteObject` trên `aml-sparklogs`: việc dọn sau 14 ngày là một lifecycle rule của MinIO, không phải việc của client. Giống policy phía trên, cả hai mới chỉ được kiểm tra là JSON hợp lệ.
+`svc-history` không có quyền ghi hay xóa. Policy của job chỉ có `DeleteObject` vì việc đổi tên đã nêu ở mục 6.2; việc dọn sau 14 ngày vẫn là một lifecycle rule của MinIO, không phải việc của client. Giống policy phía trên, cả hai mới chỉ được kiểm tra là JSON hợp lệ.
 
 ### 7.3 Postgres: kho case với row-level security
 
