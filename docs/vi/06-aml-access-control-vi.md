@@ -228,7 +228,7 @@ Quy ước bố trí lưu trữ: **một bucket cho mỗi nhóm bảo mật**, �
 | `aml-mlflow` | Artifact của MLflow (đổi tên từ `mlflow-artifacts` cho cùng quy ước `aml-*`) | máy chủ MLflow, bằng một khoá riêng chỉ cho bucket này (client đi qua proxy) | theo quyền MLflow |
 | `aml-sparklogs` | Event log của Spark, thư mục `events/` (tài liệu 08, mục 3.6); lifecycle 14 ngày | sáu danh tính job (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), dưới `events/` | `svc-history` |
 
-Event log: mỗi danh tính job được ghi dưới `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) và cũng có `GetObject`, `ListBucket` ở đó, vì S3A kiểm tra một đường dẫn bằng HEAD và LIST trước khi ghi. Không ai có `DeleteObject`. Vì vậy một danh tính job đọc được event log của job khác. Điều này được chấp nhận: log chỉ chứa thời gian, kế hoạch, đường dẫn và cấu hình, không có dòng dữ liệu, khoá được giữ ngoài cấu hình Spark, và G18 kiểm tra điều đó. `svc-history` chỉ đọc bucket này và bị Deny cứng ở các bucket còn lại.
+Event log: mỗi danh tính job được ghi dưới `aml-sparklogs/events/` (`PutObject`, `AbortMultipartUpload`) và cũng có `GetObject`, `ListBucket` ở đó, vì S3A kiểm tra một đường dẫn bằng HEAD và LIST trước khi ghi, kể cả HEAD trên chính key `events` (nên policy ghi `events` cùng với `events/*`; thiếu thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc; phát hiện khi triển khai History Server lần đầu). Không ai có `DeleteObject`. Vì vậy một danh tính job đọc được event log của job khác. Điều này được chấp nhận: log chỉ chứa thời gian, kế hoạch, đường dẫn và cấu hình, không có dòng dữ liệu, khoá được giữ ngoài cấu hình Spark, và G18 kiểm tra điều đó. `svc-history` chỉ đọc bucket này và bị Deny cứng ở các bucket còn lại.
 
 Vai `analyst` đọc nhãn qua OPA và extension (Spark SQL), không qua khoá MinIO. Với MinIO, mỗi danh tính máy có một access key gắn policy riêng; policy dùng cùng cú pháp với AWS IAM và Deny luôn thắng Allow, nên có thể thêm một câu Deny cứng cho `aml-labels` và `aml-bronze` lên mọi danh tính phát hiện làm lớp bảo hiểm thứ hai.
 
@@ -407,7 +407,7 @@ Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh
       "Sid": "WriteOwnSparkEventLog",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
-      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events", "arn:aws:s3:::aml-sparklogs/events/*"]
     },
     {
       "Sid": "ListSparkEventLogFolder",
@@ -441,7 +441,7 @@ Hai câu `aml-sparklogs` này giống nhau cho mọi danh tính có chạy Spark
       "Sid": "ReadSparkEventLogs",
       "Effect": "Allow",
       "Action": ["s3:GetObject"],
-      "Resource": ["arn:aws:s3:::aml-sparklogs/events/*"]
+      "Resource": ["arn:aws:s3:::aml-sparklogs/events", "arn:aws:s3:::aml-sparklogs/events/*"]
     },
     {
       "Sid": "ListSparkEventLogs",

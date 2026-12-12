@@ -12,6 +12,8 @@ _actions:
   all: &all ["s3:*"]
 # Spark event logs (doc 06 s7.2, doc 08 s3.6): every identity that runs Spark writes its own log under events/.
 # S3A checks a path with HEAD and LIST before it writes, hence GetObject and ListBucket; nobody gets DeleteObject.
+# The resources name the key `events` itself as well as `events/*`: S3A sends HEAD on `events` (no trailing slash), and
+# without GetObject on it MinIO answers 403 instead of 404, which S3A treats as fatal (found on 12 Dec 2026).
 _eventlog:
   list: &eventlog_list
     actions: [s3:ListBucket]
@@ -19,7 +21,7 @@ _eventlog:
     conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }]
   write: &eventlog_write
     actions: [s3:PutObject, s3:GetObject, s3:AbortMultipartUpload]
-    resources: [arn:aws:s3:::aml-sparklogs/events/*]
+    resources: [arn:aws:s3:::aml-sparklogs/events, arn:aws:s3:::aml-sparklogs/events/*]
 _sealed:
   labels_bronze: &deny_labels_bronze
     - arn:aws:s3:::aml-labels
@@ -210,7 +212,7 @@ policies:
   - name: svc-history           # Spark History Server: reads the event logs and nothing else (doc 06 s7.2)
     statements:
       - { actions: [s3:ListBucket], resources: [arn:aws:s3:::aml-sparklogs], conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }] }
-      - { actions: *read, resources: [arn:aws:s3:::aml-sparklogs/events/*] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-sparklogs/events, arn:aws:s3:::aml-sparklogs/events/*] }
       - { effect: Deny, actions: *all, resources: [arn:aws:s3:::aml-labels, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-lake/*] }
 
   - name: mlflow-server         # MLflow artifact proxy: its own key, limited to one bucket (doc 06 s6.2)
