@@ -1,6 +1,6 @@
 # helm
 
-Helm charts that **we write**. One folder per chart; today only `serving` (the Case API: Deployment, Service, Ingress).
+Helm charts that **we write**. One folder per chart; `serving` (the Case API: Deployment, Service, Ingress) and `spark-history` (the Spark History Server: one Deployment; see `deploy/values/spark-history/README.md`).
 
 - Defaults are in `<chart>/values.yaml`; the values of the deployed environment are in `deploy/values/<chart>/values.yaml`, which also holds the
   image tag that CI rewrites (`.github/workflows/serving-image.yml`).

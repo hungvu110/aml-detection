@@ -1,0 +1,5 @@
+# Environment values for the chart deploy/helm/spark-history (deployed by deploy/argocd/apps/spark-history.yaml).
+image:
+  # Written by .github/workflows/spark-history-image.yml after each image build (sha-<7 chars of the commit>).
+  # Do not edit by hand unless you are rolling back: put an older tag here and merge.
+  tag: latest

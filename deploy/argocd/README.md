@@ -20,6 +20,7 @@ application by hand: a change reaches the cluster only by being merged to `main`
 | `deploy.yml`        | PR and push touching `deploy/**`  | Renders every Application at its pinned chart version with its values, validates the manifests with kubeconform, and checks that each `upstream-values.yaml` is still the untouched `helm show values` output. Run it locally with `uv run --with pyyaml python deploy/scripts/validate.py`. |
 | `secrets.yml`       | every PR and push                 | gitleaks scan for committed credentials.                                                                                                                                                                                                                                                     |
 | `serving-image.yml` | PR and push touching `serving/**` | PR: build only. Push to `main`: build, push to GHCR, write the new tag into the values file.                                                                                                                                                                                                 |
+| `spark-history-image.yml` | PR and push touching `deploy/images/spark-history/**` | Same flow as `serving-image.yml` for the History Server image: build, push to GHCR, write the tag into `deploy/values/spark-history/values.yaml`. |
 | `gen-tests.yml`     | every push and PR                 | The Python test suite (data generation, serving).                                                                                                                                                                                                                                            |
 
 ## Layout
@@ -34,6 +35,7 @@ deploy/argocd/
     traefik.yaml          ingress controller        wave 1
     minio.yaml            object storage            wave 2
     serving.yaml          Case API                  wave 3
+    spark-history.yaml    Spark History Server      wave 4
 ```
 
 Each third-party Application has two sources: the upstream chart at a pinned version, and this repo as `ref: values`, so the values

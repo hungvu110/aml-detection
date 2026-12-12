@@ -189,21 +189,22 @@
     </div>
     <figure>
       <div class="panel">
-        <svg viewBox="0 0 1000 330" role="img" aria-label="The root Application watches the apps folder and creates four Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2 and serving in wave 3, each with its namespace and hostname.">
+        <svg viewBox="0 0 1000 408" role="img" aria-label="The root Application watches the apps folder and creates five Applications in order: argocd in wave 0, traefik in wave 1, minio in wave 2, serving in wave 3 and spark-history in wave 4, each with its namespace and hostname.">
           <defs>
             <marker id="b-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A8794"/></marker>
           </defs>
-          <rect class="box cd" x="20" y="125" width="200" height="80" rx="8"/>
-          <text class="name" x="120" y="152" text-anchor="middle">root</text>
-          <text class="sub" x="120" y="170" text-anchor="middle">Application, applied once</text>
-          <text class="sub" x="120" y="186" text-anchor="middle">watches deploy/argocd/apps</text>
+          <rect class="box cd" x="20" y="164" width="200" height="80" rx="8"/>
+          <text class="name" x="120" y="191" text-anchor="middle">root</text>
+          <text class="sub" x="120" y="209" text-anchor="middle">Application, applied once</text>
+          <text class="sub" x="120" y="225" text-anchor="middle">watches deploy/argocd/apps</text>
 
-          <path class="flow" d="M220 165 L275 165"/>
-          <path class="flow" d="M275 47 L275 281"/>
+          <path class="flow" d="M220 204 L275 204"/>
+          <path class="flow" d="M275 47 L275 359"/>
           <path class="flow" d="M275 47 L330 47" marker-end="url(#b-ink)"/>
           <path class="flow" d="M275 125 L330 125" marker-end="url(#b-ink)"/>
           <path class="flow" d="M275 203 L330 203" marker-end="url(#b-ink)"/>
           <path class="flow" d="M275 281 L330 281" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M275 359 L330 359" marker-end="url(#b-ink)"/>
 
           <rect class="box" x="330" y="16" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="40">wave 0 · argocd</text>
@@ -217,11 +218,15 @@
           <rect class="box" x="330" y="250" width="310" height="62" rx="8"/>
           <text class="name" x="345" y="274">wave 3 · serving</text>
           <text class="sub" x="345" y="292">deploy/helm/serving (ours) · namespace aml</text>
+          <rect class="box" x="330" y="328" width="310" height="62" rx="8"/>
+          <text class="name" x="345" y="352">wave 4 · spark-history</text>
+          <text class="sub" x="345" y="370">deploy/helm/spark-history (ours) · namespace aml</text>
 
           <path class="flow" d="M640 47 L690 47" marker-end="url(#b-ink)"/>
           <path class="flow" d="M640 125 L690 125" marker-end="url(#b-ink)"/>
           <path class="flow" d="M640 203 L690 203" marker-end="url(#b-ink)"/>
           <path class="flow" d="M640 281 L690 281" marker-end="url(#b-ink)"/>
+          <path class="flow" d="M640 359 L690 359" marker-end="url(#b-ink)"/>
 
           <rect class="chip" x="690" y="16" width="290" height="62" rx="8"/>
           <text class="mono" x="705" y="42">argocd.aml.localhost</text>
@@ -235,6 +240,9 @@
           <rect class="chip" x="690" y="250" width="290" height="62" rx="8"/>
           <text class="mono" x="705" y="274">serving.aml.localhost</text>
           <text class="sub" x="705" y="292">Case API, image tag written by CI</text>
+          <rect class="chip" x="690" y="328" width="290" height="62" rx="8"/>
+          <text class="name" x="705" y="352">no host yet</text>
+          <text class="sub" x="705" y="370">UI waits for the login proxy; port-forward for now</text>
         </svg>
       </div>
       <figcaption>Waves only order the Applications; they do not wait for Secrets. <code>minio-root</code>, <code>minio-users</code> and <code>aml-local-tls</code> are created by the scripts in <code>deploy/scripts/</code> before the first sync, because they are not stored in Git.</figcaption>

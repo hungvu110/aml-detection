@@ -4,8 +4,9 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 
 | Folder | What it holds |
 |---|---|
-| `helm/` | Helm charts that **we write**. One folder per chart (`serving`). |
+| `helm/` | Helm charts that **we write**. One folder per chart (`serving`, `spark-history`). |
 | `values/<app>/` | Configuration of one application. For a third-party chart: `values.yaml` is **our configuration** (overrides only) and `upstream-values.yaml` is the **untouched defaults** from `helm show values <chart> --version <v>`, same shape, so the two can be read side by side. For our own chart (`serving`): the environment values, including the image tag that CI writes. |
+| `images/` | Dockerfiles of images that we build and no other repo owns (`spark-history`); CI builds them and pushes to GHCR. |
 | `argocd/` | The Argo CD project, the root Application and one Application per app (`apps/`). |
 | `scripts/` | Bootstrap scripts that must run before Argo CD can sync: `create-secrets.sh`, `create-tls.sh`; and `validate.py`, the check that CI runs on this folder. |
 | `k8s/` | Plain manifests (Kustomize). Empty for now. |
@@ -16,6 +17,7 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | Traefik | `traefik/traefik` 43.2.0 | `ingress` | | `values/traefik/values.yaml` | `values/traefik/README.md` |
 | MinIO | `minio/minio` 5.4.0 | `aml` | `minio.aml.localhost`, `minio-console.aml.localhost` | `values/minio/values.yaml` | `values/minio/README.md` |
 | Serving | `deploy/helm/serving` | `aml` | `serving.aml.localhost` | `values/serving/values.yaml` | `argocd/README.md` |
+| Spark History Server | `deploy/helm/spark-history` | `aml` | none yet (needs the Keycloak login proxy); `kubectl port-forward` for now | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
 
 See what we changed for an app:
 

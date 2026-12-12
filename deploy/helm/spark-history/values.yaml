@@ -1,0 +1,23 @@
+# Chart defaults. Environment values live in deploy/values/spark-history/values.yaml, which also holds the image tag
+# that CI rewrites after every image build.
+replicaCount: 1             # 0 stops it without losing anything: the logs stay in MinIO (change it in Git, not with kubectl)
+
+image:
+  repository: ghcr.io/hungvu110/aml-spark-history
+  tag: ""                   # required: set in deploy/values/spark-history/values.yaml
+  pullPolicy: IfNotPresent
+
+# Where the jobs write their event logs (doc 08 s3.6). One folder, because the History Server reads one folder.
+eventLogDir: s3a://aml-sparklogs/events
+updateInterval: 60s         # the default of 10 s lists the bucket too often for a laptop
+daemonMemory: 512m          # JVM heap; the pod limit below leaves room for the rest of the process
+
+minio:
+  endpoint: http://minio.aml.svc:9000      # in-cluster address, plain HTTP
+  accessKey: svc-history                   # read-only identity (doc 06 s2.2)
+  secretName: minio-users                  # Secret made by deploy/scripts/create-secrets.sh
+  secretKey: svc-history                   # key inside that Secret that holds the secret key
+
+resources:
+  requests: { cpu: 50m, memory: 384Mi }
+  limits: { cpu: 500m, memory: 768Mi }
