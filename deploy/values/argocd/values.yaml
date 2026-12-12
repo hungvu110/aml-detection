@@ -4,14 +4,48 @@
 # Bootstrap once with the helm CLI (see deploy/argocd/README.md); after that Argo CD manages itself from this file.
 
 global:
-  # UI and API host. Covered by the wildcard certificate of deploy/scripts/create-tls.sh.
-  domain: argocd.aml.localhost
+  # UI and API host. Shared platform host, covered by the wildcard certificate of deploy/scripts/create-tls.sh.
+  domain: argocd.platform.localhost
+  # Argo CD (a pod) must reach Keycloak by its public name, because that name is the issuer inside every token. Inside a pod
+  # *.localhost is the pod's own loopback, so the name is mapped to Traefik, which serves it with the wildcard certificate.
+  # The address is the ClusterIP of the traefik Service, pinned in deploy/values/traefik/values.yaml; keep the two equal.
+  hostAliases:
+    - ip: 10.101.163.239
+      hostnames: [keycloak.platform.localhost]
 
 configs:
   params:
     # Traefik terminates TLS and talks plain HTTP to the server, as for MinIO. Without this the server redirects
     # to HTTPS itself and the ingress loops.
     server.insecure: true
+  cm:
+    # Sign-in through Keycloak, realm `platform` (doc 06 s6.3). The local `admin` account stays as the way in when Keycloak is down.
+    oidc.config: |
+      name: Keycloak
+      issuer: https://keycloak.platform.localhost/realms/platform
+      clientID: argocd
+      clientSecret: $argocd-keycloak-oidc:clientSecret
+      cliClientID: argocd-cli
+      requestedScopes: ["openid", "profile", "email"]
+      rootCA: |
+        -----BEGIN CERTIFICATE-----
+        MIIBlTCCATygAwIBAgIUE4ncK7qSj6dECl/Fqrs02eF53RwwCgYIKoZIzj0EAwIw
+        FzEVMBMGA1UEAwwMQU1MIGxvY2FsIENBMB4XDTI2MTIxMjA0MzQ0M1oXDTM2MTIw
+        OTA0MzQ0M1owFzEVMBMGA1UEAwwMQU1MIGxvY2FsIENBMFkwEwYHKoZIzj0CAQYI
+        KoZIzj0DAQcDQgAE/GyBvzK+w9BNutX2N5Q1RDPa0wX82ssSpMFWxOjb+oPoC4l2
+        Kfo37Ih2PdBEIqSw2oKjP1ieQUSYEuBPXOPquKNmMGQwHQYDVR0OBBYEFLUbed19
+        6PocwSlxU7aLjVaxZ0I2MB8GA1UdIwQYMBaAFLUbed196PocwSlxU7aLjVaxZ0I2
+        MBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMC
+        A0cAMEQCIFjAlLiZp+mAAX8OOFawSiz/Glv4ROa0gTMC/p5hY6UeAiAprEUR1L/9
+        O60nVAxfUTkBr44ezHNbm1e8bhjKecUkbQ==
+        -----END CERTIFICATE-----
+  rbac:
+    # Nobody has a right unless a group gives it. The group names are those of the realm `platform`.
+    policy.default: ""
+    policy.csv: |
+      g, grp_platform_admin, role:admin
+      g, grp_platform_viewer, role:readonly
+    scopes: "[groups]"
 
 server:
   resources:
@@ -25,7 +59,7 @@ server:
     # `tls: true` would expect a Secret named argocd-server-tls; the shared wildcard Secret is used instead.
     tls: false
     extraTls:
-      - hosts: [argocd.aml.localhost]
+      - hosts: [argocd.platform.localhost]
         secretName: aml-local-tls
 
 # Not needed for a one-person lab: no SSO provider, no notifications, and the Applications are plain

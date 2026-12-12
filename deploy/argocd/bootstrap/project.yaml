@@ -1,5 +1,27 @@
-# The single Argo CD project of the platform. Applied once by hand (see deploy/argocd/README.md); the root
-# Application and everything under apps/ belong to it.
+# The two Argo CD projects. Applied once by hand (see deploy/argocd/README.md); the root Application and everything under
+# apps/ belong to one of them. A project limits where its applications may come from and where they may deploy.
+#
+# platform: services shared by every project. A future project (for example credit lifecycle) gets its own project like `aml`.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Shared platform services (Argo CD, ingress, identity, database)
+  sourceRepos:
+    - https://github.com/hungvu110/aml-detection.git
+    - https://traefik.github.io/charts
+    - https://argoproj.github.io/argo-helm
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: argocd }
+    - { server: https://kubernetes.default.svc, namespace: ingress }
+    - { server: https://kubernetes.default.svc, namespace: platform }
+  # Traefik and Argo CD ship CRDs, ClusterRoles and an IngressClass, so cluster-scoped kinds are allowed here.
+  clusterResourceWhitelist:
+    - { group: "*", kind: "*" }
+---
+# aml: the AML detection project. It can deploy only into its own namespace and cannot create cluster-scoped objects.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -7,17 +29,9 @@ metadata:
   namespace: argocd
 spec:
   description: AML detection platform
-  # Only these sources may be deployed. Add a repo here before an Application can use it.
   sourceRepos:
     - https://github.com/hungvu110/aml-detection.git
     - https://charts.min.io/
-    - https://traefik.github.io/charts
-    - https://argoproj.github.io/argo-helm
   destinations:
     - { server: https://kubernetes.default.svc, namespace: aml }
-    - { server: https://kubernetes.default.svc, namespace: ingress }
-    - { server: https://kubernetes.default.svc, namespace: argocd }
-  # Traefik and Argo CD ship CRDs, ClusterRoles and an IngressClass, so cluster-scoped kinds are allowed.
-  # Tighten this when the cluster is shared.
-  clusterResourceWhitelist:
-    - { group: "*", kind: "*" }
+  clusterResourceWhitelist: []

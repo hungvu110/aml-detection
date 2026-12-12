@@ -75,17 +75,34 @@ def kubeconform(manifests: str, strict: bool, label: str, errors: list[str]) -> 
         errors.append(f"{label}: kubeconform failed\n{done.stdout.strip()}\n{done.stderr.strip()}")
 
 
-def check_sources(app: dict, allowed_repos: set[str], errors: list[str]) -> None:
+def project_of(app: dict, projects: dict[str, dict], errors: list[str]) -> dict | None:
+    """The AppProject spec of an Application; its destination namespace must be allowed by that project."""
+    name = app["metadata"]["name"]
+    spec = app["spec"]
+    project = projects.get(spec.get("project"))
+    if project is None:
+        errors.append(f"{name}: project {spec.get('project')!r} is not defined in deploy/argocd/bootstrap/project.yaml")
+        return None
+    allowed_ns = {d["namespace"] for d in project.get("destinations", [])}
+    dest_ns = spec["destination"]["namespace"]
+    if dest_ns not in allowed_ns:
+        errors.append(f"{name}: project {spec['project']} may not deploy to namespace {dest_ns} (allowed: {sorted(allowed_ns)})")
+    return project
+
+
+def check_sources(app: dict, projects: dict[str, dict], errors: list[str]) -> None:
     name = app["metadata"]["name"]
     spec = app["spec"]
     sources = spec.get("sources") or [spec["source"]]
-    if spec.get("project") != "aml":
-        errors.append(f"{name}: spec.project must be `aml`")
+    project = project_of(app, projects, errors)
+    if project is None:
+        return
+    allowed_repos = set(project["sourceRepos"])
     has_ref = any(s.get("ref") == "values" for s in sources)
     dest_ns = spec["destination"]["namespace"]
     for src in sources:
         if src["repoURL"] not in allowed_repos:
-            errors.append(f"{name}: repo {src['repoURL']} is not in the sourceRepos of project aml")
+            errors.append(f"{name}: repo {src['repoURL']} is not in the sourceRepos of project {spec['project']}")
         if "chart" in src:
             if not SEMVER.match(str(src.get("targetRevision", ""))):
                 errors.append(f"{name}: chart {src['chart']} must pin a version, got {src.get('targetRevision')!r}")
@@ -169,8 +186,7 @@ def main() -> int:
         return 2
 
     errors: list[str] = []
-    project = next(d for d in load_docs(ARGO_DIR / "bootstrap" / "project.yaml") if d["kind"] == "AppProject")
-    allowed = set(project["spec"]["sourceRepos"])
+    projects = {d["metadata"]["name"]: d["spec"] for d in load_docs(ARGO_DIR / "bootstrap" / "project.yaml") if d["kind"] == "AppProject"}
 
     argo_files = sorted(ARGO_DIR.glob("*/*.yaml"))
     apps = []
@@ -185,8 +201,10 @@ def main() -> int:
     print(f"applications under {root_path}: {', '.join(sorted(on_disk))}")
 
     for app in apps:
-        if app["metadata"]["name"] != "root":
-            check_sources(app, allowed, errors)
+        if app["metadata"]["name"] == "root":
+            project_of(app, projects, errors)
+        else:
+            check_sources(app, projects, errors)
 
     if errors:
         print(f"\n{len(errors)} problem(s):", file=sys.stderr)

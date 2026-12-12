@@ -1,0 +1,161 @@
+{
+  "realm": "platform",
+  "displayName": "Platform operations",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "eventsEnabled": true,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "adminEventsEnabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "platform_admin",
+        "description": "Platform role platform_admin"
+      },
+      {
+        "name": "platform_viewer",
+        "description": "Platform role platform_viewer"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "grp_platform_admin",
+      "path": "/grp_platform_admin",
+      "realmRoles": [
+        "platform_admin"
+      ]
+    },
+    {
+      "name": "grp_platform_viewer",
+      "path": "/grp_platform_viewer",
+      "realmRoles": [
+        "platform_viewer"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "platformadmin1",
+      "email": "platformadmin1@platform.local",
+      "emailVerified": true,
+      "firstName": "Platform",
+      "lastName": "Admin One",
+      "enabled": true,
+      "groups": [
+        "/grp_platform_admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_PLATFORMADMIN1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "platformviewer1",
+      "email": "platformviewer1@platform.local",
+      "emailVerified": true,
+      "firstName": "Platform",
+      "lastName": "Viewer One",
+      "enabled": true,
+      "groups": [
+        "/grp_platform_viewer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_PLATFORMVIEWER1}",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "argocd",
+      "name": "Argo CD",
+      "description": "Sign-in to the Argo CD web UI",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_ARGOCD}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://argocd.platform.localhost/auth/callback"
+      ],
+      "webOrigins": [
+        "https://argocd.platform.localhost"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://argocd.platform.localhost/applications"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "argocd-cli",
+      "name": "Argo CD CLI",
+      "description": "argocd login --sso",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8085/auth/callback"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

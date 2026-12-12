@@ -8,16 +8,16 @@ replicaCount: 1
 
 # Public name. Keycloak puts https://<hostname> into every token issuer and every link, so it must be the name that
 # browsers use (the wildcard certificate of deploy/scripts/create-tls.sh covers it).
-hostname: keycloak.aml.localhost
+hostname: keycloak.platform.localhost
 
 ingress:
   enabled: true
   className: traefik
   tlsSecret: aml-local-tls     # in the same namespace as the Ingress
 
-# Doc 08 s4.1: Keycloak keeps its metadata in the one Postgres instance.
+# Doc 08 s4.1: Keycloak keeps its metadata in the one Postgres instance (namespace platform).
 database:
-  host: postgres.aml.svc
+  host: postgres.platform.svc
   port: 5432
   name: keycloak
   user: keycloak
