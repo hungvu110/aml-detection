@@ -26,6 +26,8 @@ configs:
       clientID: argocd
       clientSecret: $argocd-keycloak-oidc:clientSecret
       cliClientID: argocd-cli
+      # The client argocd in the realm platform requires PKCE (a code challenge); Argo CD sends none unless this is on.
+      enablePKCEAuthentication: true
       requestedScopes: ["openid", "profile", "email"]
       rootCA: |
         -----BEGIN CERTIFICATE-----
