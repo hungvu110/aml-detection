@@ -56,7 +56,7 @@ persistence:
   accessMode: ReadWriteOnce
   size: 10Gi
 
-service: { type: ClusterIP, port: "9000", annotations: { aml.dev/cicd-test: "minio-values-change" } }
+service: { type: ClusterIP, port: "9000" }
 consoleService: { type: ClusterIP, port: "9001" }
 
 # HTTPS: Traefik terminates TLS with the wildcard certificate of scripts/create-tls.sh (Secret aml-local-tls);
