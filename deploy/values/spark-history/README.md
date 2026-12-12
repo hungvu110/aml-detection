@@ -41,5 +41,5 @@ To stop it, add `replicaCount: 0` to `values.yaml` in this folder and merge; Arg
 
 ## What is not built yet
 
-- The `SparkApplication` template that makes every job write an event log (doc 08 s3.6 lists its settings): no Spark job runs in this cluster yet.
-  Until then the folder only holds what a test job writes.
+- The `SparkApplication` template that Airflow fills for every job, with the event log settings of doc 08 s3.6. The Spark Operator is deployed (`../spark-operator/README.md`) and a test
+  SparkApplication with those settings wrote a log that this server showed; the template itself is not written yet.

@@ -19,10 +19,11 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | Serving | `deploy/helm/serving` | `aml` | `serving.aml.localhost` | `values/serving/values.yaml` | `argocd/README.md` |
 | PostgreSQL | `deploy/helm/postgres` | `platform` | none (`postgres.platform.svc:5432`, inside the cluster) | `values/postgres/values.yaml` | `values/postgres/README.md` |
 | Keycloak | `deploy/helm/keycloak` | `platform` | `keycloak.platform.localhost` | `values/keycloak/values.yaml` | `values/keycloak/README.md` |
+| Spark Operator | `spark-operator/spark-operator` 2.2.1 | `spark-operator` (jobs run in `aml`) | none | `values/spark-operator/values.yaml` | `values/spark-operator/README.md` |
 | Spark History Server | `deploy/helm/spark-history` | `aml` | `spark-history.aml.localhost` (Keycloak login through oauth2-proxy) | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
 
 **Projects and namespaces.** Argo CD has two projects. `platform` holds what every project shares: Argo CD, Traefik, Keycloak and PostgreSQL
-(namespaces `argocd`, `ingress`, `platform`; hosts `*.platform.localhost`). `aml` holds the AML detection project: MinIO, serving and the Spark History
+(namespaces `argocd`, `ingress`, `platform`, `spark-operator`; hosts `*.platform.localhost`). `aml` holds the AML detection project: MinIO, serving and the Spark History
 Server (namespace `aml` only, no cluster-scoped objects; hosts `*.aml.localhost`). A new project, for example credit lifecycle, gets its own Argo CD
 project, namespace, Keycloak realm and hosts; the platform part is not repeated.
 
