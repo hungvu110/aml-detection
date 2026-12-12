@@ -1,0 +1,11 @@
+# The realm file has ${NAME} placeholders for every password and client secret. Keycloak replaces them from the
+# environment when it imports the realm (envFrom of the Secrets in the Deployment), so no secret is in Git or in this ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: aml
+data:
+{{ (.Files.Glob "files/*.json").AsConfig | indent 2 }}

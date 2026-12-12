@@ -1,0 +1,27 @@
+# The one PostgreSQL instance (doc 08 s4.1). Needs the Secrets postgres-admin and postgres-users in namespace aml first:
+# run deploy/scripts/create-secrets.sh (they are not in Git).
+# No resources-finalizer on purpose: deleting this Application must never delete the StatefulSet that holds the data.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/postgres
+    helm:
+      releaseName: postgres
+      valueFiles:
+        - ../../values/postgres/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

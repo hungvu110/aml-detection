@@ -1,0 +1,36 @@
+# Chart defaults; environment overrides live in deploy/values/keycloak/values.yaml.
+image:
+  repository: quay.io/keycloak/keycloak
+  tag: "26.8.2"
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# Public name. Keycloak puts https://<hostname> into every token issuer and every link, so it must be the name that
+# browsers use (the wildcard certificate of deploy/scripts/create-tls.sh covers it).
+hostname: keycloak.aml.localhost
+
+ingress:
+  enabled: true
+  className: traefik
+  tlsSecret: aml-local-tls     # in the same namespace as the Ingress
+
+# Doc 08 s4.1: Keycloak keeps its metadata in the one Postgres instance.
+database:
+  host: postgres.aml.svc
+  port: 5432
+  name: keycloak
+  user: keycloak
+  passwordSecret: { name: postgres-users, key: keycloak }
+
+# All made by deploy/scripts/create-secrets.sh; none is in Git.
+secrets:
+  admin: keycloak-admin        # keys username, password: the admin of the master realm
+  users: keycloak-users        # PW_<USER>: the password of each human user of the realm (realm file placeholders)
+  clients: keycloak-clients    # CLIENT_<NAME>: the secret of each client of the realm (realm file placeholders)
+
+heap: "-Xms256m -Xmx768m"      # JVM heap; the pod limit leaves room for metaspace and the rest
+
+resources:
+  requests: { cpu: 300m, memory: 768Mi }
+  limits: { cpu: "2", memory: 1280Mi }

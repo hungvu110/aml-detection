@@ -1,0 +1,6 @@
+apiVersion: v2
+name: keycloak
+description: Keycloak, the identity provider of the AML platform (doc 06 section 6.3), with the realm aml imported at first start
+type: application
+version: 0.1.0
+appVersion: "26.8.2"
