@@ -1,0 +1,26 @@
+# Open Policy Agent: the one place that decides the rights on the catalog (doc 06 s3). The Unity Catalog server asks it for every
+# privilege. Wave 4: before Unity Catalog (wave 5), which refuses to start without a decision-url that answers.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opa
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/opa
+    helm:
+      releaseName: opa
+      valueFiles:
+        - ../../values/opa/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

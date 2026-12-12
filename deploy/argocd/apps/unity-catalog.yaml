@@ -1,0 +1,33 @@
+# Unity Catalog OSS 0.8.0: the catalog (catalog.schema.table) and the sign-in of its clients. The chart is the official one, from
+# Docker Hub (OCI); the third source holds what the chart cannot (the CA and the hosts file, k8s/unity-catalog). Rights are decided by
+# OPA (opa Application, wave 4); the database is `unitycatalog` in PostgreSQL (wave 3); sign-in is Keycloak (wave 4). Hence wave 5.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unity-catalog
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: aml
+  sources:
+    - repoURL: registry-1.docker.io/unitycatalog
+      chart: unitycatalog-chart
+      targetRevision: 0.8.0
+      helm:
+        releaseName: unitycatalog
+        valueFiles:
+          - $values/deploy/values/unity-catalog/values.yaml
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      path: deploy/k8s/unity-catalog
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

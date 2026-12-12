@@ -1,0 +1,451 @@
+{
+ "bootstrap_admin": "admin",
+ "roles": {
+  "investigator": [
+   "investigator1@aml.local",
+   "investigator2@aml.local"
+  ],
+  "analyst": [
+   "analyst1@aml.local",
+   "analyst2@aml.local"
+  ],
+  "admin": [
+   "admin1@aml.local",
+   "admin2@aml.local"
+  ],
+  "mlro": [
+   "mlro1@aml.local"
+  ],
+  "auditor": [
+   "auditor1@aml.local"
+  ],
+  "validator": [
+   "validator1@aml.local"
+  ],
+  "svc-pipeline": [
+   "svc-pipeline@aml.local"
+  ],
+  "svc-detect": [
+   "svc-detect@aml.local"
+  ],
+  "svc-screen": [
+   "svc-screen@aml.local"
+  ],
+  "svc-case": [
+   "svc-case@aml.local"
+  ],
+  "svc-eval": [
+   "svc-eval@aml.local"
+  ],
+  "svc-mlops": [
+   "svc-mlops@aml.local"
+  ],
+  "svc-metadata": [
+   "svc-metadata@aml.local"
+  ],
+  "svc-history": [
+   "svc-history@aml.local"
+  ]
+ },
+ "grants": [
+  {
+   "role": "analyst",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "silver",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "analyst",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "analyst",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "analyst",
+   "catalogs": [
+    "aml_labels",
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "mlro",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "mlro",
+   "catalogs": [
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "validator",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "validator",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "validator",
+   "catalogs": [
+    "aml_labels",
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "auditor",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "auditor",
+   "catalogs": [
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "admin",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm",
+    "aml_labels",
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "BROWSE"
+   ]
+  },
+  {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "bronze",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "silver",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-detect",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "silver",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-detect",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-detect",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-detect",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-screen",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "silver",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-screen",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-screen",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-case",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "silver",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-case",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-case",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-eval",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-eval",
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-eval",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-mlops",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-mlops",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "role": "svc-mlops",
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-mlops",
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "role": "svc-metadata",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm",
+    "aml_labels",
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "READ_METADATA"
+   ]
+  },
+  {
+   "role": "svc-metadata",
+   "catalogs": [
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  }
+ ]
+}

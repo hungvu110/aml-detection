@@ -1,0 +1,15 @@
+# Chart defaults; environment overrides live in deploy/values/opa/values.yaml.
+image:
+  repository: openpolicyagent/opa
+  tag: 1.23.2-static         # the static image has no shell; the chart only needs the server
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# The decision log goes to the pod log, as JSON lines (doc 06 s8.2: "every allow or deny decision"). Moving it to the
+# aml-audit bucket comes later.
+decisionLog: true
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: 500m, memory: 192Mi }

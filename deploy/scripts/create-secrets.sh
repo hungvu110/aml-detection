@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates the namespaces and every Secret the charts read, in the namespace of the pod that reads it (a pod can only use
 # Secrets of its own namespace):
-#   aml       MinIO (root login, one key per machine identity), the cookie key and the client secret of the Spark History login
+#   aml       MinIO (root login, one key per machine identity), the cookie key and the client secret of the Spark History login,
+#             the database password, OAuth client and token-signing key of Unity Catalog
 #   platform  PostgreSQL passwords, Keycloak admin, the passwords of the realm users, the secrets of the realm clients
 #   argocd    the client secret that Argo CD uses to sign in through Keycloak
 # A client secret is made once, in `platform` (Keycloak imports it into the realm), and copied to the namespace of the application.
@@ -52,7 +53,7 @@ ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs t
 
 # ---- platform: PostgreSQL (one password per database; the key is the database name)
 ensure_keys "$PLATFORM" postgres-admin password
-ensure_keys "$PLATFORM" postgres-users keycloak
+ensure_keys "$PLATFORM" postgres-users keycloak unitycatalog
 
 # ---- platform: Keycloak admin, then the values that fill the ${...} placeholders of the realm files
 ensure_fixed_user "$PLATFORM" keycloak-admin admin
@@ -61,12 +62,18 @@ ensure_keys "$PLATFORM" keycloak-users \
   PW_PLATFORMADMIN1 PW_PLATFORMVIEWER1
 ensure_keys "$PLATFORM" keycloak-clients \
   CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS \
-  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD
+  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG
 
 # ---- the applications that sign in through Keycloak get their client secret in their own namespace
 copy_key "$PLATFORM" keycloak-clients CLIENT_SPARK_HISTORY "$AML" spark-history-oidc client-secret
 copy_key "$PLATFORM" keycloak-clients CLIENT_ARGOCD "$ARGOCD" argocd-keycloak-oidc clientSecret
+# ---- Unity Catalog (namespace aml): the password of its database (made above, in platform), the OAuth client, and the key that signs its tokens
+copy_key "$PLATFORM" postgres-users unitycatalog "$AML" unity-catalog-db password
+copy_key "$PLATFORM" keycloak-clients CLIENT_UNITY_CATALOG "$AML" unity-catalog-oauth clientSecret
+kubectl -n "$AML" patch secret unity-catalog-oauth -p '{"stringData":{"clientId":"unity-catalog"}}' >/dev/null
+kubectl -n "$AML" get secret unity-catalog-jwt-key >/dev/null 2>&1 ||
+  openssl genrsa 2048 2>/dev/null | kubectl -n "$AML" create secret generic unity-catalog-jwt-key --from-file=private_key.pem=/dev/stdin >/dev/null
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 
-echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc)"
+echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc)"

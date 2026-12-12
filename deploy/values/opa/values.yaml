@@ -1,0 +1,3 @@
+# Environment values for the chart deploy/helm/opa (deployed by deploy/argocd/apps/opa.yaml).
+# Defaults are in the chart; nothing differs here yet. The policy itself is deploy/helm/opa/files/uc.rego and data.json.
+{}
