@@ -90,6 +90,7 @@ This is a one-person project, so there cannot be that many real people. Making t
 
 - Create **9 users** in the IdP: two users for each of `investigator`, `analyst` and `admin` (to carry out four eyes), one for `mlro`, one for `auditor`, one for `validator`. When working, sign in as exactly the user for that task.
 - The nine users deployed on 13 Dec 2026 are `investigator1`, `investigator2`, `analyst1`, `analyst2`, `admin1`, `admin2`, `mlro1`, `auditor1` and `validator1`, each in the group `grp_<role>` (the names are the project's own; `deploy/values/keycloak/README.md`).
+- A second realm, `platform`, holds the two people who operate the platform: `platformadmin1` (group `grp_platform_admin`) and `platformviewer1` (`grp_platform_viewer`). It is separate because Argo CD trusts one identity provider, and because the operators of the platform are not the data roles of one project.
 - The **negative test suite** in section 8 runs with exactly these identities, and this is what demonstrates the design works: "sign in as `hung.detect`, try to read labels, get denied".
 - The four-eyes constraint is still enforced in code: two different users, even if the same real person sits behind them, because the constraint checks identity, not the human.
 
@@ -239,7 +240,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 
 | Component | Authenticates people | Authenticates machines |
 |---|---|---|
-| Keycloak | One realm; 9 users, grouped by role (`grp_investigator`, `grp_analyst`...) | A separate client for each `svc-*` (client credentials) |
+| Keycloak | Realm `aml`: 9 users, grouped by role (`grp_investigator`, `grp_analyst`...). Realm `platform`: the people who operate the platform (`grp_platform_admin`, `grp_platform_viewer`) | A separate client for each `svc-*` (client credentials), in realm `aml` |
 | OPA | OPA has no users of its own: the generator puts the user list per role (from Keycloak groups) into the bundle data; the extension sends the user name of the Kyuubi or Spark Connect session in every call | The `svc-*` user names are in the same list |
 | UC OSS | IdP sign-in, exchange the IdP token for a UC token at `/auth/tokens`; users must be registered beforehand. How UC sends identity to OPA must be re-checked when 0.8 is final | Token of a stand-in user for the machine (OSS has no service principal) |
 | MinIO | People have no keys | Access key bound to a policy |
@@ -249,6 +250,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses a DataHub personal access token and writes metadata only |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
+| Argo CD | Keycloak realm `platform` (OIDC with PKCE): `grp_platform_admin` is `role:admin`, `grp_platform_viewer` is `role:readonly`, nobody else has a right; the local `admin` account stays as the way in when Keycloak is down | None: no job calls Argo CD, and CI only commits to Git |
 
 ### 6.4 Limits of each component
 
@@ -877,7 +879,7 @@ Two conditions make the logs worth having: the logs are **not writable by the pe
 
 | # | Question | Decision | Consequence for the design |
 |---|---|---|---|
-| D1 | User identity | Keycloak | One realm, 9 users, groups by role; Airflow and MLflow take rights from groups; the generator puts the user list per role into the OPA data |
+| D1 | User identity | Keycloak | Realm `aml`: 9 users, groups by role; Airflow and MLflow take rights from groups; the generator puts the user list per role into the OPA data. Realm `platform` (added 13 Dec 2026): the operators of the platform, for Argo CD and other platform tools, kept apart so that another project can have its own realm |
 | D2 | Split PII out of `silver.account_ext` | Keep as is (no table split) | No `account_pii` and no `aml-pii` bucket; the customer-name column is masked by the Spark extension following OPA's decision. Consequence: for hand-written machine jobs this layer is a soft barrier (section 4.2). To make it hard, go back to the table-split option |
 | D3 | Bronze contains labels | Option a: treat `svc-pipeline` as trusted, verified by T13 | `svc-pipeline` can still read the labels mixed into bronze; separating labels at ingestion is left for a later hardening step |
 | D4 | Enable `server.authorization` in UC OSS | Enable, with an extra third-party tool | The tool is OPA: UC 0.8 asks OPA through `decision-url` for catalog rights and temporary credentials; Ranger was dropped (does not distinguish catalogs, adds three heavy services) |

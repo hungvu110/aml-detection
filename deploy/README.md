@@ -13,13 +13,18 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 
 | App | Chart (pinned) | Namespace | Host | Values | Guide |
 |---|---|---|---|---|---|
-| Argo CD | `argo/argo-cd` 10.20.9 | `argocd` | `argocd.aml.localhost` | `values/argocd/values.yaml` | `argocd/README.md` |
+| Argo CD | `argo/argo-cd` 10.20.9 | `argocd` | `argocd.platform.localhost` (Keycloak sign-in, realm `platform`) | `values/argocd/values.yaml` | `argocd/README.md` |
 | Traefik | `traefik/traefik` 43.2.0 | `ingress` | | `values/traefik/values.yaml` | `values/traefik/README.md` |
 | MinIO | `minio/minio` 5.4.0 | `aml` | `minio.aml.localhost`, `minio-console.aml.localhost` | `values/minio/values.yaml` | `values/minio/README.md` |
 | Serving | `deploy/helm/serving` | `aml` | `serving.aml.localhost` | `values/serving/values.yaml` | `argocd/README.md` |
-| PostgreSQL | `deploy/helm/postgres` | `aml` | none (`postgres.aml.svc:5432`, inside the cluster) | `values/postgres/values.yaml` | `values/postgres/README.md` |
-| Keycloak | `deploy/helm/keycloak` | `aml` | `keycloak.aml.localhost` | `values/keycloak/values.yaml` | `values/keycloak/README.md` |
+| PostgreSQL | `deploy/helm/postgres` | `platform` | none (`postgres.platform.svc:5432`, inside the cluster) | `values/postgres/values.yaml` | `values/postgres/README.md` |
+| Keycloak | `deploy/helm/keycloak` | `platform` | `keycloak.platform.localhost` | `values/keycloak/values.yaml` | `values/keycloak/README.md` |
 | Spark History Server | `deploy/helm/spark-history` | `aml` | `spark-history.aml.localhost` (Keycloak login through oauth2-proxy) | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
+
+**Projects and namespaces.** Argo CD has two projects. `platform` holds what every project shares: Argo CD, Traefik, Keycloak and PostgreSQL
+(namespaces `argocd`, `ingress`, `platform`; hosts `*.platform.localhost`). `aml` holds the AML detection project: MinIO, serving and the Spark History
+Server (namespace `aml` only, no cluster-scoped objects; hosts `*.aml.localhost`). A new project, for example credit lifecycle, gets its own Argo CD
+project, namespace, Keycloak realm and hosts; the platform part is not repeated.
 
 See what we changed for an app:
 

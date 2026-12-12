@@ -340,6 +340,7 @@ What the new modules add to `policy.yaml`:
 - **Superset:** the `mlro` and `auditor` groups view dashboards; only `analyst` has SQL Lab.
 - **GX:** runs inside the Spark job under the job's own identity, so it needs no rights of its own.
 - **Spark History Server:** it has no login, so an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC and lets only `analyst` and `admin` through. The server reads the event logs with a new machine identity, `svc-history` (read-only on `aml-sparklogs`). The six job identities get write access to the same bucket (document 06, section 6.2).
+- **Argo CD:** signs in through Keycloak, realm `platform` (not `aml`): `grp_platform_admin` has the admin role, `grp_platform_viewer` is read-only, nobody else has a right. The local `admin` account stays as the way in when Keycloak, which Argo CD itself deploys, is down. Shared platform services are in the namespace `platform` and the project `platform`; a further project would get its own project, namespace and realm.
 
 A risk that is easy to miss: **DataHub can leak data through profiling**. DataHub ingestion sources can collect sample values and column statistics. If that is turned on for `aml_labels` or the customer-name column, DataHub becomes a path to labels and PII that bypasses OPA. Rule: **turn profiling and sample values off for every source**; DataHub only holds names, schemas, descriptions, lineage and check results. Test G13 is added (section 8.7).
 

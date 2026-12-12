@@ -90,6 +90,7 @@ Dự án là của một người, nên không thể có từng ấy con ngườ
 
 - Tạo **9 user** trong IdP: hai user cho mỗi vai `investigator`, `analyst`, `admin` (để thực hiện bốn mắt), một user cho `mlro`, một cho `auditor`, một cho `validator`. Khi làm việc, anh đăng nhập đúng user cho việc đó.
 - Chín user đã triển khai ngày 13/12/2026 là `investigator1`, `investigator2`, `analyst1`, `analyst2`, `admin1`, `admin2`, `mlro1`, `auditor1` và `validator1`, mỗi người trong nhóm `grp_<vai>` (tên do dự án tự đặt; xem `deploy/values/keycloak/README.md`).
+- Một realm thứ hai, `platform`, chứa hai người vận hành nền tảng: `platformadmin1` (nhóm `grp_platform_admin`) và `platformviewer1` (`grp_platform_viewer`). Tách riêng vì Argo CD chỉ tin một nhà cung cấp danh tính, và vì người vận hành nền tảng không phải các vai dữ liệu của một dự án.
 - Bộ **kiểm thử âm** ở phần 8 chạy bằng đúng các danh tính này, và đây là phần chứng minh thiết kế hoạt động: "đăng nhập `hung.detect`, thử đọc nhãn, bị từ chối".
 - Ràng buộc bốn mắt vẫn được thực thi bằng mã: hai user khác nhau, dù cùng một người thật ngồi sau, vì ràng buộc kiểm tra danh tính chứ không kiểm tra con người.
 
@@ -239,7 +240,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 
 | Thành phần | Xác thực người | Xác thực máy |
 |---|---|---|
-| Keycloak | Một realm; 9 user, nhóm theo vai (`grp_investigator`, `grp_analyst`...) | Một client riêng cho mỗi `svc-*` (client credentials) |
+| Keycloak | Realm `aml`: 9 user, nhóm theo vai (`grp_investigator`, `grp_analyst`...). Realm `platform`: những người vận hành nền tảng (`grp_platform_admin`, `grp_platform_viewer`) | Một client riêng cho mỗi `svc-*` (client credentials), trong realm `aml` |
 | OPA | OPA không có người dùng riêng: bộ sinh đưa danh sách user theo vai (từ nhóm Keycloak) vào dữ liệu của bundle; extension gửi tên user của phiên Kyuubi hoặc Spark Connect trong mỗi lời gọi | Tên các user `svc-*` nằm trong cùng danh sách |
 | UC OSS | Đăng nhập IdP, đổi token IdP lấy token UC ở `/auth/tokens`; người dùng phải được đăng ký trước. Cách UC gửi danh tính tới OPA cần xem lại khi 0.8 ra bản chính | Token của một user đại diện cho máy (OSS không có service principal) |
 | MinIO | Người không có khoá | Access key gắn policy |
@@ -249,6 +250,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng token cá nhân (personal access token) của DataHub, chỉ ghi metadata |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
 | Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
+| Argo CD | Keycloak realm `platform` (OIDC với PKCE): `grp_platform_admin` là `role:admin`, `grp_platform_viewer` là `role:readonly`, không ai khác có quyền; tài khoản `admin` cục bộ được giữ làm đường vào khi Keycloak hỏng | Không có: không job nào gọi Argo CD, CI chỉ commit vào Git |
 
 ### 6.4 Giới hạn từng thành phần
 
@@ -877,7 +879,7 @@ Hai điều kiện để nhật ký có giá trị: nhật ký **không thuộc 
 
 | # | Câu hỏi | Quyết định | Hệ quả cho thiết kế |
 |---|---|---|---|
-| D1 | Danh tính người dùng | Keycloak | Một realm, 9 user, nhóm theo vai; Airflow và MLflow lấy quyền từ nhóm; bộ sinh đưa danh sách user theo vai vào dữ liệu OPA |
+| D1 | Danh tính người dùng | Keycloak | Realm `aml`: 9 user, nhóm theo vai; Airflow và MLflow lấy quyền từ nhóm; bộ sinh đưa danh sách user theo vai vào dữ liệu OPA. Realm `platform` (thêm ngày 13/12/2026): những người vận hành nền tảng, dùng cho Argo CD và các công cụ nền tảng khác, tách riêng để dự án khác có thể có realm của mình |
 | D2 | Tách PII khỏi `silver.account_ext` | Giữ nguyên (không tách bảng) | Không có `account_pii` và bucket `aml-pii`; cột tên khách hàng được che bằng extension Spark theo quyết định của OPA. Hệ quả: với job máy tự viết, lớp che này là rào mềm (mục 4.2). Muốn cứng thì quay lại phương án tách bảng |
 | D3 | Bronze chứa nhãn | Phương án a: coi `svc-pipeline` là tin cậy, kiểm bằng T13 | `svc-pipeline` vẫn đọc được nhãn lẫn trong bronze; cách tách nhãn ngay lúc nạp để dành cho bước làm chặt về sau |
 | D4 | Bật `server.authorization` ở UC OSS | Bật, dùng thêm công cụ bên thứ ba | Công cụ là OPA: UC 0.8 hỏi OPA qua `decision-url` cho quyền catalog và cấp khoá tạm; Ranger bị loại (không phân biệt catalog, thêm ba dịch vụ nặng) |

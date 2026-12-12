@@ -3,9 +3,10 @@
 Every application of the platform is deployed by Argo CD from this repo. Nobody runs `helm upgrade` or `kubectl apply` for an
 application by hand: a change reaches the cluster only by being merged to `main`.
 
-- UI and API: **https://argocd.aml.localhost** (Traefik ingress, wildcard certificate of `deploy/scripts/create-tls.sh`).
+- UI and API: **https://argocd.platform.localhost** (Traefik ingress, wildcard certificate of `deploy/scripts/create-tls.sh`). Sign-in goes through Keycloak (below).
 - Chart: `argo/argo-cd` 10.20.9 (app v3.6.6), values in `deploy/values/argocd/` (see its README).
-- Project: `aml` (the only one). Namespaces it may deploy to: `aml`, `ingress`, `argocd`.
+- Projects: `platform` (Argo CD, Traefik, Keycloak, PostgreSQL; namespaces `argocd`, `ingress`, `platform`; may create cluster-scoped objects) and `aml`
+  (MinIO, serving, Spark History Server; namespace `aml` only; no cluster-scoped objects). `root` belongs to `platform`.
 
 ## How a change reaches the cluster
 
@@ -28,7 +29,7 @@ application by hand: a change reaches the cluster only by being merged to `main`
 ```
 deploy/argocd/
   bootstrap/              applied once by hand, never synced by Argo CD itself
-    project.yaml          AppProject `aml`: allowed repos, namespaces, cluster-scoped kinds
+    project.yaml          the AppProjects `platform` and `aml`: allowed repos, namespaces, cluster-scoped kinds
     root.yaml             Application `root`: watches apps/ (app of apps)
   apps/                   one file = one deployed application; Argo CD syncs this folder
     argocd.yaml           Argo CD itself            wave 0
@@ -48,7 +49,7 @@ Sync waves only order the Applications; they do not wait for Secrets, which is w
 
 ```bash
 deploy/scripts/create-secrets.sh        # namespace aml, every Secret the charts read: MinIO, PostgreSQL, Keycloak, the login proxy (none in Git)
-deploy/scripts/create-tls.sh            # CA, wildcard certificate, Secret aml-local-tls in aml and argocd
+deploy/scripts/create-tls.sh            # CA, wildcard certificate (*.aml.localhost and *.platform.localhost), Secret aml-local-tls in aml, argocd and platform
 helm repo add argo https://argoproj.github.io/argo-helm
 helm upgrade --install argocd argo/argo-cd --version 10.20.9 -n argocd --create-namespace -f deploy/values/argocd/values.yaml
 kubectl apply -f deploy/argocd/bootstrap/project.yaml -f deploy/argocd/bootstrap/root.yaml     # after the push to main
@@ -86,16 +87,28 @@ The MinIO bootstrap job runs once as a PostSync hook; it is idempotent.
 `selfHeal` is on: a manual `kubectl edit` of a managed object is reverted within minutes. That is the point; make the change in Git.
 `prune` is on for everything except `argocd`, so a file removed from Git removes the object.
 
-### Log in
+### Sign in
+
+**People: Keycloak, realm `platform`.** Open https://argocd.platform.localhost and choose "Log in via Keycloak" (the CLI: `argocd login argocd.platform.localhost --sso --grpc-web`).
+Two users exist (`deploy/values/keycloak/README.md`): `platformadmin1` in `grp_platform_admin`, who has `role:admin`, and `platformviewer1` in `grp_platform_viewer`, who
+has `role:readonly` (sees everything, changes nothing). Nobody else has any right: the default policy is empty, and a user of the realm `aml` has no account here.
+The rights are `configs.rbac` in `deploy/values/argocd/values.yaml`. Trust the AML CA first (`deploy/values/minio/README.md`, section HTTPS).
+
+**Break-glass: the local `admin` account.** Argo CD keeps it on purpose. Syncing does not need a login (Argo CD reads Git and acts as itself), so a broken Keycloak does not stop
+deployments; but it does stop sign-in, and Keycloak is itself deployed by Argo CD, so this account is the way in to fix it.
 
 ```bash
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d   # prints the password: run it in a private terminal
-argocd login argocd.aml.localhost --grpc-web --username admin
+argocd login argocd.platform.localhost --grpc-web --username admin
 ```
 
-Open https://argocd.aml.localhost and sign in as `admin`. Change the password in User Info, then delete the initial Secret
-(`kubectl -n argocd delete secret argocd-initial-admin-secret`). `--grpc-web` is needed because Traefik terminates TLS in front of the
-server. Trust the CA first (`~/.config/aml/tls/ca.crt`, see `deploy/values/minio/README.md`, section HTTPS).
+Do not use it every day. Change its password in User Info and keep the new one in your password manager, then delete the initial Secret
+(`kubectl -n argocd delete secret argocd-initial-admin-secret`). `--grpc-web` is needed because Traefik terminates TLS in front of the server.
+
+**How Argo CD reaches Keycloak.** The issuer in every token is the public name `keycloak.platform.localhost`, and Argo CD must use that exact name. Inside a pod
+`*.localhost` is the pod's own loopback, so `global.hostAliases` maps the name to the ClusterIP of the `traefik` Service, which serves it with the wildcard certificate;
+`rootCA` makes Argo CD trust the AML CA. That ClusterIP is pinned in `deploy/values/traefik/values.yaml` (the same value the Service already has) and repeated in
+`deploy/values/argocd/values.yaml`: on a rebuilt cluster read the new address (`kubectl -n ingress get svc traefik -o jsonpath='{.spec.clusterIP}'`) and change both. With a real domain none of this is needed.
 
 ## Limits and open points
 

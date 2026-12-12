@@ -19,7 +19,7 @@ How it is put together:
 - The pod has two containers. The History Server listens on `127.0.0.1:18080` only (`SPARK_LOCAL_IP`), so nothing else in the cluster can reach it. `oauth2-proxy`
   listens on 4180, and the Service and the Ingress point at it. The chart refuses an Ingress without the proxy.
 - The browser is sent to Keycloak at its public address. A pod cannot reach `*.localhost` (inside a pod it is the pod's own loopback), so the proxy does not use
-  OIDC discovery: it fetches the token and the keys from `http://keycloak.aml.svc:8080/realms/aml`, and only compares the issuer with the public name in the token.
+  OIDC discovery: it fetches the token and the keys from `http://keycloak.platform.svc:8080/realms/aml`, and only compares the issuer with the public name in the token.
 - `spark.ui.proxyRedirectUri` is set to the public address, so the redirects of the Spark UI point at `https://spark-history.aml.localhost` and not at the loopback.
 - `kubectl -n aml port-forward deploy/spark-history 18080:18080` still reaches the server directly, without a login. It is for debugging and needs access to the cluster.
 
@@ -35,7 +35,7 @@ How it is put together:
 | `SPARK_LOCAL_IP` | `127.0.0.1` | Loopback only; probes therefore run inside the container |
 | S3A | endpoint `http://minio.aml.svc:9000`, path-style, no SSL, key from the environment | Same as every job; the key is never a Spark property |
 | `spark.ui.proxyRedirectUri` | `https://spark-history.aml.localhost` | Redirects of the UI use the public address |
-| Proxy | `oauth2-proxy` v7.15.6, groups `grp_analyst` and `grp_admin`, PKCE, secure cookie | Doc 06 s6.3; secrets in `keycloak-clients` and `oauth2-proxy-cookie` |
+| Proxy | `oauth2-proxy` v7.15.6, groups `grp_analyst` and `grp_admin`, PKCE, secure cookie | Doc 06 s6.3; secrets in `spark-history-oidc` (copied from `platform`) and `oauth2-proxy-cookie` |
 
 To stop it, add `replicaCount: 0` to `values.yaml` in this folder and merge; Argo CD reverts a `kubectl scale`. The logs stay in MinIO.
 
