@@ -5,7 +5,7 @@ application by hand: a change reaches the cluster only by being merged to `main`
 
 - UI and API: **https://argocd.platform.localhost** (Traefik ingress, wildcard certificate of `deploy/scripts/create-tls.sh`). Sign-in goes through Keycloak (below).
 - Chart: `argo/argo-cd` 10.20.9 (app v3.6.6), values in `deploy/values/argocd/` (see its README).
-- Projects: `platform` (Argo CD, Traefik, Keycloak, PostgreSQL; namespaces `argocd`, `ingress`, `platform`; may create cluster-scoped objects) and `aml`
+- Projects: `platform` (Argo CD, Traefik, Keycloak, PostgreSQL, Spark Operator; namespaces `argocd`, `ingress`, `platform`, `spark-operator`, and `aml` for the Spark Operator's ServiceAccount; may create cluster-scoped objects) and `aml`
   (MinIO, serving, Spark History Server; namespace `aml` only; no cluster-scoped objects). `root` belongs to `platform`.
 
 ## How a change reaches the cluster
@@ -36,6 +36,7 @@ deploy/argocd/
     traefik.yaml          ingress controller        wave 1
     minio.yaml            object storage            wave 2
     postgres.yaml         PostgreSQL                wave 3
+    spark-operator.yaml   Spark Operator            wave 3
     serving.yaml          Case API                  wave 3
     keycloak.yaml         identity provider         wave 4
     spark-history.yaml    Spark History Server      wave 5

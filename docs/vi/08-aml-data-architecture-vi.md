@@ -138,6 +138,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 - Mỗi job theo cùng một khuôn: đọc đầu vào theo cửa sổ → tính → **GX validate** → `replaceWhere` partition D → ghi số đo chạy (số dòng, thời gian) vào `aml_analysis.dq.dq_result`.
 - Danh tính job: mỗi DAG chạy bằng service account k8s riêng, ánh xạ sang danh tính máy (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); khoá MinIO và client secret Keycloak gắn theo danh tính đó.
 - Event log: mỗi job còn ghi event log của Spark vào bucket `aml-sparklogs`, nơi Spark History Server đọc (mục 3.6). Cấu hình này nằm trong một template `SparkApplication` gốc duy nhất, nên job không thể quên.
+- Spark Operator: đã triển khai (chart 2.2.1, namespace `spark-operator`, chỉ phục vụ namespace `aml`, nơi các driver dùng ServiceAccount `spark-operator-spark`). Một `SparkApplication` thử chạy qua nó, driver và executor là hai pod riêng và dùng các cấu hình event log của mục 3.6, hoàn tất trong khoảng 25 giây và log của nó hiện trong History Server. Chi tiết: `deploy/values/spark-operator/README.md`.
 
 ### 3.3 Chạy bù và chạy lại
 
@@ -159,7 +160,7 @@ Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính t
 | Delta Lake | 3.2.1 | Chạy được trên cả 3.5.1 và 3.5.2; Delta 3.3 được build trên Spark 3.5.3 |
 | Connector UC cho Spark (`unitycatalog-spark`) | 0.2.0 | Theo bảng của Delta, đây là bản UC đi cùng Delta 3.2.x |
 | hadoop-aws (S3A) | 3.3.4 | Khớp Hadoop mà Spark 3.5 được build cùng |
-| Spark Operator | Kubeflow Spark Operator | Apache Spark Kubernetes Operator 1.0 đã bỏ hỗ trợ Spark 3.5 (tìm ở phần trước) |
+| Spark Operator | Kubeflow Spark Operator **2.2.1** (đã triển khai 13/12/2026) | Apache Spark Kubernetes Operator 1.0 đã bỏ hỗ trợ Spark 3.5 (tìm ở phần trước). Operator chạy `spark-submit` của chính image của nó; dòng 2.2.x là dòng cuối cùng có image Spark 3.5 (3.5.5), còn 2.3 trở lên là Spark 4 (kiểm tra trên `Dockerfile` của từng tag). Khi nền tảng chuyển sang Spark 4 thì nâng lên 2.6 cùng với các job |
 | Kyuubi, GX, Feast, plugin DataHub | Bản hỗ trợ Spark 3.5 / PySpark 3.5 | Chưa chọn số cụ thể; chốt khi dựng image |
 
 **Xung đột phiên bản: Spark 3.5 và UC OSS 0.8.** Bảng tương thích của Delta cho thấy dòng Delta 3.x (Spark 3.5) chỉ đi cùng UC đến 0.2.1; từ UC 0.3 trở đi là Delta 4 và Spark 4. Trong khi đó quyết định D4 ở tài liệu 06 dựa vào **máy chủ** UC 0.8, vì provider OPA chỉ có từ 0.8. Như vậy hệ thống sẽ chạy connector 0.2.x (phía Spark) nói chuyện với máy chủ 0.8. Phần OPA nằm ở máy chủ nên không bị ảnh hưởng trực tiếp, nhưng việc connector cũ đọc, ghi và nhận khoá tạm từ máy chủ mới **chưa ai xác nhận là chạy được**. Ba hướng:
@@ -225,7 +226,7 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 
 **Chi phí và triển khai.** Khoảng 0,5 đến 1 GB RAM kể cả proxy (mục 10). Có thể dừng bất cứ lúc nào mà không mất gì, vì log vẫn nằm trong MinIO (`replicaCount: 0` trong values; Argo CD hoàn lại nếu dùng `kubectl scale`). Cài giống `serving`: một chart nhỏ của chính mình, `deploy/helm/spark-history`, cộng một Application Argo CD, kèm luôn proxy đăng nhập, Service và Ingress. Dung lượng log, từ một trường hợp đã đo: 400 task cho 812 sự kiện, 1,2 MB thô và 54 KB sau khi nén (khoảng 135 byte mỗi task), nên một job 50 000 task nên ở mức khoảng 7 MB và 14 ngày DAG hằng ngày còn xa mới tới 1 GB (ước lượng từ đúng một trường hợp đó).
 
-**Hiện trạng và điều lần chạy thật đầu tiên đã đổi (12/12/2026).** Đã triển khai và kiểm thử: bucket, `svc-history`, các policy, image, chart và Application, và từ ngày 13/12/2026 cả Keycloak với PostgreSQL, đăng nhập `oauth2-proxy` và Ingress `https://spark-history.aml.localhost`. Đăng nhập bằng từng người trong chín user ở tài liệu 06 mục 2.4 cho `analyst1`, `analyst2`, `admin1` và `admin2` vào UI, còn năm người kia nhận 403; mật khẩu sai và truy cập ẩn danh không nhận được gì. Chưa dựng: template `SparkApplication` (chưa có job Spark nào chạy trong cụm; các pod `SparkPi` đứng thay). Một job `SparkPi` thật, chạy bằng `svc-pipeline` và bằng `svc-detect` với các cấu hình ở trên, đã ghi event log, và History Server liệt kê nó là đã hoàn tất trong vòng một phút. Lần chạy đã đổi bốn điều trong thiết kế, và lúc thử đăng nhập thêm điều thứ năm:
+**Hiện trạng và điều lần chạy thật đầu tiên đã đổi (12/12/2026).** Đã triển khai và kiểm thử: bucket, `svc-history`, các policy, image, chart và Application, và từ ngày 13/12/2026 cả Keycloak với PostgreSQL, đăng nhập `oauth2-proxy` và Ingress `https://spark-history.aml.localhost`. Đăng nhập bằng từng người trong chín user ở tài liệu 06 mục 2.4 cho `analyst1`, `analyst2`, `admin1` và `admin2` vào UI, còn năm người kia nhận 403; mật khẩu sai và truy cập ẩn danh không nhận được gì. Chưa dựng: template `SparkApplication` mà Airflow điền (Spark Operator đã triển khai và một `SparkApplication` thử đã chạy với các cấu hình này, nhưng chưa có job thật nào chạy). Một job `SparkPi` thật, chạy bằng `svc-pipeline` và bằng `svc-detect` với các cấu hình ở trên, đã ghi event log, và History Server liệt kê nó là đã hoàn tất trong vòng một phút. Lần chạy đã đổi bốn điều trong thiết kế, và lúc thử đăng nhập thêm điều thứ năm:
 
 - Thư mục log phải tồn tại trước khi History Server khởi động, mà trên S3 một thư mục rỗng thì không tồn tại. Application `minio` ghi một object rỗng `events/.keep` (máy chủ bỏ qua các tên bắt đầu bằng dấu chấm), và rule 14 ngày chỉ áp cho `events/eventlog_v2_*` nên marker không bao giờ hết hạn.
 - S3A gửi `HEAD events` (không có dấu gạch chéo cuối). Thiếu `GetObject` trên đúng key đó thì MinIO trả 403 thay vì 404 và S3A bỏ cuộc, nên các policy ghi `events` cùng với `events/*` (tài liệu 06, mục 6.2).
@@ -607,6 +608,7 @@ Con số dưới đây là **ước lượng của tôi, chưa đo**, trừ Data
 | Airflow (scheduler, API server, triggerer) | 2 GB |
 | MLflow, Kyuubi server (engine tính vào Spark) | 1 GB |
 | Spark History Server và proxy đăng nhập | 0,5–1 GB |
+| Spark Operator (controller và webhook) | 0,2–0,5 GB |
 | Giám sát (Prometheus, Grafana) | 1,5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
@@ -633,7 +635,6 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 | Superset → Kyuubi truyền đúng người dùng | Dashboard đi vòng OPA | Test với `auditor` và một cột bị che |
 | Connector UC 0.2.x (Spark 3.5) làm việc với máy chủ UC 0.8 | Phải đổi hướng B hoặc C ở mục 3.5 | Job đọc–ghi một bảng qua UC, có cấp khoá tạm |
 | Bộ jar Spark 3.5.2 + Delta 3.2.1 + connector UC + OPA extension + plugin DataHub cùng chạy | Không chạy được gì | Dựng image trước tiên |
-| Bản Kubeflow Spark Operator nào dùng spark-submit 3.5 | Phải tự build image operator | Đọc ma trận phiên bản của operator |
 | Hình dạng input OPA của UC OSS 0.8, quyền alias của MLflow OSS | Đã nêu ở tài liệu 06, 07 | Như tài liệu đó |
 | Ngân sách RAM ở mục 10 | Pod bị OOM | Đo bằng Prometheus sau khi dựng nền |
 | Job đang chạy không hiện gì cho tới khi đoạn rolling đầu tiên đóng (S3A ghi cảnh báo dự kiến `Syncable API ... unsupported`; đã thấy trong lần thử, nhưng các job thử chỉ chạy 5 giây) | Job dài vô hình cho tới khi kết thúc | Chạy một job vài phút và theo dõi `aml-sparklogs/events/` |

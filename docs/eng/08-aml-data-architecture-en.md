@@ -138,6 +138,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 - Every job follows the same shape: read inputs for its window → compute → **GX validate** → `replaceWhere` partition D → record run measures (row counts, duration) in `aml_analysis.dq.dq_result`.
 - Job identity: each DAG runs under its own k8s service account, mapped to a machine identity (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); MinIO keys and Keycloak client secrets are bound to that identity.
 - Event logs: every job also writes its Spark event log to the bucket `aml-sparklogs`, which the Spark History Server reads (section 3.6). The setting lives in the one base `SparkApplication` template, so a job cannot forget it.
+- Spark Operator: deployed (chart 2.2.1, namespace `spark-operator`, serving only the namespace `aml`, where the drivers use the ServiceAccount `spark-operator-spark`). A test `SparkApplication` run by it, with a driver and an executor as separate pods and the event log settings of section 3.6, completed in about 25 seconds, and its log appeared in the History Server. Details: `deploy/values/spark-operator/README.md`.
 
 ### 3.3 Catch-up and re-runs
 
@@ -159,7 +160,7 @@ The version set decided for Spark 3.5, following Delta Lake's official compatibi
 | Delta Lake | 3.2.1 | Runs on both 3.5.1 and 3.5.2; Delta 3.3 is built on Spark 3.5.3 |
 | UC connector for Spark (`unitycatalog-spark`) | 0.2.0 | According to Delta's table, the UC release paired with Delta 3.2.x |
 | hadoop-aws (S3A) | 3.3.4 | Matches the Hadoop that Spark 3.5 is built with |
-| Spark Operator | Kubeflow Spark Operator | Apache Spark Kubernetes Operator 1.0 dropped Spark 3.5 support (found earlier) |
+| Spark Operator | Kubeflow Spark Operator **2.2.1** (deployed 13 Dec 2026) | Apache Spark Kubernetes Operator 1.0 dropped Spark 3.5 support (found earlier). The operator runs `spark-submit` from its own image; 2.2.x is the last line whose image has Spark 3.5 (3.5.5), while 2.3 and later have Spark 4 (checked on the `Dockerfile` of each tag). Move to 2.6 together with the jobs when the platform moves to Spark 4 |
 | Kyuubi, GX, Feast, DataHub plugin | Releases supporting Spark 3.5 / PySpark 3.5 | Exact versions not chosen yet; fixed when building the image |
 
 **Version conflict: Spark 3.5 and UC OSS 0.8.** Delta's compatibility table shows that the Delta 3.x line (Spark 3.5) is paired with UC only up to 0.2.1; from UC 0.3 onwards it is Delta 4 and Spark 4. Meanwhile decision D4 in document 06 relies on the UC 0.8 **server**, because the OPA provider only exists from 0.8. So the system runs a 0.2.x connector (on the Spark side) talking to a 0.8 server. The OPA part lives on the server and is not directly affected, but whether the old connector can read, write and receive temporary credentials from the new server **has not been confirmed by anyone**. Three options:
@@ -225,7 +226,7 @@ The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 
 
 **Cost and deployment.** About 0.5 to 1 GB of RAM including the proxy (section 10). It can be stopped at any time without losing anything, because the logs stay in MinIO (`replicaCount: 0` in its values; Argo CD reverts a `kubectl scale`). It is installed like `serving`: a small chart of our own, `deploy/helm/spark-history`, and one Argo CD Application, which also carries the login proxy, the Service and the Ingress. Log volume, from one measured case: 400 tasks gave 812 events, 1.2 MB raw and 54 KB compressed (about 135 bytes per task), so a job with 50 000 tasks should stay near 7 MB and 14 days of daily DAGs well under 1 GB (an estimate from that one case).
 
-**Status and what the first real run changed (12 Dec 2026).** Deployed and tested: the bucket, `svc-history`, the policies, the image, the chart and the Application and, since 13 Dec 2026, Keycloak with PostgreSQL, the `oauth2-proxy` login and the Ingress `https://spark-history.aml.localhost`. Signing in as each of the nine users of document 06 section 2.4 gave the UI to `analyst1`, `analyst2`, `admin1` and `admin2` and a 403 to the other five; a wrong password and an anonymous request got nothing. Not built: the `SparkApplication` template (no Spark job runs in the cluster yet; `SparkPi` pods stood in for it). A real `SparkPi` job, run as `svc-pipeline` and as `svc-detect` with the settings above, wrote its event log, and the History Server listed it as completed within a minute. The run changed four things in the design, and testing the login a fifth:
+**Status and what the first real run changed (12 Dec 2026).** Deployed and tested: the bucket, `svc-history`, the policies, the image, the chart and the Application and, since 13 Dec 2026, Keycloak with PostgreSQL, the `oauth2-proxy` login and the Ingress `https://spark-history.aml.localhost`. Signing in as each of the nine users of document 06 section 2.4 gave the UI to `analyst1`, `analyst2`, `admin1` and `admin2` and a 403 to the other five; a wrong password and an anonymous request got nothing. Not built: the `SparkApplication` template that Airflow fills (the Spark Operator is deployed and a test `SparkApplication` ran with these settings, but no real job runs yet). A real `SparkPi` job, run as `svc-pipeline` and as `svc-detect` with the settings above, wrote its event log, and the History Server listed it as completed within a minute. The run changed four things in the design, and testing the login a fifth:
 
 - The log folder must exist before the History Server starts, and on S3 an empty folder does not exist. The `minio` Application writes a zero-byte `events/.keep` (the server ignores names that start with a dot), and the 14-day rule is limited to `events/eventlog_v2_*`, so the marker never expires.
 - S3A sends `HEAD events` (no trailing slash). Without `GetObject` on that exact key MinIO answers 403 instead of 404 and S3A gives up, so the policies name `events` as well as `events/*` (document 06, section 6.2).
@@ -607,6 +608,7 @@ The figures below are **my own estimates, not measured**, except DataHub, which 
 | Airflow (scheduler, API server, triggerer) | 2 GB |
 | MLflow, Kyuubi server (its engine counts as Spark) | 1 GB |
 | Spark History Server and its login proxy | 0.5–1 GB |
+| Spark Operator (controller and webhook) | 0.2–0.5 GB |
 | Monitoring (Prometheus, Grafana) | 1.5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
@@ -633,7 +635,6 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 | Superset → Kyuubi passes the right user | Dashboards bypass OPA | Test with `auditor` and a masked column |
 | UC connector 0.2.x (Spark 3.5) works with the UC 0.8 server | Must switch to option B or C in section 3.5 | A job that reads and writes one table through UC, with temporary credentials |
 | Spark 3.5.2 + Delta 3.2.1 + UC connector + OPA extension + DataHub plugin jars run together | Nothing runs | Build the image first |
-| Which Kubeflow Spark Operator release uses a 3.5 spark-submit | Must build the operator image ourselves | Read the operator's version matrix |
 | The OPA input shape of UC OSS 0.8, MLflow OSS alias permissions | Covered in documents 06, 07 | As in those documents |
 | The RAM budget in section 10 | Pods get OOM-killed | Measure with Prometheus once the base is up |
 | A running job shows nothing until its first rolled piece closes (S3A logs the expected warning `Syncable API ... unsupported`; seen in the test, but the test jobs ran only 5 seconds) | A long job is invisible until it ends | Run one job for several minutes and watch `aml-sparklogs/events/` |
