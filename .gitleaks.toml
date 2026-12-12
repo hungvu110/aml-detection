@@ -1,0 +1,10 @@
+# gitleaks configuration: keep every default rule and silence only documentation placeholders.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "upstream chart defaults"
+# deploy/values/<app>/upstream-values.yaml are verbatim copies of `helm show values` of a public chart; the deploy
+# workflow fails if they differ. Their comments contain example credentials, for instance
+# "-----BEGIN OPENSSH PRIVATE KEY-----" followed by "...". Real values files (values.yaml) are still scanned.
+paths = ['''deploy/values/[^/]+/upstream-values\.yaml''']

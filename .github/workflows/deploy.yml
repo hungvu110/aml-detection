@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2   # this repo publishes no floating major tag (v10 does not exist)
       - name: kubeconform (pinned image used as the command)
         run: |
           docker pull ghcr.io/yannh/kubeconform:v0.8.0

@@ -3,6 +3,10 @@ on: [push, pull_request]
 jobs:
   acceptance:
     runs-on: ubuntu-latest
+    env:
+      # AMLGentex pins scipy==1.14.0, which has wheels only up to Python 3.12. On a newer default interpreter uv
+      # builds scipy from source and fails (no OpenBLAS). 3.11 is also what the project is developed on.
+      UV_PYTHON: "3.11"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
