@@ -1,0 +1,27 @@
+# Keycloak (doc 06 s6.3). Needs the database from the postgres Application and the Secrets keycloak-admin, keycloak-users and
+# keycloak-clients in namespace aml (deploy/scripts/create-secrets.sh; none is in Git). The realm `aml` is imported at the
+# first start only: a change to files/aml-realm.json later does not reach a realm that exists (see deploy/values/keycloak/README.md).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/keycloak
+    helm:
+      releaseName: keycloak
+      valueFiles:
+        - ../../values/keycloak/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

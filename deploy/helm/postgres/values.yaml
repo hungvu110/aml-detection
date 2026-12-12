@@ -1,0 +1,23 @@
+# Chart defaults; environment overrides live in deploy/values/postgres/values.yaml.
+image:
+  repository: postgres
+  tag: 17-alpine
+  pullPolicy: IfNotPresent
+
+# One database and one role of the same name per entry (doc 08 s4.1: "one instance, several databases").
+# The password of each role is the key of the same name in `usersSecret`. The init script runs ONLY when the data
+# directory is empty, so a database added later is not created by editing this list: create it by hand with psql.
+databases: [keycloak]
+
+adminSecret:
+  name: postgres-admin        # Secret made by deploy/scripts/create-secrets.sh
+  key: password               # password of the superuser `postgres`
+usersSecret: postgres-users   # one key per database
+
+storage:
+  class: hostpath             # Docker Desktop; the size is not enforced and the claim cannot be expanded
+  size: 5Gi
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { cpu: "1", memory: 512Mi }

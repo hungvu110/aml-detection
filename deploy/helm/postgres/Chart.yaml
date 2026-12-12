@@ -1,0 +1,6 @@
+apiVersion: v2
+name: postgres
+description: One PostgreSQL instance with one database per application (doc 08 section 4.1)
+type: application
+version: 0.1.0
+appVersion: "17"

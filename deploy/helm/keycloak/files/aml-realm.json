@@ -1,0 +1,410 @@
+{
+  "realm": "aml",
+  "displayName": "AML detection platform",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "eventsEnabled": true,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "adminEventsEnabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "investigator",
+        "description": "AML role investigator (doc 06 s2.1)"
+      },
+      {
+        "name": "mlro",
+        "description": "AML role mlro (doc 06 s2.1)"
+      },
+      {
+        "name": "analyst",
+        "description": "AML role analyst (doc 06 s2.1)"
+      },
+      {
+        "name": "validator",
+        "description": "AML role validator (doc 06 s2.1)"
+      },
+      {
+        "name": "admin",
+        "description": "AML role admin (doc 06 s2.1)"
+      },
+      {
+        "name": "auditor",
+        "description": "AML role auditor (doc 06 s2.1)"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "grp_investigator",
+      "path": "/grp_investigator",
+      "realmRoles": [
+        "investigator"
+      ]
+    },
+    {
+      "name": "grp_mlro",
+      "path": "/grp_mlro",
+      "realmRoles": [
+        "mlro"
+      ]
+    },
+    {
+      "name": "grp_analyst",
+      "path": "/grp_analyst",
+      "realmRoles": [
+        "analyst"
+      ]
+    },
+    {
+      "name": "grp_validator",
+      "path": "/grp_validator",
+      "realmRoles": [
+        "validator"
+      ]
+    },
+    {
+      "name": "grp_admin",
+      "path": "/grp_admin",
+      "realmRoles": [
+        "admin"
+      ]
+    },
+    {
+      "name": "grp_auditor",
+      "path": "/grp_auditor",
+      "realmRoles": [
+        "auditor"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "investigator1",
+      "email": "investigator1@aml.local",
+      "emailVerified": true,
+      "firstName": "Investigator",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_investigator"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_INVESTIGATOR1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "investigator2",
+      "email": "investigator2@aml.local",
+      "emailVerified": true,
+      "firstName": "Investigator",
+      "lastName": "Two",
+      "enabled": true,
+      "groups": [
+        "/grp_investigator"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_INVESTIGATOR2}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "analyst1",
+      "email": "analyst1@aml.local",
+      "emailVerified": true,
+      "firstName": "Analyst",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_ANALYST1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "analyst2",
+      "email": "analyst2@aml.local",
+      "emailVerified": true,
+      "firstName": "Analyst",
+      "lastName": "Two",
+      "enabled": true,
+      "groups": [
+        "/grp_analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_ANALYST2}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin1",
+      "email": "admin1@aml.local",
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_ADMIN1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin2",
+      "email": "admin2@aml.local",
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "Two",
+      "enabled": true,
+      "groups": [
+        "/grp_admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_ADMIN2}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mlro1",
+      "email": "mlro1@aml.local",
+      "emailVerified": true,
+      "firstName": "Mlro",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_mlro"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_MLRO1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "auditor1",
+      "email": "auditor1@aml.local",
+      "emailVerified": true,
+      "firstName": "Auditor",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_auditor"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_AUDITOR1}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "validator1",
+      "email": "validator1@aml.local",
+      "emailVerified": true,
+      "firstName": "Validator",
+      "lastName": "One",
+      "enabled": true,
+      "groups": [
+        "/grp_validator"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PW_VALIDATOR1}",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "spark-history",
+      "name": "Spark History Server",
+      "description": "Login of the Spark History Server through oauth2-proxy (doc 08 s3.6)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SPARK_HISTORY}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://spark-history.aml.localhost/oauth2/callback"
+      ],
+      "webOrigins": [
+        "https://spark-history.aml.localhost"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://spark-history.aml.localhost/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-pipeline",
+      "name": "svc-pipeline",
+      "description": "Machine identity svc-pipeline (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_PIPELINE}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-detect",
+      "name": "svc-detect",
+      "description": "Machine identity svc-detect (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_DETECT}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-screen",
+      "name": "svc-screen",
+      "description": "Machine identity svc-screen (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_SCREEN}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-case",
+      "name": "svc-case",
+      "description": "Machine identity svc-case (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_CASE}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-eval",
+      "name": "svc-eval",
+      "description": "Machine identity svc-eval (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_EVAL}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-mlops",
+      "name": "svc-mlops",
+      "description": "Machine identity svc-mlops (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_MLOPS}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-metadata",
+      "name": "svc-metadata",
+      "description": "Machine identity svc-metadata (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_METADATA}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "svc-history",
+      "name": "svc-history",
+      "description": "Machine identity svc-history (doc 06 s2.2, client credentials)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_HISTORY}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ]
+}

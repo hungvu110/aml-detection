@@ -1,0 +1,3 @@
+# Environment values for the chart deploy/helm/keycloak (deployed by deploy/argocd/apps/keycloak.yaml).
+# Defaults are in the chart. The realm (roles, groups, users, clients) is the file deploy/helm/keycloak/files/aml-realm.json.
+hostname: keycloak.aml.localhost
