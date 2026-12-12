@@ -1,0 +1,27 @@
+name: deploy
+# Validates everything Argo CD will deploy, before it reaches main: each Application is rendered at its pinned chart
+# version with its values, checked against Kubernetes schemas, and the upstream-values.yaml files must be untouched.
+on:
+  pull_request:
+    paths: ["deploy/**", ".github/workflows/deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/**", ".github/workflows/deploy.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: kubeconform (pinned image used as the command)
+        run: |
+          docker pull ghcr.io/yannh/kubeconform:v0.8.0
+          printf '#!/bin/sh\nexec docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 "$@"\n' | sudo tee /usr/local/bin/kubeconform >/dev/null
+          sudo chmod +x /usr/local/bin/kubeconform
+      - name: Validate deploy/
+        run: uv run --with pyyaml python deploy/scripts/validate.py --require-kubeconform
