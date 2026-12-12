@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-history
+  labels:
+    app.kubernetes.io/name: spark-history
+    app.kubernetes.io/part-of: aml
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-history
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spark-history
+        app.kubernetes.io/part-of: aml
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 185            # the `spark` user of the official Spark image
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: spark-history
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set (deploy/values/spark-history/values.yaml)" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # spark-class runs the server in the foreground; start-history-server.sh would daemonize it.
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+          ports:
+            - name: http
+              containerPort: 18080
+          env:
+            - name: SPARK_DAEMON_MEMORY
+              value: {{ .Values.daemonMemory | quote }}
+            # Listen on the loopback only (doc 08 s3.6): nothing but a login proxy in this pod may reach the UI.
+            # Until that proxy exists, use `kubectl port-forward`, which also connects through the loopback.
+            - name: SPARK_LOCAL_IP
+              value: "127.0.0.1"
+            - name: AWS_ACCESS_KEY_ID
+              value: {{ .Values.minio.accessKey | quote }}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.minio.secretName }}
+                  key: {{ .Values.minio.secretKey }}
+            - name: SPARK_HISTORY_OPTS
+              value: >-
+                -Dspark.history.fs.logDirectory={{ .Values.eventLogDir }}
+                -Dspark.history.fs.update.interval={{ .Values.updateInterval }}
+                -Dspark.history.fs.cleaner.enabled=false
+                -Dspark.history.store.path=/var/lib/spark-history
+                -Dspark.history.ui.port=18080
+                -Dspark.hadoop.fs.s3a.endpoint={{ .Values.minio.endpoint }}
+                -Dspark.hadoop.fs.s3a.path.style.access=true
+                -Dspark.hadoop.fs.s3a.connection.ssl.enabled=false
+                -Dspark.hadoop.fs.s3a.aws.credentials.provider=com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+          # The port listens on 127.0.0.1, so a kubelet httpGet or tcpSocket probe (which connects to the pod IP) cannot
+          # reach it; probe from inside the container instead.
+          readinessProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/18080"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/18080"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: store, mountPath: /var/lib/spark-history }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        # Parsed applications are cached on disk instead of in the heap. They can be rebuilt from the logs, so an
+        # emptyDir is enough and losing it costs nothing.
+        - name: store
+          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }

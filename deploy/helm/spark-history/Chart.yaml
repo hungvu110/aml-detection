@@ -1,0 +1,6 @@
+apiVersion: v2
+name: spark-history
+description: Spark History Server, shows finished Spark jobs from their event logs in MinIO (doc 08 section 3.6)
+type: application
+version: 0.1.0
+appVersion: "3.5.2"
