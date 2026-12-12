@@ -53,8 +53,9 @@ server:
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { cpu: "1", memory: 1Gi }
-    # Trust the local CA and resolve keycloak.platform.localhost (ConfigMap unity-catalog-trust, deploy/k8s/unity-catalog/trust.yaml).
-    # The chart has no env or hostAliases value, so the JVM is told here, in the command that starts the server.
+    # Trust the local CA, which signed the certificate of Traefik (ConfigMap unity-catalog-trust, deploy/k8s/unity-catalog/trust.yaml). The name
+    # keycloak.platform.localhost resolves to Traefik through CoreDNS (deploy/scripts/patch-coredns.sh). The chart has no env value,
+    # so the JVM is told here, in the command that starts the server.
     command:
       - /bin/bash
       - -c
@@ -62,7 +63,7 @@ server:
         set -e
         cp "$JAVA_HOME/lib/security/cacerts" /tmp/truststore.jks
         keytool -importcert -noprompt -alias aml-local-ca -file /trust/ca.crt -keystore /tmp/truststore.jks -storepass changeit
-        export JAVA_TOOL_OPTIONS="-Djdk.net.hosts.file=/trust/hosts -Djavax.net.ssl.trustStore=/tmp/truststore.jks -Djavax.net.ssl.trustStorePassword=changeit"
+        export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/tmp/truststore.jks -Djavax.net.ssl.trustStorePassword=changeit"
         exec ./bin/start-uc-server "$@"
       - unity-catalog
     extraVolumes:

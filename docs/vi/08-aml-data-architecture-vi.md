@@ -234,6 +234,14 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 - Một job gọi `appName(...)` trong code sẽ ghi đè `spark.app.name`, và History Server khi đó hiện tên ấy: lần thử hiện "Spark Pi" cho cả hai job. Job không được tự đặt tên nếu muốn tên `<dag>-<task>-<ds_nodash>` tìm kiếm được.
 - `aml-sparklogs` phải giữ **không bật versioning**. Chart MinIO mặc định tạm dừng versioning trên mọi bucket, và trong bucket ở trạng thái tạm dừng một lệnh xóa chỉ để lại delete marker, nên MinIO vẫn liệt kê một thư mục mà log bên trong đã bị xóa hết. History Server liệt kê thư mục ma đó, không mở được, và cả lần quét thất bại: không ứng dụng nào hiện nữa. Rule lifecycle 14 ngày xóa cả thư mục theo cùng cách, nên sau hai tuần máy chủ sẽ hỏng. Bucket được tạo với `versioning: unchanged` (phát hiện ngày 13/12/2026).
 
+### 3.7 Unity Catalog và module phân quyền
+
+*Triển khai ngày 13/12/2026.* Unity Catalog OSS **0.8.0** (ra ngày 10/12/2026) chạy trong namespace `aml` từ chart chính thức (Docker Hub, OCI), metadata nằm trong database PostgreSQL `unitycatalog`, đăng nhập qua Keycloak (realm `aml`, client `unity-catalog`) và quyền do OPA quyết định (tài liệu 06 mục 3). OPA là chart do ta viết (`deploy/helm/opa`): gói Rego `aml.uc`, một `data.json` với role và grant của tài liệu 06 mục 4 ở mức schema, 24 test chính sách do CI chạy, và một chính sách thứ hai để API của OPA chỉ nhận đúng một câu hỏi mà UC gửi. API của UC ở `https://unity-catalog.aml.localhost/api`; UI của chart tắt vì nó chỉ đăng nhập bằng Google. Chi tiết và các bẫy đã gặp nằm trong `deploy/values/unity-catalog/README.md` và `deploy/values/opa/README.md`.
+
+- **Người dùng.** UC phải biết một người dùng trước khi họ đăng nhập được: chín người và tám danh tính máy được đăng ký theo email (`<tên>@aml.local`). Danh tính máy dùng client credentials của client `svc-*` riêng; service account của client đó mang email.
+- **Pod và tên công khai của Keycloak.** `keycloak.platform.localhost` chính là pod đó nếu CoreDNS không đưa `*.aml.localhost` và `*.platform.localhost` về Traefik (`deploy/scripts/patch-coredns.sh`, chạy một lần cho mỗi cluster); job sau này cũng cần điều này để xin token từ Keycloak.
+- **Chưa làm.** Chưa tạo catalog hay schema nào, MinIO chưa được đăng ký làm nơi lưu trữ, và phép thử connector Spark 0.2.x với máy chủ này (mục 3.5, phương án A) chờ có image Spark.
+
 ## 4. Lưu trữ
 
 ![lưu trữ](../images/arch-04-storage.png)

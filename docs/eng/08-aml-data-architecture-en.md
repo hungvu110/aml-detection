@@ -234,6 +234,14 @@ The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 
 - A job that calls `appName(...)` in its code overrides `spark.app.name`, and the History Server then shows that name: the test showed "Spark Pi" for both jobs. A job must not set its own name if the `<dag>-<task>-<ds_nodash>` name is to be searchable.
 - `aml-sparklogs` must stay **unversioned**. The MinIO chart suspends versioning on every bucket unless told otherwise, and in a suspended bucket a delete leaves a delete marker, so MinIO keeps listing a folder whose logs were all deleted. The History Server lists that phantom folder, fails to open it, and the whole scan fails: no application shows any more. The 14-day lifecycle rule deletes whole folders the same way, so this would have broken the server after two weeks. The bucket is created with `versioning: unchanged` (found on 13 Dec 2026).
 
+### 3.7 Unity Catalog and the authorization module
+
+*Deployed on 13 Dec 2026.* Unity Catalog OSS **0.8.0** (released 10 Dec 2026) runs in the namespace `aml` from the official chart (Docker Hub, OCI), with its metadata in the PostgreSQL database `unitycatalog`, sign-in through Keycloak (realm `aml`, client `unity-catalog`) and rights decided by OPA (document 06 section 3). OPA is our own chart (`deploy/helm/opa`): the Rego package `aml.uc`, a `data.json` with the roles and the grants of document 06 section 4 at the level of a schema, 24 policy tests that CI runs, and a second policy that lets the API of OPA accept only the one question UC asks. The API of UC is at `https://unity-catalog.aml.localhost/api`; the UI of the chart is off because it only signs in through Google. Details and the traps found are in `deploy/values/unity-catalog/README.md` and `deploy/values/opa/README.md`.
+
+- **Users.** UC must know a user before the user can sign in: the nine people and the eight machine identities are registered by their email (`<name>@aml.local`). A machine identity uses the client credentials of its own `svc-*` client; the service account of that client carries the email.
+- **Pods and the public name of Keycloak.** `keycloak.platform.localhost` is the pod itself unless CoreDNS sends `*.aml.localhost` and `*.platform.localhost` to Traefik (`deploy/scripts/patch-coredns.sh`, once per cluster); jobs will need the same to ask Keycloak for a token.
+- **Not done yet.** No catalog or schema is created, MinIO is not registered as storage, and the test of the 0.2.x Spark connector against this server (section 3.5, option A) waits for the Spark image.
+
 ## 4. Storage
 
 ![storage](../images/arch-04-storage-en.png)

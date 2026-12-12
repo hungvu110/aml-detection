@@ -8,7 +8,7 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | `values/<app>/` | Configuration of one application. For a third-party chart: `values.yaml` is **our configuration** (overrides only) and `upstream-values.yaml` is the **untouched defaults** from `helm show values <chart> --version <v>`, same shape, so the two can be read side by side. For our own chart (`serving`): the environment values, including the image tag that CI writes. |
 | `images/` | Dockerfiles of images that we build and no other repo owns (`spark-history`); CI builds them and pushes to GHCR. |
 | `argocd/` | The Argo CD project, the root Application and one Application per app (`apps/`). |
-| `scripts/` | Bootstrap scripts that must run before Argo CD can sync: `create-secrets.sh`, `create-tls.sh`; and `validate.py`, the check that CI runs on this folder. |
+| `scripts/` | Bootstrap scripts that must run before Argo CD can sync: `create-secrets.sh`, `create-tls.sh`, `patch-coredns.sh`; and `validate.py`, the check that CI runs on this folder. |
 | `k8s/` | Plain manifests (Kustomize). Empty for now. |
 
 | App | Chart (pinned) | Namespace | Host | Values | Guide |
@@ -22,6 +22,8 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | Spark Operator | `spark-operator/spark-operator` 2.2.1 | `spark-operator` (jobs run in `aml`) | none | `values/spark-operator/values.yaml` | `values/spark-operator/README.md` |
 | Job identities | `deploy/helm/job-identities` | `aml` | none (six job ServiceAccounts and `svc-history`) | `values/job-identities/values.yaml` | `values/job-identities/README.md` |
 | Admission policies | `deploy/k8s/admission-policies` (plain manifests) | cluster-scoped | none | none | `k8s/README.md` |
+| OPA | `deploy/helm/opa` | `aml` | none (`opa.aml.svc:8181`, inside the cluster) | `values/opa/values.yaml` | `values/opa/README.md` |
+| Unity Catalog | `unitycatalog-chart` 0.8.0 (OCI, Docker Hub) | `aml` | `unity-catalog.aml.localhost` (`/api`; sign-in through Keycloak) | `values/unity-catalog/values.yaml` | `values/unity-catalog/README.md` |
 | Spark History Server | `deploy/helm/spark-history` | `aml` | `spark-history.aml.localhost` (Keycloak login through oauth2-proxy) | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
 
 **Projects and namespaces.** Argo CD has two projects. `platform` holds what every project shares: Argo CD, Traefik, Keycloak and PostgreSQL

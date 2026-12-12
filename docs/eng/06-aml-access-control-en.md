@@ -773,7 +773,7 @@ should return:
 
 Notes:
 - `catalog` is in the input, so `aml_ibm` and `aml_amlgentex` can have different rights; this is where it differs from the Ranger-based version (T19 now tests it for real).
-- The UC side uses a different Rego package (`aml.uc`) for `decision-url`; the shape of UC 0.8's OPA input could not be read, so this package is not written yet (section 9.3).
+- The UC side uses a different Rego package (`aml.uc`) for `decision-url`. It is written and deployed since 13 Dec 2026 (`deploy/helm/opa/files/uc.rego`, with the roles and grants of section 4 at the level of a schema in `data.json`, 24 tests); the OPA API itself accepts only that one question (`authz.rego`).
 - The names `analyst1` and `analyst2` are placeholders.
 
 ### 7.5 Grants in Unity Catalog
@@ -909,7 +909,7 @@ I researched the documentation and source repositories. The "Result" column is w
 
 | # | Question | Result | Remaining |
 |---|---|---|---|
-| 1 | How does UC OSS 0.8 ask OPA, and when is it final? | The OPA provider is in 0.8.0-RC1 (issue dated 04/12/2026). Configured with `provider=opa` and `decision-url`; OPA returns a boolean `result.allow`; an OPA failure becomes HTTP 503; no caching; each item in a listing is one call; native grants are ignored. The full OPA guide and the input shape have not been read | Read UC's OPA guide; write the `aml.uc` package; wait for the final release |
+| 1 | How does UC OSS 0.8 ask OPA, and when is it final? | UC OSS 0.8.0 was released on 10 Dec 2026 and has the OPA provider. Configured with `provider=opa` and `decision-url`; OPA returns a boolean `result.allow`; an OPA failure becomes HTTP 503; no caching; each item in a listing is one call; native grants are ignored. The guide and the input shape were read in the 0.8.0 documentation: `principal {id, email}`, `privilege` (`USE_CATALOG`, `SELECT`, ...), `resource {id, type, name, parents}` with the parents running from the schema to the catalog; UC sends no groups, so the roles come from the OPA data. The package `aml.uc` is written and deployed (13 Dec 2026, `deploy/helm/opa`) | How the 0.2.x Spark connector behaves against this server (section 3.5 of document 08, option A) |
 | 2 | Does OPA returning masks and filters need partial evaluation? | Not with this design: Rego runs with `user` already known and returns a fixed structure. Partial evaluation producing `WHERE` is in the OPA docs, and Styra describes filter and mask generation in Enterprise OPA; which parts exist in the OSS build is not confirmed | Not needed for the first version |
 | 3 | Does the extension work with Delta tables through the UC OSS catalog? | No documentation or report found of Kyuubi AuthZ (the reference code) running with a UC OSS catalog; Kyuubi supports DataSourceV2 from 1.6.0 and Delta from 1.9.0 | Not verified; needs a trial |
 | 4 | Coverage of the Catalyst rule (views, CTEs, writes, time travel)? | Not verified. Trino shows the OPA protocol can carry row filters and masks, and that a batch call had to be added for masks | Write T21–T24 before writing the rule |

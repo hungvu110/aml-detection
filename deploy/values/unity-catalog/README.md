@@ -27,9 +27,10 @@ Catalog `aml_*` and the schemas of doc 08 section 3.5 are not created yet.
 
 ## Things that are easy to get wrong
 
-- **`keycloak.platform.localhost` inside a pod is the pod itself**, and the server must fetch the signing keys from the address in `iss`. The chart has no `hostAliases` or `env`,
-  so `values.yaml` replaces the start command: it builds a trust store with our CA (`/trust/ca.crt`) and sets `-Djdk.net.hosts.file=/trust/hosts`, which sends the name to Traefik's pinned ClusterIP
-  (`deploy/k8s/unity-catalog/trust.yaml`). If Traefik's ClusterIP changes, change it there too, and in `deploy/values/argocd/values.yaml`.
+- **`keycloak.platform.localhost` is the pod itself unless CoreDNS is patched**, and the server must fetch the signing keys from the address in `iss`. Run `deploy/scripts/patch-coredns.sh` once per cluster:
+  it adds a `rewrite` rule to the ConfigMap `coredns` so that `*.aml.localhost` and `*.platform.localhost` resolve to Traefik from every pod (Spark jobs need the same to ask Keycloak for a token).
+  The server must also trust the local CA, and the chart has no `env` value, so `values.yaml` replaces the start command: it builds a trust store with our CA (`/trust/ca.crt`, ConfigMap
+  `unity-catalog-trust`) and sets `JAVA_TOOL_OPTIONS`. (A hosts file for the JVM, `jdk.net.hosts.file`, was tried first: the JVM then resolves *only* the names in that file, so Postgres and OPA stopped resolving.)
 - **`audiences: "*"`** switches the audience check off, because Keycloak puts no audience for UC in these tokens. The issuer is still exact and the user must be registered, and the right still comes from OPA.
   A client that can mint tokens in realm `aml` could get a UC token for a user whose email it holds; adding an audience mapper and the audience `unity-catalog` closes it.
 - **The realm is imported once.** The client `unity-catalog` and the emails of the service accounts are in `aml-realm.json`, and were also created in the running Keycloak with `kcadm.sh`

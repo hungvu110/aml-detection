@@ -1,8 +1,7 @@
 # What the Unity Catalog server needs to reach Keycloak at its public address (deploy/values/unity-catalog/README.md): the token says
-# `iss: https://keycloak.platform.localhost/realms/aml`, and the server fetches the signing keys from that address.
-# Inside a pod `*.localhost` is the pod itself, so `hosts` sends the name to Traefik (its ClusterIP is pinned in
-# deploy/values/traefik/values.yaml), and `ca.crt` is the public certificate of the local CA, which signed the certificate of Traefik.
-# Neither is a secret. The chart does not offer hostAliases, so the server reads `hosts` through the JVM (jdk.net.hosts.file).
+# `iss: https://keycloak.platform.localhost/realms/aml`, and the server fetches the signing keys from that address. The name resolves to
+# Traefik inside the cluster (deploy/scripts/patch-coredns.sh) and Traefik's certificate is signed by the local CA: `ca.crt` is the public
+# certificate of that CA, which the server adds to its trust store. It is not a secret.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,8 +10,6 @@ metadata:
   labels:
     app.kubernetes.io/part-of: aml
 data:
-  hosts: |
-    10.101.163.239 keycloak.platform.localhost
   ca.crt: |
     -----BEGIN CERTIFICATE-----
     MIIBlTCCATygAwIBAgIUE4ncK7qSj6dECl/Fqrs02eF53RwwCgYIKoZIzj0EAwIw
