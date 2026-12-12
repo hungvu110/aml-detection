@@ -20,7 +20,8 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | PostgreSQL | `deploy/helm/postgres` | `platform` | none (`postgres.platform.svc:5432`, inside the cluster) | `values/postgres/values.yaml` | `values/postgres/README.md` |
 | Keycloak | `deploy/helm/keycloak` | `platform` | `keycloak.platform.localhost` | `values/keycloak/values.yaml` | `values/keycloak/README.md` |
 | Spark Operator | `spark-operator/spark-operator` 2.2.1 | `spark-operator` (jobs run in `aml`) | none | `values/spark-operator/values.yaml` | `values/spark-operator/README.md` |
-| Job identities | `deploy/helm/job-identities` | `aml` | none (six ServiceAccounts) | `values/job-identities/values.yaml` | `values/job-identities/README.md` |
+| Job identities | `deploy/helm/job-identities` | `aml` | none (six job ServiceAccounts and `svc-history`) | `values/job-identities/values.yaml` | `values/job-identities/README.md` |
+| Admission policies | `deploy/k8s/admission-policies` (plain manifests) | cluster-scoped | none | none | `k8s/README.md` |
 | Spark History Server | `deploy/helm/spark-history` | `aml` | `spark-history.aml.localhost` (Keycloak login through oauth2-proxy) | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
 
 **Projects and namespaces.** Argo CD has two projects. `platform` holds what every project shares: Argo CD, Traefik, Keycloak and PostgreSQL

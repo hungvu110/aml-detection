@@ -17,6 +17,8 @@ spec:
         app.kubernetes.io/name: spark-history
         app.kubernetes.io/part-of: aml
     spec:
+      # The account of the identity whose MinIO key this pod uses (chart job-identities); the admission policy checks the pair.
+      serviceAccountName: {{ .Values.serviceAccountName }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 185            # the `spark` user of the official Spark image

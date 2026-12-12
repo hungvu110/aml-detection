@@ -12,6 +12,7 @@ The list of identities is in the chart's `values.yaml`; this folder has no overr
 | `svc-case` | UC5 case grouping and ranking | `svc-case` |
 | `svc-eval` | UC6 effectiveness measurement and evaluation of the models | `svc-eval` |
 | `svc-mlops` | Training sets, training, the automatic gate, model monitoring | `svc-mlops` |
+| `svc-history` | Reads the Spark event logs (the Spark History Server, not a job; no driver role) | `svc-history` |
 
 The account has the same name as the identity, which is also its user name in MinIO, Postgres, UC and Keycloak (doc 06 s2.2). Each carries the label
 `aml.dev/machine-identity` and the annotation `aml.dev/runs`. Each is bound to the role `spark-driver`, which lets a driver create, read and delete the
@@ -23,10 +24,11 @@ Use it in a SparkApplication as `spec.driver.serviceAccount: svc-detect`, togeth
 ## What this does and does not enforce
 
 - **Done:** every job can run under its own account, and the shared account `spark-operator-spark` no longer exists, so no job runs under a shared one.
-- **Not enforced yet: the link between an account and its MinIO key.** Doc 08 says the keys are "bound to that identity". Kubernetes lets any pod of the namespace read any key
-  of `minio-users` through `secretKeyRef`, whatever its account is, so a job spec could still name another identity's key. The bound is by convention until an admission policy
-  (a `ValidatingAdmissionPolicy`, available on this cluster, v1.34) refuses a pod whose account `svc-X` references a key other than `X`. Doc 06 test T1 (a detection identity reading labels) is
-  held by the MinIO policy of the key, not by Kubernetes.
+- **Enforced: the link between an account and its MinIO key.** The admission policy `minio-secrets` (`deploy/k8s/admission-policies`, Application `admission-policies`, wave 6)
+  refuses, in the namespace `aml`, a pod that uses the MinIO key of another identity: a pod under `svc-X` may read from `minio-users` only the key `X`, through `env.valueFrom.secretKeyRef`;
+  `envFrom` or a volume of the whole Secret, and any other account (including `default`), are refused. `minio-root` is for the MinIO pods (`minio-sa`) only.
+  The Spark Operator then fails to create the driver pod (the SparkApplication ends in `FAILED`/`SUBMISSION_FAILED`). Doc 06 test T25. Whoever can change or delete the policy
+  (cluster admin, project `platform`) can still bypass it.
 - **The role is wide inside `aml`.** Kubernetes cannot say "only the pods of this job", so a driver can delete any pod of the namespace, including MinIO. That is how Spark on Kubernetes works.
   A separate namespace for jobs would remove it; it is not done.
-- **No account yet for** `svc-metadata` (the `metadata_sync` DAG), `svc-history` (the History Server uses the default account) and the other MinIO accounts: doc 08 s3.2 lists six.
+- **No account yet for** `svc-metadata` (the `metadata_sync` DAG) and the other MinIO accounts: doc 08 s3.2 lists six. `svc-history` exists only because the policy needs the History Server to run under its own account.
