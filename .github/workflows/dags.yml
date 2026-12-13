@@ -1,0 +1,26 @@
+name: dags
+# The DAGs reach the cluster straight from main (git-sync), so a pull request must show that they still parse.
+on:
+  pull_request:
+    paths: ["dags/**", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+  push:
+    branches: [main]
+    paths: ["dags/**", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests of the base SparkApplication
+        run: python3 -m unittest discover -s dags/tests
+      - name: Build the Airflow image
+        run: docker build -t aml-airflow:check deploy/images/airflow
+      - name: Every DAG file imports
+        run: |
+          docker run --rm -v "$PWD/dags:/opt/airflow/dags:ro" -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/opt/airflow/dags --entrypoint python aml-airflow:check -c '
+          from airflow.dag_processing.dagbag import DagBag
+          bag = DagBag("/opt/airflow/dags", include_examples=False)
+          print(sorted(bag.dags), bag.import_errors)
+          raise SystemExit(1 if bag.import_errors or not bag.dags else 0)'

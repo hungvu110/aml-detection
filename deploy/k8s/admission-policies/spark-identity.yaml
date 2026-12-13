@@ -1,0 +1,45 @@
+# A job identity may only submit a SparkApplication that runs as itself (doc 08 s3.2). The Airflow task pod of a DAG runs as svc-X
+# and may create SparkApplications; without this, it could name svc-pipeline as the driver's account and read its data, and
+# the pod policy minio-secrets would not see anything wrong (the pod would have the matching key).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: spark-identity
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["sparkoperator.k8s.io"]
+        apiVersions: ["v1beta2"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["sparkapplications", "scheduledsparkapplications"]
+  matchConditions:
+    - name: requester-is-a-job-identity
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:aml:svc-')"
+  validations:
+    - expression: >-
+        has(object.spec.driver) && has(object.spec.driver.serviceAccount) &&
+        'system:serviceaccount:aml:' + object.spec.driver.serviceAccount == request.userInfo.username
+      message: "A job identity may only run a SparkApplication whose driver uses its own ServiceAccount."
+    - expression: "!has(object.spec.sparkConf) || !object.spec.sparkConf.exists(k, k.contains('authenticate') || k.contains('podTemplate'))"
+      message: "sparkConf of a job identity cannot set the account of a pod or a pod template."
+    - expression: >-
+        (!has(object.spec.driver) || !has(object.spec.driver.template)) &&
+        (!has(object.spec.executor) || !has(object.spec.executor.template))
+      message: "A job identity cannot give a pod template for the driver or the executors."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: spark-identity-aml
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  policyName: spark-identity
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: aml
