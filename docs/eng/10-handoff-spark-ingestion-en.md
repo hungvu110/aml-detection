@@ -7,7 +7,7 @@ Facts below were read from the repository, the cluster and the data on that day.
 
 Write the landing → bronze Spark job (design: document 08 sections 2.2, 2.3, 3.1, 3.2; model: document 03), package it, and run it from Airflow.
 
-Agreed with the project owner: **start with `bronze.trans` (IBM), one day of data of the variant `HI-Small`**, prove it end to end, then `bronze.tx_log` (AMLGentex), then the schedule and catch-up.
+**Start with `bronze.trans` (IBM), one day of the variant `HI-Small`**, prove it end to end, then the schedule and catch-up, then `bronze.tx_log` (AMLGentex). The owner's decisions are in section 7.
 
 ```
 DAG (day D): wait for the manifest of D -> SparkKubernetesOperator -> SparkApplication (PySpark, identity svc-pipeline)
@@ -115,28 +115,34 @@ Static sets (`accounts`, `patterns`, the name seeds, ...) sit under the first da
 2. Bronze gate before writing: row count and sha256 of each file match the manifest; every row's `business_date` is D.
 3. Overwrite day D, never append.
 
-## 7. Open points to settle while implementing
+## 7. Decisions of the owner (13 Dec 2026) and what is still open
 
-1. **Three IBM variants share one table and one partition `ingest_date`.** `replaceWhere "ingest_date = D"` for one variant would delete the other two. Either load all variants of a day in one job, or use
-   `replaceWhere "ingest_date = D AND variant = 'V'"`. Neither is tried.
-2. **The contract lacks `run_id` and `loaded_at`,** which document 08 asks for. Adding them changes an existing table, which `schema_apply` refuses; the tables are still empty, so an admin can drop the registration and the
-   log and let the DAG recreate them. Decide before loading data.
-3. **Timestamps:** the file's `Timestamp` has no time zone, which Spark 3.5 reads as `timestamp_ntz`; the table column is `timestamp`. Set the session time zone to UTC, cast, and check the values after writing. Not tried.
-4. **Disk space.** MinIO has six 10 GiB drives with erasure coding 3+3, so about 30 GiB of usable space (estimate), and landing already uses 13 GiB. `HI-Small` fits easily; loading both `Large` variants into bronze,
-   then silver, will probably not. Measure the size of one day before any backfill.
-5. **Where the code lives and how it gets into the image.** `ingestion/` is meant to hold it (a uv workspace member `aml_ingestion` with tests, see its README). The image is built from the context `deploy/images/spark`
-   only, so either the build context and the paths of the workflow `spark-image` change, or the job file moves under that folder. The owner was told the code would be baked into the image.
-6. **Data quality** beyond the manifest check (GX suites from the contracts) does not exist yet.
-7. **UC token** lasts 24 hours and is not renewed.
+**Decided. Do these before writing the job.**
 
-## 8. Suggested order
+1. **`variant` becomes a partition column** of `bronze.trans`: partitioned by `(ingest_date, variant)`, and a job overwrites exactly its own pair (`replaceWhere "ingest_date = D AND variant = 'V'"`). This departs from document 03 (partition `ingest_date` only): update it.
+2. **Add `run_id` and `loaded_at`** (document 08 section 2.3) to both contracts now.
+   *How, for 1 and 2:* edit the contracts, run `governance/ddl.py`, and recreate the two tables while they are **empty**. `schema_apply` never alters a table, so first remove, for each, the registration (UC admin token) and the folder
+   `_delta_log` under `s3://aml-bronze/<table>/<source>`, then run the DAG. Tell the owner what will be deleted before doing it. `governance/ddl.py` supports several partition columns through `partitionKeyPosition`.
+3. **The code lives in `ingestion/`** (uv workspace member `aml_ingestion` with tests) and is **built into the image `aml-spark`**. The build context and the paths of the workflow `spark-image` must change for that.
+4. **Make room first, then load all three variants.** What was found when checking: the 10 GiB of the MinIO volumes is **not enforced** on Docker Desktop. All six drives are folders on the one disk of the Docker VM
+   (94 GB, 36 GB free on 13 Dec; MinIO used 4.4 GB on each drive, about 26 GB raw for 13 GiB of data, erasure coding 3+3). Adding a MinIO pool would add **no** space. The way to grow is to raise the disk limit of Docker Desktop
+   (Settings, Resources), which **the owner does**. Estimate, not measured: bronze of everything needs about as much as landing (26 GB raw), and silver at least that again, so ask for a disk of 200 GB or more before loading the `Large` variants.
+   `HI-Small` fits today.
 
-1. Decide points 1, 2 and 5 with the owner.
-2. Write the mapping and the gate as plain functions with tests first (PySpark locally), then the job's entry point.
-3. Put it into the image; run it by hand for `HI-Small`, `2022-09-01`, with a `SparkApplication` built by `spark_application`. Check the row count (1,114,921), a sample of `ts` and amounts, and that running it twice
-   gives the same count.
-4. Add the DAG (manifest sensor, then the job), run it from Airflow, look at it in the History Server.
-5. Then `tx_log`, then catch-up.
+**Still open.**
+
+- **Timestamps:** the file's `Timestamp` has no time zone, which Spark 3.5 reads as `timestamp_ntz`; the table column is `timestamp`. Set the session time zone to UTC, cast, and check the values after writing. Not tried.
+- **Data quality** beyond the manifest check (GX suites from the contracts) does not exist yet.
+- **UC token** lasts 24 hours and is not renewed.
+- `replaceWhere` through a Unity Catalog table name is not tried.
+
+## 8. Order
+
+1. Contracts: `variant` partition, `run_id`, `loaded_at`; recreate the two empty tables (section 7).
+2. Mapping and gate as plain functions with tests first (PySpark locally) in `ingestion/`, then the job's entry point; put it into the image.
+3. Run it by hand for `HI-Small`, `2022-09-01`, with a `SparkApplication` built by `spark_application`. Check the row count (1,114,921), a sample of `ts` and amounts, and that running it twice gives the same count.
+4. Add the DAG (manifest sensor, then the job), run it from Airflow, look at it in the History Server; catch up `HI-Small`; measure the size on disk.
+5. Once the owner has enlarged the disk: the `Large` variants. Then `tx_log`.
 
 ## 9. Elsewhere in the project (not part of this task)
 
