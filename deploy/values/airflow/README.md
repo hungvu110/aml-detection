@@ -42,6 +42,11 @@ Each DAG runs as one machine identity: its task pods (`executor_config` with `se
 - **The Airflow scheduler chooses the account of a task pod from the DAG code.** Whoever can change `dags/` on `main` can run as any identity: protect that branch (doc 06 section 6.2).
 - A new DAG copies `dags/spark_smoke.py`: set `IDENTITY`, build the job with `spark_application(...)`, use the pool `spark`.
 
+## Tables (`schema_apply`)
+
+The DAG `schema_apply` (daily, or by hand) creates in Unity Catalog the tables of `contracts/` that do not exist: see `contracts/README.md`. It runs as `svc-schema`, which can create tables and nothing else.
+New DAGs are paused when they first appear: unpause it once.
+
 ## Not done yet
 
 - No DAG of doc 08 section 3.1 exists (`aml_daily`, ...): there is no pipeline code in the repository. `spark_smoke` (SparkPi, run by hand) proves the path.

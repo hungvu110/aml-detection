@@ -308,6 +308,13 @@
       "enabled": true,
       "email": "svc-history@aml.local",
       "emailVerified": true
+    },
+    {
+      "username": "service-account-svc-schema",
+      "serviceAccountClientId": "svc-schema",
+      "enabled": true,
+      "email": "svc-schema@aml.local",
+      "emailVerified": true
     }
   ],
   "clients": [
@@ -530,6 +537,20 @@
       "attributes": {
         "post.logout.redirect.uris": "https://airflow.aml.localhost/*"
       }
+    },
+    {
+      "clientId": "svc-schema",
+      "name": "svc-schema",
+      "description": "Creates the tables of the data contracts (dags/schema_apply.py)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_SVC_SCHEMA}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ]
 }

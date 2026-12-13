@@ -45,6 +45,9 @@
   ],
   "svc-history": [
    "svc-history@aml.local"
+  ],
+  "svc-schema": [
+   "svc-schema@aml.local"
   ]
  },
  "grants": [
@@ -445,6 +448,35 @@
    "schema": "*",
    "privileges": [
     "SELECT"
+   ]
+  },
+  {
+   "role": "svc-schema",
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm",
+    "aml_labels",
+    "aml_shared",
+    "aml_analysis"
+   ],
+   "schema": "*",
+   "privileges": [
+    "CREATE_TABLE",
+    "READ_METADATA"
+   ]
+  }
+ ],
+ "location_grants": [
+  {
+   "role": "svc-schema",
+   "locations": [
+    "aml-bronze",
+    "aml-lake",
+    "aml-labels",
+    "aml-config"
+   ],
+   "privileges": [
+    "CREATE_EXTERNAL_TABLE"
    ]
   }
  ]

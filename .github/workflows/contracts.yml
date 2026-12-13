@@ -1,0 +1,23 @@
+name: contracts
+# Doc 08 s8.2: the contracts are linted, and the committed table definitions are exactly what they give.
+on:
+  pull_request:
+    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", ".github/workflows/contracts.yml"]
+  push:
+    branches: [main]
+    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", ".github/workflows/contracts.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Lint the contracts (ODCS)
+        run: |
+          for f in contracts/*/*.odcs.yaml; do uvx --from datacontract-cli datacontract lint "$f"; done
+      - name: Tests of the generator
+        run: uv run --with pyyaml python -m unittest discover -s governance/tests
+      - name: The committed definitions match the contracts
+        run: uv run --with pyyaml python governance/ddl.py --check

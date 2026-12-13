@@ -48,7 +48,7 @@ for ns in "$AML" "$PLATFORM" "$ARGOCD"; do kubectl get ns "$ns" >/dev/null 2>&1 
 # ---- aml: MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
 kubectl -n "$AML" get secret minio-root >/dev/null 2>&1 ||
   kubectl -n "$AML" create secret generic minio-root --from-literal=rootUser=minio-admin --from-literal=rootPassword="$(pw)" >/dev/null
-ensure_keys "$AML" minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync svc-uc
+ensure_keys "$AML" minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync svc-uc svc-schema
 ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs the session cookie of the Spark History login
 
 # ---- platform: PostgreSQL (one password per database; the key is the database name)
@@ -62,7 +62,7 @@ ensure_keys "$PLATFORM" keycloak-users \
   PW_PLATFORMADMIN1 PW_PLATFORMVIEWER1
 ensure_keys "$PLATFORM" keycloak-clients \
   CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS \
-  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG CLIENT_AIRFLOW
+  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG CLIENT_AIRFLOW CLIENT_SVC_SCHEMA
 
 # ---- the applications that sign in through Keycloak get their client secret in their own namespace
 copy_key "$PLATFORM" keycloak-clients CLIENT_SPARK_HISTORY "$AML" spark-history-oidc client-secret
@@ -89,7 +89,7 @@ ensure_keys "$AML" airflow-jwt jwt-secret                                       
 copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW "$AML" airflow-keycloak clientSecret
 # ---- the Spark jobs that use Unity Catalog by name sign in as their identity: the client secret of each, one key per identity.
 # The admission policy lets a pod read only the key of its own ServiceAccount.
-for id in svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops; do
+for id in svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-schema; do
   copy_key "$PLATFORM" keycloak-clients "CLIENT_$(echo "$id" | tr 'a-z-' 'A-Z_')" "$AML" uc-clients "$id"
 done
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
