@@ -5,7 +5,7 @@ airflow:
   airflowVersion: "3.2.2"
   defaultAirflowRepository: ghcr.io/hungvu110/aml-airflow # deploy/images/airflow: official image + Keycloak provider
   # Written by the workflow airflow-image after each build.
-  defaultAirflowTag: sha-937601b
+  defaultAirflowTag: sha-76d040e
   executor: KubernetesExecutor # doc 08 s2: one pod per task, under the ServiceAccount of the identity of the DAG
   # The shared PostgreSQL of the platform holds the metadata (database `airflow`); no Redis, no statsd.
   postgresql: {enabled: false}
