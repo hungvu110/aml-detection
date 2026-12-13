@@ -2,31 +2,27 @@
 # The defaults are in upstream-values.yaml (untouched); only what differs is here.
 
 airflowVersion: "3.2.2"
-defaultAirflowRepository: ghcr.io/hungvu110/aml-airflow     # deploy/images/airflow: official image + Keycloak provider
+defaultAirflowRepository: ghcr.io/hungvu110/aml-airflow # deploy/images/airflow: official image + Keycloak provider
 # Written by the workflow airflow-image after each build.
-defaultAirflowTag: latest
-
-executor: KubernetesExecutor       # doc 08 s2: one pod per task, under the ServiceAccount of the identity of the DAG
-
+defaultAirflowTag: sha-937601b
+executor: KubernetesExecutor # doc 08 s2: one pod per task, under the ServiceAccount of the identity of the DAG
 # The shared PostgreSQL of the platform holds the metadata (database `airflow`); no Redis, no statsd.
-postgresql: { enabled: false }
-redis: { enabled: false }
-statsd: { enabled: false }
+postgresql: {enabled: false}
+redis: {enabled: false}
+statsd: {enabled: false}
 data:
-  metadataSecretName: airflow-metadata          # Secrets made by deploy/scripts/create-secrets.sh
+  metadataSecretName: airflow-metadata # Secrets made by deploy/scripts/create-secrets.sh
 fernetKeySecretName: airflow-fernet-key
 apiSecretKeySecretName: airflow-api-secret-key
 jwtSecretName: airflow-jwt
-
 # Users come from Keycloak, so no local user. Under Argo CD the migration runs as a sync hook, not as a Helm hook.
-createUserJob: { enabled: false }
+createUserJob: {enabled: false}
 migrateDatabaseJob:
   useHelmHooks: false
   applyCustomEnv: false
-  jobAnnotations: { argocd.argoproj.io/hook: Sync }
-
+  jobAnnotations: {argocd.argoproj.io/hook: Sync}
 dags:
-  gitSync:                          # the folder dags/ of this repository (public, so no credential)
+  gitSync: # the folder dags/ of this repository (public, so no credential)
     enabled: true
     repo: https://github.com/hungvu110/aml-detection.git
     branch: main
@@ -34,13 +30,11 @@ dags:
     rev: HEAD
     depth: 1
     subPath: dags
-
 logs:
-  persistence:                      # task pods are deleted when they end; their logs stay here (one node, so RWX works on hostpath)
+  persistence: # task pods are deleted when they end; their logs stay here (one node, so RWX works on hostpath)
     enabled: true
     size: 5Gi
     storageClassName: hostpath
-
 config:
   core:
     auth_manager: airflow.providers.keycloak.auth_manager.keycloak_auth_manager.KeycloakAuthManager
@@ -50,13 +44,11 @@ config:
   keycloak_auth_manager:
     client_id: airflow
     realm: aml
-    server_url: https://keycloak.platform.localhost      # resolves to Traefik inside the cluster (deploy/scripts/patch-coredns.sh)
-
+    server_url: https://keycloak.platform.localhost # resolves to Traefik inside the cluster (deploy/scripts/patch-coredns.sh)
 secret:
   - envName: AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_SECRET
     secretName: airflow-keycloak
     secretKey: clientSecret
-
 env:
   # The image of the Spark jobs of the DAGs, until the shared image of doc 08 s3.2 exists.
   - name: AML_SPARK_IMAGE
@@ -66,41 +58,38 @@ env:
   # Keycloak's certificate is signed by the local CA (ConfigMap airflow-trust, deploy/k8s/airflow/trust.yaml).
   - name: REQUESTS_CA_BUNDLE
     value: /etc/aml-ca/ca.crt
-
 volumes:
   - name: aml-ca
-    configMap: { name: airflow-trust }
+    configMap: {name: airflow-trust}
 volumeMounts:
-  - { name: aml-ca, mountPath: /etc/aml-ca, readOnly: true }
-
+  - {name: aml-ca, mountPath: /etc/aml-ca, readOnly: true}
 ingress:
   apiServer:
     enabled: true
     ingressClassName: traefik
     hosts:
       - name: airflow.aml.localhost
-        tls: { enabled: true, secretName: aml-local-tls }
+        tls: {enabled: true, secretName: aml-local-tls}
     annotations:
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
-
 # Sized for a laptop (doc 08 s10: about 2 GB for Airflow).
 apiServer:
   resources:
-    requests: { cpu: 100m, memory: 512Mi }
-    limits: { cpu: "1", memory: 1536Mi }
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1536Mi}
 scheduler:
   resources:
-    requests: { cpu: 100m, memory: 384Mi }
-    limits: { cpu: "1", memory: 1Gi }
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {cpu: "1", memory: 1Gi}
 dagProcessor:
   resources:
-    requests: { cpu: 50m, memory: 256Mi }
-    limits: { cpu: 500m, memory: 768Mi }
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 768Mi}
 triggerer:
   resources:
-    requests: { cpu: 50m, memory: 256Mi }
-    limits: { cpu: 500m, memory: 768Mi }
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 768Mi}
 workers:
   resources:
-    requests: { cpu: 50m, memory: 256Mi }
-    limits: { cpu: "1", memory: 768Mi }
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
