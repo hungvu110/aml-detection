@@ -87,6 +87,11 @@ kubectl -n "$AML" get secret airflow-fernet-key >/dev/null 2>&1 ||              
 ensure_keys "$AML" airflow-api-secret-key api-secret-key
 ensure_keys "$AML" airflow-jwt jwt-secret                                          # signs the tokens of the task pods
 copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW "$AML" airflow-keycloak clientSecret
+# ---- the Spark jobs that use Unity Catalog by name sign in as their identity: the client secret of each, one key per identity.
+# The admission policy lets a pod read only the key of its own ServiceAccount.
+for id in svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops; do
+  copy_key "$PLATFORM" keycloak-clients "CLIENT_$(echo "$id" | tr 'a-z-' 'A-Z_')" "$AML" uc-clients "$id"
+done
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 

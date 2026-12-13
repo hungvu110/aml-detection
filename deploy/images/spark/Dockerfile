@@ -11,7 +11,7 @@ RUN /opt/spark/bin/spark-submit --conf spark.jars.ivy=/tmp/ivy \
 # the one source file that is patched, exactly the released one
 ADD --checksum=sha256:8993eadb7fb4c8dc0e409e273e43403060ee27a66262b3efc09be7e1b9b2b85f \
     https://raw.githubusercontent.com/unitycatalog/unitycatalog/v0.2.0/connectors/spark/src/main/scala/io/unitycatalog/spark/UCSingleCatalog.scala /src/
-COPY patch_connector.py CredentialPropsCheck.scala /src/
+COPY patch_connector.py CredentialPropsCheck.scala AmlUcToken.scala AmlUcTokenCheck.scala /src/
 # only to compile that file (Azure and GCS classes it mentions, "provided" in the connector's build); not copied into the image
 ADD --checksum=sha256:8b1ab369737e9a2cf3251a7c1fb6f6176db6aee21df1ea4a810c317b190d036d \
     https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-azure/3.4.0/hadoop-azure-3.4.0.jar /compile-only/
@@ -31,9 +31,11 @@ fi
 
 python3 /src/patch_connector.py /src/UCSingleCatalog.scala
 cp="$cp$(ls /compile-only/*.jar | tr '\n' ':')"
-scalac -d /tmp/classes /src/UCSingleCatalog.scala
+scalac -d /tmp/classes /src/UCSingleCatalog.scala /src/AmlUcToken.scala
 jar uf "$jar" -C /tmp/classes .
 java -ea -cp "/tmp/check:$cp" CredentialPropsCheck
+scalac -d /tmp/check -classpath "$cp$jar" /src/AmlUcTokenCheck.scala
+java -ea -cp "/tmp/check:$jar:$cp" AmlUcTokenCheck
 
 # only what Spark does not bring itself: two versions of one library on the class path is asking for trouble
 mkdir /out
@@ -48,4 +50,5 @@ EOF
 FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu
 USER root
 COPY --from=build /out/ /opt/spark/jars/
+COPY uc_smoke.py /opt/aml/uc_smoke.py
 USER 185

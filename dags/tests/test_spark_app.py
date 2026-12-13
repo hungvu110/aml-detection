@@ -10,7 +10,7 @@ from aml_common.spark_app import IDENTITIES, spark_application  # noqa: E402
 
 def build(identity="svc-pipeline", **overrides):
     args = {"name": "spark-smoke-sparkpi-{{ ds_nodash }}", "identity": identity, "main_class": "org.example.Main",
-            "jar": "local:///opt/app.jar"}
+            "main_file": "local:///opt/app.jar"}
     return spark_application(**{**args, **overrides})
 
 
@@ -45,6 +45,26 @@ class SparkApplicationTest(unittest.TestCase):
         with_extra = build(spark_conf={"spark.sql.shuffle.partitions": "8"})
         self.assertEqual(with_extra["spec"]["sparkConf"]["spark.sql.shuffle.partitions"], "8")
         self.assertNotIn("spark.sql.shuffle.partitions", build()["spec"]["sparkConf"])
+
+    def test_a_catalog_job_signs_in_with_the_client_of_its_own_identity(self):
+        app = build("svc-detect", catalogs=("aml_ibm",))
+        conf, driver = app["spec"]["sparkConf"], app["spec"]["driver"]
+        self.assertEqual(conf["spark.sql.catalog.aml_ibm"], "io.unitycatalog.spark.UCSingleCatalog")
+        self.assertEqual(conf["spark.sql.catalog.aml_ibm.uri"], "http://unitycatalog-server.aml.svc.cluster.local:8080")
+        self.assertIn({"name": "UC_OAUTH_CLIENT_ID", "value": "svc-detect"}, driver["env"])
+        self.assertEqual(driver["envSecretKeyRefs"]["UC_OAUTH_CLIENT_SECRET"], {"name": "uc-clients", "key": "svc-detect"})
+        # no token and no secret value anywhere in the spec, and executors do not sign in
+        self.assertFalse(any("token" == key.rsplit(".", 1)[-1] for key in conf))
+        self.assertNotIn("UC_OAUTH_CLIENT_SECRET", app["spec"]["executor"]["envSecretKeyRefs"])
+
+    def test_a_job_without_catalogs_gets_no_client_secret(self):
+        self.assertNotIn("UC_OAUTH_CLIENT_SECRET", build()["spec"]["driver"]["envSecretKeyRefs"])
+
+    def test_scala_and_python_jobs(self):
+        self.assertEqual(build()["spec"]["type"], "Scala")
+        python = build(main_class=None, main_file="local:///opt/aml/uc_smoke.py")["spec"]
+        self.assertEqual((python["type"], python["pythonVersion"]), ("Python", "3"))
+        self.assertNotIn("mainClass", python)
 
     def test_the_six_job_identities(self):
         self.assertEqual(IDENTITIES, ("svc-pipeline", "svc-detect", "svc-screen", "svc-case", "svc-eval", "svc-mlops"))

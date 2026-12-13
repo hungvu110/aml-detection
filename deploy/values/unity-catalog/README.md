@@ -66,4 +66,4 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 - **The database exists only if it was created.** The init script of PostgreSQL runs on an empty data directory only; on a running cluster create it by hand (role and database `unitycatalog`, password from `postgres-users`).
 - **The token key is generated once** by `deploy/scripts/create-secrets.sh`. With `jwtKeypairSecret.create: true` the chart would make a new one on every render under Argo CD and all tokens would stop working.
 - **Spark needs the patched connector** (`deploy/images/spark`): the released 0.2.0 expects temporary S3 keys and this server gives only the endpoint (`awsCredentials` is null). With the patch, reading and writing a table through UC works (doc 08 s3.5);
-  a job still needs a UC token in `spark.sql.catalog.<catalog>.token`, and how it gets one is open.
+  a job built with `spark_application(catalogs=[...])` signs in by itself (client credentials of its identity, Secret `uc-clients`), so no token is written in the job.

@@ -45,6 +45,6 @@ Each DAG runs as one machine identity: its task pods (`executor_config` with `se
 ## Not done yet
 
 - No DAG of doc 08 section 3.1 exists (`aml_daily`, ...): there is no pipeline code in the repository. `spark_smoke` (SparkPi, run by hand) proves the path.
-- The Spark image of the jobs (`deploy/images/spark`) has Delta, S3A and the patched UC connector, not yet the OPA extension, the DataHub plugin or GX. The base template does not configure a UC catalog: a job would also need a UC token.
+- The Spark image of the jobs (`deploy/images/spark`) has Delta, S3A and the patched UC connector, not yet the OPA extension, the DataHub plugin or GX. A job that uses Unity Catalog by name passes `catalogs=("aml_ibm",)` to `spark_application`: the driver then signs in as its identity (Secret `uc-clients`), and no token appears in the job.
 - No alert on failure, and no link to the History Server in it (doc 08 section 3.6).
 - git-sync needs the internet when a pod starts: offline, DAGs are not loaded and task pods do not start.
