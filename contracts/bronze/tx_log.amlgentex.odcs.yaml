@@ -1,0 +1,131 @@
+apiVersion: v3.0.2
+kind: DataContract
+id: bronze.tx_log
+name: bronze_tx_log
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: Raw transactions of the AMLGentex generator, as received; holds the label columns, so bronze is sealed.
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: tx_log
+  physicalName: tx_log
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: step
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Day index, counted from 0
+  - name: type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: TRANSFER, CASH, income, spending, opening balance
+  - name: amount
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Amount
+  - name: name_orig
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Sending account id
+  - name: name_dest
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Receiving account id
+  - name: bank_orig
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The sending bank; the value source means outside the system
+  - name: bank_dest
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The receiving bank; the value sink means outside the system
+  - name: days_in_bank_orig
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Age of the sending account
+  - name: days_in_bank_dest
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Age of the receiving account
+  - name: phone_changes_orig
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: How many times the sender changed phone number
+  - name: phone_changes_dest
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: How many times the receiver changed phone number
+  - name: oldbalance_orig
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Balance of the sender before the transaction
+  - name: newbalance_orig
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Balance of the sender after the transaction
+  - name: oldbalance_dest
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Balance of the receiver before the transaction
+  - name: newbalance_dest
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Balance of the receiver after the transaction
+  - name: is_sar
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: LABEL
+    classification: C5
+  - name: pattern_id
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: 'LABEL: laundering case id'
+    classification: C5
+  - name: model_type
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: 'LABEL: 1-8 laundering, 10-15 legitimate'
+    classification: C5
+  - name: shard_id
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: The shard that generated this row
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Path to the source file
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Ingest date
+    partitioned: true
+    partitionKeyPosition: 1

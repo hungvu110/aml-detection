@@ -145,6 +145,7 @@ users:
   - { accessKey: validator-app, existingSecret: minio-users, existingSecretKey: validator-app, policy: validator-app }
   - { accessKey: access-sync,  existingSecret: minio-users, existingSecretKey: access-sync,  policy: access-sync }
   - { accessKey: svc-uc,       existingSecret: minio-users, existingSecretKey: svc-uc,       policy: svc-uc }
+  - { accessKey: svc-schema,   existingSecret: minio-users, existingSecretKey: svc-schema,   policy: svc-schema }
 
 # Policies follow doc 06 s4.2 (machine matrix) and s7.2. Table prefixes follow the doc 7.2 sample:
 # aml-lake/{silver,features,ml,aml_analysis}/... and aml-lake/gold/<table>/... Deny always beats Allow.
@@ -220,6 +221,12 @@ policies:
       - { actions: [s3:ListBucket], resources: [arn:aws:s3:::aml-sparklogs], conditions: [{ StringLike: '"s3:prefix": ["events", "events/*"]' }] }
       - { actions: *read, resources: [arn:aws:s3:::aml-sparklogs/events, arn:aws:s3:::aml-sparklogs/events/*] }
       - { effect: Deny, actions: *all, resources: [arn:aws:s3:::aml-labels, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-lake/*] }
+
+  - name: svc-schema            # creates tables from the contracts: writes the FIRST commit of a Delta log, reads no data file
+    statements:
+      - { actions: [s3:ListBucket, s3:GetBucketLocation], resources: [arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config] }
+      - actions: [s3:GetObject, s3:PutObject]
+        resources: ["arn:aws:s3:::aml-bronze/*/_delta_log/00000000000000000000.json", "arn:aws:s3:::aml-lake/*/_delta_log/00000000000000000000.json", "arn:aws:s3:::aml-labels/*/_delta_log/00000000000000000000.json", "arn:aws:s3:::aml-config/*/_delta_log/00000000000000000000.json"]
 
   - name: svc-uc                # Unity Catalog server: the key behind its external locations. It reads no object, clients use their own keys
     statements:

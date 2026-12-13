@@ -8,7 +8,8 @@
 #   input.resource = {id, type, name, parents}   parents run from the schema up to the catalog; a catalog has none
 #
 # Only the catalog, the schema and what is below a schema (table, volume, function, model) are decided by data.json. Everything
-# else (the metastore, external locations, credentials, OWNER, MANAGE, creating catalogs) is for the bootstrap admin only.
+# else (the metastore, credentials, OWNER, MANAGE, creating catalogs) is for the bootstrap admin only; external locations have
+# their own list (location_grants).
 # Column masks and row filters are not here: UC cannot carry them (doc 06 s6.6), the Spark extension does.
 package aml.uc
 
@@ -43,6 +44,16 @@ allow if {
 	not input.privilege in {"USE_CATALOG", "USE_SCHEMA"}
 	some grant in grants
 	grant_covers(grant)
+	input.privilege in grant.privileges
+}
+
+# External locations have no catalog: who may put a table on one is listed by name (data.location_grants). Only the identity that
+# creates the tables of the contracts is there.
+allow if {
+	input.resource.type == "EXTERNAL_LOCATION"
+	some grant in data.location_grants
+	grant.role in roles
+	input.resource.name in grant.locations
 	input.privilege in grant.privileges
 }
 

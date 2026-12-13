@@ -18,6 +18,7 @@ A listing is one call per item. If OPA fails or times out, UC never falls back t
 
 What the rules say, in short:
 
+- `svc-schema` (tables from the contracts) has `CREATE_TABLE`, `READ_METADATA` and, on the four storage locations (`location_grants`), `CREATE_EXTERNAL_TABLE`; no `SELECT`, no `MODIFY`.
 - The bootstrap admin of Unity Catalog (`admin`) may do everything. Nobody else gets `OWNER`, `MANAGE`, `CREATE_CATALOG` or any right on the metastore.
 - A user sees a catalog (`USE_CATALOG`) or a schema (`USE_SCHEMA`) only if some grant of its roles reaches data below it. `BROWSE` and `READ_METADATA` alone do not.
 - `SELECT`, `MODIFY` and the others need a grant that covers the catalog and the schema (`"schema": "*"` covers all of them).

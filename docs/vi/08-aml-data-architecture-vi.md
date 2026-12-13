@@ -195,6 +195,8 @@ Nguyên nhân: với đường dẫn có scheme `s3`, connector luôn xin UC kho
 
 **Đã chọn hướng 2 và kiểm chứng ngày 13/12/2026: phương án A chạy được với connector đã vá.** Image `deploy/images/spark` gồm Spark 3.5.2, Delta 3.2.1, `hadoop-aws` 3.3.4 và connector 0.2.0 thêm hai dòng: câu trả lời không có khoá tạm thì không đặt thuộc tính khoá, nên job dùng khoá MinIO của chính nó. Mọi bước ở trên đều đạt khi chạy bằng `svc-pipeline` (kể cả đọc ghi qua UC); khi chạy bằng `svc-detect`, danh tính không có quyền trên `bronze`, MinIO từ chối đường dẫn và UC (OPA) từ chối tên bảng. **Đăng nhập của job (13/12/2026):** bản vá thứ hai để connector tự lấy token khi không được cấp: client credentials của danh tính tại Keycloak, rồi đổi token ở UC. Client secret nằm trong Secret `uc-clients`, mỗi danh tính một key, và admission policy chỉ cho pod đọc key trùng ServiceAccount của nó. Sáu bước đều đạt với job dựng bằng `spark_application(catalogs=...)`, spec không chứa token nào.
 
+**Ai tạo bảng (13/12/2026).** Job không tạo. Bảng được định nghĩa bằng contract (mục 8.2); `governance/ddl.py` sinh định nghĩa và DAG `schema_apply` đăng ký những bảng còn thiếu bằng danh tính `svc-schema`: tạo Delta log rỗng trước (job không ghi theo tên được vào thư mục chưa có log, đã kiểm), rồi đăng ký. `svc-schema` được tạo và xem bảng, không có `SELECT` hay `MODIFY`, và trong MinIO chỉ ghi được commit đầu tiên của log. Bảng khác contract thì được báo, không bao giờ bị sửa. Đường dẫn suy ra từ catalog, schema và tên bảng (bronze: `s3://aml-bronze/<bảng>/<nguồn>`), nên policy MinIO vẫn áp dụng. Hiện có hai contract: `bronze.tx_log` và `bronze.trans`.
+
 ### 3.6 Theo dõi job Spark: Spark History Server
 
 *Mới, đề xuất ngày 12/12/2026.*

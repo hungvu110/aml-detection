@@ -1,0 +1,337 @@
+[
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
+  "name": "tx_log",
+  "comment": "Raw transactions of the AMLGentex generator, as received; holds the label columns, so bronze is sealed.",
+  "location": "s3://aml-bronze/tx_log/amlgentex",
+  "columns": [
+   {
+    "name": "step",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"step\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Day index, counted from 0"
+   },
+   {
+    "name": "type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "TRANSFER, CASH, income, spending, opening balance"
+   },
+   {
+    "name": "amount",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Amount"
+   },
+   {
+    "name": "name_orig",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"name_orig\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Sending account id"
+   },
+   {
+    "name": "name_dest",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"name_dest\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Receiving account id"
+   },
+   {
+    "name": "bank_orig",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_orig\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending bank; the value source means outside the system"
+   },
+   {
+    "name": "bank_dest",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_dest\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The receiving bank; the value sink means outside the system"
+   },
+   {
+    "name": "days_in_bank_orig",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"days_in_bank_orig\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Age of the sending account"
+   },
+   {
+    "name": "days_in_bank_dest",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 8,
+    "nullable": true,
+    "type_json": "{\"name\": \"days_in_bank_dest\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Age of the receiving account"
+   },
+   {
+    "name": "phone_changes_orig",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 9,
+    "nullable": true,
+    "type_json": "{\"name\": \"phone_changes_orig\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "How many times the sender changed phone number"
+   },
+   {
+    "name": "phone_changes_dest",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 10,
+    "nullable": true,
+    "type_json": "{\"name\": \"phone_changes_dest\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "How many times the receiver changed phone number"
+   },
+   {
+    "name": "oldbalance_orig",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 11,
+    "nullable": true,
+    "type_json": "{\"name\": \"oldbalance_orig\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Balance of the sender before the transaction"
+   },
+   {
+    "name": "newbalance_orig",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 12,
+    "nullable": true,
+    "type_json": "{\"name\": \"newbalance_orig\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Balance of the sender after the transaction"
+   },
+   {
+    "name": "oldbalance_dest",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 13,
+    "nullable": true,
+    "type_json": "{\"name\": \"oldbalance_dest\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Balance of the receiver before the transaction"
+   },
+   {
+    "name": "newbalance_dest",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 14,
+    "nullable": true,
+    "type_json": "{\"name\": \"newbalance_dest\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Balance of the receiver after the transaction"
+   },
+   {
+    "name": "is_sar",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_sar\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL"
+   },
+   {
+    "name": "pattern_id",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 16,
+    "nullable": true,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: laundering case id"
+   },
+   {
+    "name": "model_type",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 17,
+    "nullable": true,
+    "type_json": "{\"name\": \"model_type\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: 1-8 laundering, 10-15 legitimate"
+   },
+   {
+    "name": "shard_id",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard that generated this row"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Path to the source file"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 20,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Ingest date"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "bronze",
+  "name": "trans",
+  "comment": "Raw transactions of the IBM AML data, as received; holds the label column, so bronze is sealed.",
+  "location": "s3://aml-bronze/trans/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Which IBM variant the row came from, such as HI-Large. Rows of different variants are different universes"
+   },
+   {
+    "name": "ts",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"ts\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The original timestamp, accurate to the minute"
+   },
+   {
+    "name": "from_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"from_bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending bank"
+   },
+   {
+    "name": "from_account_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"from_account_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending account"
+   },
+   {
+    "name": "to_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"to_bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The receiving bank"
+   },
+   {
+    "name": "to_account_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"to_account_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The receiving account"
+   },
+   {
+    "name": "amount_received",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"amount_received\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Amount on the receiving side"
+   },
+   {
+    "name": "receiving_currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"receiving_currency\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Currency on the receiving side"
+   },
+   {
+    "name": "amount_paid",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount_paid\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Amount on the sending side"
+   },
+   {
+    "name": "payment_currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_currency\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Currency on the sending side"
+   },
+   {
+    "name": "payment_format",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_format\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin"
+   },
+   {
+    "name": "is_laundering",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_laundering\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL, transitive"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Ingest date"
+   }
+  ]
+ }
+]

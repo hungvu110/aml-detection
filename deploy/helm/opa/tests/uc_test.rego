@@ -78,3 +78,28 @@ test_unknown_user_gets_nothing if not ask("stranger@example.com", "USE_CATALOG",
 test_svc_history_has_no_catalog_right if not ask("svc-history@aml.local", "USE_CATALOG", catalog("aml_ibm"))
 
 test_a_decision_is_always_a_boolean if is_boolean(uc.decision.allow) with input as {"principal": {"email": "x"}, "privilege": "SELECT", "resource": {"type": "TABLE", "parents": []}}
+
+# The identity that creates tables from the contracts (dags/schema_apply.py): it may create and see tables, never read or change rows.
+external(name) := {"id": "e", "type": "EXTERNAL_LOCATION", "name": name, "parents": []}
+
+test_svc_schema_creates_tables_from_the_contracts if {
+	ask("svc-schema@aml.local", "USE_CATALOG", catalog("aml_ibm"))
+	ask("svc-schema@aml.local", "USE_SCHEMA", schema("aml_ibm", "bronze"))
+	ask("svc-schema@aml.local", "CREATE_TABLE", schema("aml_ibm", "bronze"))
+	ask("svc-schema@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-bronze"))
+	ask("svc-schema@aml.local", "READ_METADATA", table("aml_labels", "ibm", "txn_label"))
+}
+
+test_svc_schema_cannot_read_or_change_data if {
+	not ask("svc-schema@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
+	not ask("svc-schema@aml.local", "SELECT", table("aml_ibm", "bronze", "trans"))
+	not ask("svc-schema@aml.local", "MODIFY", table("aml_ibm", "bronze", "trans"))
+	not ask("svc-schema@aml.local", "CREATE_CATALOG", {"id": "m", "type": "METASTORE", "parents": []})
+	not ask("svc-schema@aml.local", "OWNER", catalog("aml_ibm"))
+}
+
+test_nobody_else_puts_a_table_on_a_storage_location if {
+	not ask("svc-pipeline@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-bronze"))
+	not ask("analyst1@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-lake"))
+	not ask("svc-schema@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-unknown"))
+}

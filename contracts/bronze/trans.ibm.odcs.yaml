@@ -1,0 +1,94 @@
+apiVersion: v3.0.2
+kind: DataContract
+id: bronze.trans
+name: bronze_trans
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: Raw transactions of the IBM AML data, as received; holds the label column, so bronze is sealed.
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: trans
+  physicalName: trans
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Which IBM variant the row came from, such as HI-Large. Rows of different variants are different universes
+  - name: ts
+    logicalType: timestamp
+    physicalType: timestamp
+    required: true
+    description: The original timestamp, accurate to the minute
+  - name: from_bank
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The sending bank
+  - name: from_account_raw
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The sending account
+  - name: to_bank
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The receiving bank
+  - name: to_account_raw
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The receiving account
+  - name: amount_received
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Amount on the receiving side
+  - name: receiving_currency
+    logicalType: string
+    physicalType: string
+    required: false
+    description: Currency on the receiving side
+  - name: amount_paid
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Amount on the sending side
+  - name: payment_currency
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Currency on the sending side
+  - name: payment_format
+    logicalType: string
+    physicalType: string
+    required: true
+    description: ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin
+  - name: is_laundering
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: LABEL, transitive
+    classification: C5
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Ingest date
+    partitioned: true
+    partitionKeyPosition: 1
