@@ -1,0 +1,11 @@
+apiVersion: v2
+name: aml-airflow
+description: The official Airflow chart, kept in Git (charts/) because the cluster cannot download it from archive.apache.org
+type: application
+version: 0.1.0
+appVersion: "3.2.2"
+dependencies:
+  # charts/airflow-1.22.0.tgz is the unchanged file published by the Apache project (deploy/values/airflow/README.md).
+  - name: airflow
+    version: 1.22.0
+    repository: https://airflow.apache.org

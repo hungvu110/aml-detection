@@ -61,7 +61,7 @@ jobs:
         with:
           ref: main
       - name: Write the new tag
-        run: yq -i '.defaultAirflowTag = strenv(TAG)' deploy/values/airflow/values.yaml
+        run: yq -i '.airflow.defaultAirflowTag = strenv(TAG)' deploy/values/airflow/values.yaml
       - name: Commit and push
         run: |
           git diff --quiet && { echo "tag already ${TAG}"; exit 0; }

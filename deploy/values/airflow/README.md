@@ -1,7 +1,7 @@
 # Airflow
 
 Orchestrates the DAGs of `dags/` (doc 08 section 3.1). https://airflow.aml.localhost , sign in through Keycloak (realm `aml`).
-Chart: the official `apache-airflow/airflow` 1.22.0 (Airflow 3.2.2), Application `deploy/argocd/apps/airflow.yaml` (project `aml`, namespace `aml`, wave 6).
+Chart: the official `apache-airflow/airflow` 1.22.0 (Airflow 3.2.2), stored in Git inside the wrapper chart `deploy/helm/airflow`, Application `deploy/argocd/apps/airflow.yaml` (project `aml`, namespace `aml`, wave 6).
 
 | Part | What |
 |---|---|
@@ -12,6 +12,13 @@ Chart: the official `apache-airflow/airflow` 1.22.0 (Airflow 3.2.2), Application
 | Logs | PVC `airflow-logs` (task pods are deleted when they end) |
 | Spark | `SparkKubernetesOperator` submits a `SparkApplication` to the Spark Operator; the base spec is `dags/aml_common/spark_app.py` |
 | Secrets | `airflow-metadata`, `airflow-fernet-key`, `airflow-api-secret-key`, `airflow-jwt`, `airflow-keycloak` (`deploy/scripts/create-secrets.sh`) |
+
+## Why the chart is in Git
+
+The index of `airflow.apache.org` points to the chart file on `archive.apache.org`, which pods of this cluster cannot connect to (the host can), so Argo CD timed out after 90 s.
+`deploy/helm/airflow/charts/airflow-1.22.0.tgz` is that file, unchanged; SHA-256 `1f7d1dfe3d58e2c54899950aba907a43625a18c8b6fb3c54760c21592129a5b6`, checked against the index.
+**To bump:** `helm pull airflow --repo https://airflow.apache.org --version <new> -d deploy/helm/airflow/charts`, delete the old file, change `Chart.yaml`, and regenerate `upstream-values.yaml`
+with `helm show values` (CI does not check that file for a chart in Git).
 
 ## After the first sync (once)
 
