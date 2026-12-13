@@ -51,9 +51,9 @@ airflow:
       secretName: airflow-keycloak
       secretKey: clientSecret
   env:
-    # The image of the Spark jobs of the DAGs, until the shared image of doc 08 s3.2 exists.
+    # The image of the Spark jobs of the DAGs (deploy/images/spark); written by the workflow spark-image after each build.
     - name: AML_SPARK_IMAGE
-      value: ghcr.io/hungvu110/aml-spark-history:sha-e4098f3
+      value: ghcr.io/hungvu110/aml-spark:latest
     - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
       value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
     # Keycloak's certificate is signed by the local CA (ConfigMap airflow-trust, deploy/k8s/airflow/trust.yaml).

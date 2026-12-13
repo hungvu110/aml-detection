@@ -16,6 +16,10 @@ BASE_CONF = {
     "spark.eventLog.dir": "s3a://aml-sparklogs/events",
     "spark.eventLog.rolling.enabled": "true",
     "spark.eventLog.compress": "true",
+    # Delta tables, and the s3:// locations that Unity Catalog stores (the libraries are in deploy/images/spark)
+    "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
+    "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
+    "spark.hadoop.fs.s3.impl": "org.apache.hadoop.fs.s3a.S3AFileSystem",
     "spark.hadoop.fs.s3a.endpoint": MINIO_ENDPOINT,
     "spark.hadoop.fs.s3a.path.style.access": "true",
     "spark.hadoop.fs.s3a.connection.ssl.enabled": "false",

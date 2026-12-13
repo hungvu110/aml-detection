@@ -193,6 +193,8 @@ Cause: the connector always asks UC for temporary S3 credentials for a location 
 | 3. Spark 4 with a newer connector (option C above) | Current versions | Gives up Spark 3.5. Not tested whether the newer connector accepts an answer without keys |
 | 4. Do not use tables by name: paths in the jobs, UC only as a catalog of metadata | Works today | UC decides nothing about the data that jobs read |
 
+**Way 2 chosen and checked on 13 Dec 2026: option A works with a patched connector.** The image `deploy/images/spark` holds Spark 3.5.2, Delta 3.2.1, `hadoop-aws` 3.3.4 and the connector 0.2.0 with two added lines: an answer without a temporary key sets no key property, so the job uses its own MinIO key. The same steps as above all pass as `svc-pipeline` (read and write through UC included); as `svc-detect`, which has no right on `bronze`, the path is refused by MinIO and the table name by UC (OPA). **Still open:** the connector takes only a static UC token, and how a job gets one is not decided.
+
 ### 3.6 Watching Spark jobs: Spark History Server
 
 *New, proposed on 12 Dec 2026.*

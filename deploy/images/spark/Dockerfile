@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1.7
+# The Spark image of the jobs (doc 08 s3.2 and s3.5): Spark 3.5.2 with Delta 3.2.1, S3A and the Unity Catalog connector 0.2.0 with one
+# patch (patch_connector.py). Still missing from the image of doc 08: the OPA extension (not written), the DataHub plugin and GX.
+FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu AS build
+USER root
+# let Spark's own resolver find the libraries and what they depend on
+RUN /opt/spark/bin/spark-submit --conf spark.jars.ivy=/tmp/ivy \
+      --packages io.delta:delta-spark_2.12:3.2.1,io.unitycatalog:unitycatalog-spark_2.12:0.2.0,org.apache.hadoop:hadoop-aws:3.3.4 \
+      --class org.apache.spark.examples.SparkPi /opt/spark/examples/jars/spark-examples_2.12-3.5.2.jar 1 >/dev/null
+
+# the one source file that is patched, exactly the released one
+ADD --checksum=sha256:8993eadb7fb4c8dc0e409e273e43403060ee27a66262b3efc09be7e1b9b2b85f \
+    https://raw.githubusercontent.com/unitycatalog/unitycatalog/v0.2.0/connectors/spark/src/main/scala/io/unitycatalog/spark/UCSingleCatalog.scala /src/
+COPY patch_connector.py CredentialPropsCheck.scala /src/
+# only to compile that file (Azure and GCS classes it mentions, "provided" in the connector's build); not copied into the image
+ADD --checksum=sha256:8b1ab369737e9a2cf3251a7c1fb6f6176db6aee21df1ea4a810c317b190d036d \
+    https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-azure/3.4.0/hadoop-azure-3.4.0.jar /compile-only/
+ADD --checksum=sha256:41535f3b072ccad3e0b917d8ac7615a8a4167c870f02e3b177c0bbc4479eeada \
+    https://repo1.maven.org/maven2/com/google/cloud/bigdataoss/util-hadoop/3.0.2/util-hadoop-3.0.2.jar /compile-only/
+RUN <<'EOF'
+set -eu
+jar=$(ls /tmp/ivy/jars/io.unitycatalog_unitycatalog-spark_2.12-0.2.0.jar)
+cp="/opt/spark/jars/*:$(ls /tmp/ivy/jars/*.jar | tr '\n' ':')"
+scalac() { java -cp "/opt/spark/jars/*" scala.tools.nsc.Main -classpath "$cp" "$@"; }
+
+mkdir -p /tmp/check /tmp/classes
+scalac -d /tmp/check /src/CredentialPropsCheck.scala
+if java -ea -cp "/tmp/check:$cp" CredentialPropsCheck >/dev/null 2>&1; then
+  echo "the unpatched connector passes the check: upstream fixed it, drop the patch"; exit 1
+fi
+
+python3 /src/patch_connector.py /src/UCSingleCatalog.scala
+cp="$cp$(ls /compile-only/*.jar | tr '\n' ':')"
+scalac -d /tmp/classes /src/UCSingleCatalog.scala
+jar uf "$jar" -C /tmp/classes .
+java -ea -cp "/tmp/check:$cp" CredentialPropsCheck
+
+# only what Spark does not bring itself: two versions of one library on the class path is asking for trouble
+mkdir /out
+for f in /tmp/ivy/jars/*.jar; do
+  name=$(basename "$f"); name=${name#*_}                       # <artifact>-<version>.jar
+  artifact=$(echo "$name" | sed -E 's/-[0-9][^-]*(-[A-Za-z]+)?\.jar$//')
+  ls /opt/spark/jars/"$artifact"-[0-9]*.jar >/dev/null 2>&1 || cp "$f" "/out/$name"
+done
+ls /out
+EOF
+
+FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu
+USER root
+COPY --from=build /out/ /opt/spark/jars/
+USER 185
