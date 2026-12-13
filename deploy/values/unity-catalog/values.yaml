@@ -53,6 +53,13 @@ server:
       server.authorization.opa.decision-url: http://opa.aml.svc.cluster.local:8181/v1/data/aml/uc/decision
       server.authorization.opa.response-timeout: PT5S
   deployment:
+    # The init container of the chart runs `apk add envsubst curl` at every start and has no `set -e`: without network (just after a
+    # restart of the cluster, or offline) it writes empty config files, succeeds, and the server crash-loops until the pod is deleted.
+    # This image already holds both tools and runs as root, as the script needs; `apk add` then changes nothing.
+    initContainer:
+      image:
+        repository: nginx
+        tag: "1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { cpu: "1", memory: 1Gi }
