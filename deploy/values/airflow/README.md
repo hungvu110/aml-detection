@@ -45,6 +45,6 @@ Each DAG runs as one machine identity: its task pods (`executor_config` with `se
 ## Not done yet
 
 - No DAG of doc 08 section 3.1 exists (`aml_daily`, ...): there is no pipeline code in the repository. `spark_smoke` (SparkPi, run by hand) proves the path.
-- The shared Spark image of doc 08 section 3.2 (Delta, UC connector, OPA extension, GX) does not exist: jobs use the History Server image (`AML_SPARK_IMAGE` in `values.yaml`), which is plain Spark 3.5.2 with S3A.
+- The Spark image of the jobs (`deploy/images/spark`) has Delta, S3A and the patched UC connector, not yet the OPA extension, the DataHub plugin or GX. The base template does not configure a UC catalog: a job would also need a UC token.
 - No alert on failure, and no link to the History Server in it (doc 08 section 3.6).
 - git-sync needs the internet when a pod starts: offline, DAGs are not loaded and task pods do not start.

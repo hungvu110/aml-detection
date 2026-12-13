@@ -193,6 +193,8 @@ Nguyên nhân: với đường dẫn có scheme `s3`, connector luôn xin UC kho
 | 3. Spark 4 với connector mới hơn (phương án C ở trên) | Phiên bản hiện hành | Bỏ Spark 3.5. Chưa thử connector mới có chấp nhận câu trả lời không có khoá hay không |
 | 4. Không dùng bảng theo tên: job dùng đường dẫn, UC chỉ làm danh mục metadata | Chạy được ngay | UC không quyết định gì về dữ liệu job đọc |
 
+**Đã chọn hướng 2 và kiểm chứng ngày 13/12/2026: phương án A chạy được với connector đã vá.** Image `deploy/images/spark` gồm Spark 3.5.2, Delta 3.2.1, `hadoop-aws` 3.3.4 và connector 0.2.0 thêm hai dòng: câu trả lời không có khoá tạm thì không đặt thuộc tính khoá, nên job dùng khoá MinIO của chính nó. Mọi bước ở trên đều đạt khi chạy bằng `svc-pipeline` (kể cả đọc ghi qua UC); khi chạy bằng `svc-detect`, danh tính không có quyền trên `bronze`, MinIO từ chối đường dẫn và UC (OPA) từ chối tên bảng. **Còn mở:** connector chỉ nhận token UC tĩnh, và chưa quyết cách một job lấy token.
+
 ### 3.6 Theo dõi job Spark: Spark History Server
 
 *Mới, đề xuất ngày 12/12/2026.*

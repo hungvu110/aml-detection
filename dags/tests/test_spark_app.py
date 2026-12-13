@@ -26,6 +26,12 @@ class SparkApplicationTest(unittest.TestCase):
         self.assertEqual(conf["spark.eventLog.enabled"], "true")
         self.assertEqual(conf["spark.eventLog.dir"], "s3a://aml-sparklogs/events")
 
+    def test_every_job_can_use_delta_tables(self):
+        conf = build()["spec"]["sparkConf"]
+        self.assertEqual(conf["spark.sql.extensions"], "io.delta.sql.DeltaSparkSessionExtension")
+        self.assertEqual(conf["spark.sql.catalog.spark_catalog"], "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        self.assertEqual(conf["spark.hadoop.fs.s3.impl"], "org.apache.hadoop.fs.s3a.S3AFileSystem")  # UC locations are s3://
+
     def test_a_job_cannot_switch_the_event_log_off(self):
         with self.assertRaises(ValueError):
             build(spark_conf={"spark.eventLog.enabled": "false"})
