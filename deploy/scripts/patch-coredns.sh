@@ -10,9 +10,9 @@
 # to ${COREDNS_BACKUP:-/dev/null}; to undo, remove the line that starts with `rewrite name regex` from the Corefile.
 set -euo pipefail
 TARGET="${TRAEFIK_SERVICE:-traefik.ingress.svc.cluster.local}"
-# A regex rewrite needs `answer name` to put the asked name back in the answer; `answer auto` only works for exact rewrites.
-ESCAPED="$(sed 's/\./\\./g' <<<"$TARGET")"
-RULE="    rewrite name regex (.*)\\.(aml|platform)\\.localhost ${TARGET} answer name ${ESCAPED} {1}.{2}.localhost"
+# `answer auto` puts the asked name back in the answer. Do not use `answer name` with {1}/{2}: those groups must come from the answer's own
+# pattern, CoreDNS rejects the whole Corefile, keeps the old one while it runs and then cannot START after the next reboot (no DNS at all).
+RULE="    rewrite name regex (.*)\\.(aml|platform)\\.localhost ${TARGET} answer auto"
 MARK='\.(aml|platform)\.localhost'
 
 current="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')"
@@ -23,6 +23,15 @@ if grep -qF "    ${RULE#    }" <<<"$current"; then
 fi
 # drop an earlier version of the rule, then add the current one right after the opening of the server block
 updated="$(grep -vF "$MARK" <<<"$current" | RULE_LINE="$RULE" awk '{print} /^\.:53 \{/ {print ENVIRON["RULE_LINE"]}')"
+# a Corefile that CoreDNS refuses only shows at its next start, so check that the running pods accept it before leaving
 kubectl -n kube-system patch configmap coredns --type merge \
   -p "$(python3 -c 'import json,sys; print(json.dumps({"data": {"Corefile": sys.stdin.read()}}))' <<<"$updated")" >/dev/null
-echo "coredns: rule set ($TARGET); reload takes up to a minute"
+kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+if ! kubectl -n kube-system rollout status deployment/coredns --timeout=90s >/dev/null; then
+  echo "coredns does not start with the new Corefile; restoring the previous one" >&2
+  kubectl -n kube-system patch configmap coredns --type merge \
+    -p "$(python3 -c 'import json,sys; print(json.dumps({"data": {"Corefile": sys.stdin.read()}}))' <<<"$current")" >/dev/null
+  kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+  exit 1
+fi
+echo "coredns: rule set ($TARGET), CoreDNS restarted and ready"
