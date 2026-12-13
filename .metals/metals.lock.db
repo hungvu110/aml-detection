@@ -1,0 +1,6 @@
+#FileLock
+#Sun Dec 13 22:24:05 ICT 2026
+hostName=localhost
+id=1a27001096182c2c4803bc61f0be9ac0ffa4727899c
+method=file
+server=localhost\:42341

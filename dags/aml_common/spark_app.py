@@ -10,6 +10,9 @@ IDENTITIES = ("svc-pipeline", "svc-detect", "svc-screen", "svc-case", "svc-eval"
 
 SPARK_VERSION = "3.5.2"
 MINIO_ENDPOINT = "http://minio.aml.svc.cluster.local:9000"
+UC_URI = "http://unitycatalog-server.aml.svc.cluster.local:8080"
+# In-cluster address of Keycloak; the tokens it issues still carry the public issuer, which is what Unity Catalog checks.
+TOKEN_URL = "http://keycloak.platform.svc.cluster.local:8080/realms/aml/protocol/openid-connect/token"
 
 BASE_CONF = {
     "spark.eventLog.enabled": "true",
@@ -41,8 +44,9 @@ def spark_application(
     *,
     name: str,
     identity: str,
-    main_class: str,
-    jar: str,
+    main_file: str,
+    main_class: str | None = None,
+    catalogs: tuple[str, ...] = (),
     arguments: list[str] | None = None,
     image: str | None = None,
     spark_conf: dict[str, str] | None = None,
@@ -52,27 +56,39 @@ def spark_application(
     executor_cores: int = 2,
     executor_memory: str = "3g",
 ) -> dict:
-    """A SparkApplication for SparkKubernetesOperator(template_spec=...). `name` may hold Jinja, for example `{{ ds_nodash }}`."""
+    """A SparkApplication for SparkKubernetesOperator(template_spec=...). `name` may hold Jinja, for example `{{ ds_nodash }}`.
+
+    `main_file` is a jar (with `main_class`) or a Python file. `catalogs` are Unity Catalog catalogs the job uses by name: the
+    driver then signs in as the identity (the connector of deploy/images/spark does it) and no token is written anywhere.
+    """
     if identity not in IDENTITIES:
         raise ValueError(f"{identity!r} is not an identity that runs jobs; use one of {IDENTITIES}")
     protected = sorted(set(spark_conf or {}) & set(BASE_CONF))
     if protected:
         raise ValueError(f"these settings belong to the base template and cannot be changed by a job: {protected}")
+    catalog_conf = {}
+    for catalog in catalogs:
+        catalog_conf[f"spark.sql.catalog.{catalog}"] = "io.unitycatalog.spark.UCSingleCatalog"
+        catalog_conf[f"spark.sql.catalog.{catalog}.uri"] = UC_URI
+    driver = {**_pod(identity, driver_cores, driver_memory), "serviceAccount": identity}
+    if catalogs:
+        driver["env"] = [*driver["env"], {"name": "UC_OAUTH_TOKEN_URL", "value": TOKEN_URL}, {"name": "UC_OAUTH_CLIENT_ID", "value": identity}]
+        driver["envSecretKeyRefs"] = {**driver["envSecretKeyRefs"], "UC_OAUTH_CLIENT_SECRET": {"name": "uc-clients", "key": identity}}
+    kind = {"type": "Scala", "mainClass": main_class} if main_class else {"type": "Python", "pythonVersion": "3"}
     return {
         "apiVersion": "sparkoperator.k8s.io/v1beta2",
         "kind": "SparkApplication",
         "metadata": {"name": name},
         "spec": {
-            "type": "Scala",
+            **kind,
             "mode": "cluster",
             "sparkVersion": SPARK_VERSION,
             "image": image or os.environ.get("AML_SPARK_IMAGE", "set-AML_SPARK_IMAGE"),
-            "mainClass": main_class,
-            "mainApplicationFile": jar,
+            "mainApplicationFile": main_file,
             "arguments": list(arguments or []),
             "restartPolicy": {"type": "Never"},
-            "sparkConf": {**BASE_CONF, **(spark_conf or {})},
-            "driver": {**_pod(identity, driver_cores, driver_memory), "serviceAccount": identity},
+            "sparkConf": {**BASE_CONF, **catalog_conf, **(spark_conf or {})},
+            "driver": driver,
             "executor": {**_pod(identity, executor_cores, executor_memory), "instances": executors},
         },
     }
