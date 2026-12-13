@@ -176,6 +176,23 @@ Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính t
 
 Ghi chú thêm: Databricks Free Edition là serverless với runtime mới, theo tôi biết là Spark 4 (chưa kiểm lại), nên code PySpark viết cho 3.5 cần tránh API đã bị bỏ ở Spark 4 để mang sang được.
 
+**Đã thử ngày 13/12/2026: phương án A thất bại với cấu hình hiện tại.** Spark 3.5.2, Delta 3.2.1, connector 0.2.0 (jar tải bằng `spark.jars.packages`, image `apache/spark:3.5.2-...-python3`, không build image), danh tính job `svc-pipeline`, server 0.8.0:
+
+| Bước | Kết quả |
+|---|---|
+| Ghi và đọc bảng Delta trên MinIO theo đường dẫn (không qua UC) | chạy được |
+| Liệt kê schema qua UC, quyền do OPA quyết định | chạy được |
+| Đọc hoặc ghi bảng qua UC | **lỗi**: `NullPointerException ... awsCredentials is null` trong `UCSingleCatalog.generateCredentialProps` |
+
+Nguyên nhân: với đường dẫn có scheme `s3`, connector luôn xin UC khoá S3 tạm và dùng luôn mà không kiểm tra; server của ta chỉ trả endpoint, không trả khoá (`static-key-vending=endpoint-only`), để mỗi job dùng khoá MinIO của chính nó. Mã của 0.2.0 và 0.2.1 giống nhau ở chỗ này, và server từ chối đường dẫn scheme `s3a` (loại mà connector sẽ không đụng tới). Các hướng còn lại (**chưa quyết**):
+
+| Hướng | Được | Mất |
+|---|---|---|
+| 1. UC cấp khoá tạm qua MinIO STS (storage credential có `role_arn`) | Không sửa connector; đúng cách UC được thiết kế; khoá ngắn hạn, giới hạn theo bảng | Khoá đứng sau UC phải đọc ghi được các bucket dữ liệu, và với truy cập qua UC thì rào chắn là UC cùng OPA thay cho policy MinIO của danh tính job (D4, tài liệu 06). Chưa thử với MinIO |
+| 2. Vá nhỏ connector: không có khoá tạm trong câu trả lời thì không đặt thuộc tính khoá | Thiết kế bảo mật giữ nguyên | Phải tự build và bảo trì jar connector. Chưa thử |
+| 3. Spark 4 với connector mới hơn (phương án C ở trên) | Phiên bản hiện hành | Bỏ Spark 3.5. Chưa thử connector mới có chấp nhận câu trả lời không có khoá hay không |
+| 4. Không dùng bảng theo tên: job dùng đường dẫn, UC chỉ làm danh mục metadata | Chạy được ngay | UC không quyết định gì về dữ liệu job đọc |
+
 ### 3.6 Theo dõi job Spark: Spark History Server
 
 *Mới, đề xuất ngày 12/12/2026.*
