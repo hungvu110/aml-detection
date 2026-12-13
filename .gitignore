@@ -80,3 +80,8 @@ coverage.xml
 .uv-cache/
 
 # Helm dependency archives (rebuilt with `helm dependency build`)
+
+# Caches that the Scala extension of the editor writes when a .scala file is opened
+.metals/
+.scala-build/
+.bsp/
