@@ -24,6 +24,7 @@ Kubernetes deployment of the platform (docs 08 s3 and platform). **Argo CD deplo
 | Admission policies | `deploy/k8s/admission-policies` (plain manifests) | cluster-scoped | none | none | `k8s/README.md` |
 | OPA | `deploy/helm/opa` | `aml` | none (`opa.aml.svc:8181`, inside the cluster) | `values/opa/values.yaml` | `values/opa/README.md` |
 | Unity Catalog | `unitycatalog-chart` 0.8.0 (OCI, Docker Hub) | `aml` | `unity-catalog.aml.localhost` (`/api`; sign-in through Keycloak) | `values/unity-catalog/values.yaml` | `values/unity-catalog/README.md` |
+| Unity Catalog UI | `deploy/helm/unity-catalog-ui` (our image) | `aml` | `unity-catalog.aml.localhost` (Keycloak sign-in) | `values/unity-catalog-ui/values.yaml` | `values/unity-catalog-ui/README.md` |
 | Spark History Server | `deploy/helm/spark-history` | `aml` | `spark-history.aml.localhost` (Keycloak login through oauth2-proxy) | `values/spark-history/values.yaml` | `values/spark-history/README.md` |
 
 **Projects and namespaces.** Argo CD has two projects. `platform` holds what every project shares: Argo CD, Traefik, Keycloak and PostgreSQL

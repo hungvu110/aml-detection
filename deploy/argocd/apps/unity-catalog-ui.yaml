@@ -1,0 +1,25 @@
+# The web UI of Unity Catalog (our image, chart deploy/helm/unity-catalog-ui). Wave 6: after the server (wave 5).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unity-catalog-ui
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/unity-catalog-ui
+    helm:
+      releaseName: unity-catalog-ui
+      valueFiles:
+        - ../../values/unity-catalog-ui/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
