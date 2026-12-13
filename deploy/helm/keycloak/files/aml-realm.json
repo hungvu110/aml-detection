@@ -485,6 +485,27 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "unity-catalog-ui",
+      "name": "Unity Catalog UI",
+      "description": "Sign-in of the web UI of Unity Catalog (deploy/images/unity-catalog-ui)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://unity-catalog.aml.localhost/*"
+      ],
+      "webOrigins": [
+        "https://unity-catalog.aml.localhost"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
     }
   ]
 }

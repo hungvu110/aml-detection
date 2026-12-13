@@ -1,0 +1,13 @@
+# Chart defaults; the image tag is in deploy/values/unity-catalog-ui/values.yaml (written by the workflow uc-ui-image).
+replicaCount: 1
+image:
+  repository: ghcr.io/hungvu110/aml-unity-catalog-ui
+  tag: ""
+  pullPolicy: IfNotPresent
+ingress:
+  host: unity-catalog.aml.localhost      # the same host as the API: /api goes to the server, the rest to these files
+  className: traefik
+  tlsSecret: aml-local-tls
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { cpu: 200m, memory: 96Mi }

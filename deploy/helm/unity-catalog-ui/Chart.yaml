@@ -1,0 +1,6 @@
+apiVersion: v2
+name: unity-catalog-ui
+description: Static UI of Unity Catalog with sign-in through Keycloak (image built from deploy/images/unity-catalog-ui)
+type: application
+version: 0.1.0
+appVersion: "0.8.0"

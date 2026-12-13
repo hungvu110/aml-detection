@@ -7,7 +7,7 @@ Application `deploy/argocd/apps/unity-catalog.yaml` (project `aml`, namespace `a
 
 | What | Value |
 |---|---|
-| Address from outside | https://unity-catalog.aml.localhost/api (the API only: the UI of the chart is off, and it only signs in through Google) |
+| Address from outside | https://unity-catalog.aml.localhost/api (the API; the web UI is `../unity-catalog-ui/README.md`, on the same host) |
 | Address inside the cluster | `http://unitycatalog-server.aml.svc:8080` |
 | Database | PostgreSQL, database and role `unitycatalog` in `postgres.platform.svc` (password: Secret `unity-catalog-db`) |
 | Sign-in | Keycloak realm `aml`, client `unity-catalog` (Secret `unity-catalog-oauth`); token signing key: Secret `unity-catalog-jwt-key` |
@@ -23,7 +23,7 @@ Application `deploy/argocd/apps/unity-catalog.yaml` (project `aml`, namespace `a
 3. The native grant commands still write records but change nothing. To change a right, edit `deploy/helm/opa/files/data.json` in a pull request.
 
 The bootstrap admin `admin` (token printed by `bin/uc-admin-token` in the pod, or signed with the key in `unity-catalog-jwt-key`) may do everything; it creates the catalogs.
-Catalog `aml_*` and the schemas of doc 08 section 3.5 are not created yet.
+The catalogs and schemas are created by the script above.
 
 ## Checked on 13 Dec 2026 (through the ingress, with real Keycloak tokens)
 
@@ -39,6 +39,16 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 
 **Not checked:** the sign-in of a person (the realm has no client with the password grant, deliberately, and the browser flow is interactive), so the rows of the nine people in `data.json` are covered by the 24 OPA tests only.
 
+## Catalogs, schemas and MinIO
+
+`python3 deploy/scripts/uc-bootstrap.py` creates, from `catalog.json`, the storage credential `minio-uc` (MinIO user `svc-uc`), the external locations `aml-bronze`, `aml-lake`, `aml-labels`,
+`aml-config` (endpoint `http://minio.aml.svc.cluster.local:9000`, path style), the catalogs of doc 08 section 4.3 and their schemas. It is idempotent and deletes nothing.
+
+- `svc-uc` can only ask where a bucket is. UC hands clients the endpoint but **no key** (`static-key-vending=endpoint-only`): each job keeps using its own MinIO key, so MinIO stays the hard boundary.
+- Tables are to be **external** tables at `s3://<bucket>/<schema>/<table>/<source>` (labels: `s3://aml-labels/<table>/...`), which is what the MinIO policies are written for. No managed storage root is set.
+- Secrets: `unity-catalog-encryption-key` encrypts the MinIO key in the database (changing it makes the credential unreadable).
+- No table exists yet, and reading or writing one through UC from Spark is still untested (doc 08 s3.5).
+
 ## Things that are easy to get wrong
 
 - **`keycloak.platform.localhost` is the pod itself unless CoreDNS is patched**, and the server must fetch the signing keys from the address in `iss`. Run `deploy/scripts/patch-coredns.sh` once per cluster:
@@ -52,4 +62,3 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 - **The database exists only if it was created.** The init script of PostgreSQL runs on an empty data directory only; on a running cluster create it by hand (role and database `unitycatalog`, password from `postgres-users`).
 - **The token key is generated once** by `deploy/scripts/create-secrets.sh`. With `jwtKeypairSecret.create: true` the chart would make a new one on every render under Argo CD and all tokens would stop working.
 - **Spark 3.5 with the 0.2.x connector against this 0.8 server is not tested yet** (doc 08 s3.5, option A). That test comes with the Spark image.
-- **No storage credentials yet.** MinIO is not registered as an external location, so tables cannot be created or read through UC until that is done.

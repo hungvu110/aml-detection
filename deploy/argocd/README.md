@@ -43,6 +43,7 @@ deploy/argocd/
     opa.yaml              OPA (rights on the catalog)  wave 4
     spark-history.yaml    Spark History Server      wave 5
     unity-catalog.yaml    Unity Catalog (OCI chart)  wave 5
+    unity-catalog-ui.yaml  Unity Catalog web UI     wave 6
     admission-policies.yaml  MinIO key admission policy  wave 6
 ```
 
