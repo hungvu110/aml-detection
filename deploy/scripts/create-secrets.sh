@@ -48,7 +48,7 @@ for ns in "$AML" "$PLATFORM" "$ARGOCD"; do kubectl get ns "$ns" >/dev/null 2>&1 
 # ---- aml: MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
 kubectl -n "$AML" get secret minio-root >/dev/null 2>&1 ||
   kubectl -n "$AML" create secret generic minio-root --from-literal=rootUser=minio-admin --from-literal=rootPassword="$(pw)" >/dev/null
-ensure_keys "$AML" minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync
+ensure_keys "$AML" minio-users svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-metadata svc-history mlflow-server validator-app access-sync svc-uc
 ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs the session cookie of the Spark History login
 
 # ---- platform: PostgreSQL (one password per database; the key is the database name)
@@ -71,6 +71,9 @@ copy_key "$PLATFORM" keycloak-clients CLIENT_ARGOCD "$ARGOCD" argocd-keycloak-oi
 copy_key "$PLATFORM" postgres-users unitycatalog "$AML" unity-catalog-db password
 copy_key "$PLATFORM" keycloak-clients CLIENT_UNITY_CATALOG "$AML" unity-catalog-oauth clientSecret
 kubectl -n "$AML" patch secret unity-catalog-oauth -p '{"stringData":{"clientId":"unity-catalog"}}' >/dev/null
+# key that encrypts the storage credentials kept in the database of Unity Catalog; changing it makes them unreadable
+kubectl -n "$AML" get secret unity-catalog-encryption-key >/dev/null 2>&1 ||
+  openssl rand -base64 32 | tr -d '\n' | kubectl -n "$AML" create secret generic unity-catalog-encryption-key --from-file=encryptionKey=/dev/stdin >/dev/null
 kubectl -n "$AML" get secret unity-catalog-jwt-key >/dev/null 2>&1 ||
   openssl genrsa 2048 2>/dev/null | kubectl -n "$AML" create secret generic unity-catalog-jwt-key --from-file=private_key.pem=/dev/stdin >/dev/null
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
