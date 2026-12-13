@@ -25,7 +25,7 @@ schema:
     required: true
     description: Which IBM variant the row came from, such as HI-Large. Rows of different variants are different universes
   - name: ts
-    logicalType: timestamp
+    logicalType: date
     physicalType: timestamp
     required: true
     description: The original timestamp, accurate to the minute
