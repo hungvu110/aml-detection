@@ -12,6 +12,7 @@ The list of identities is in the chart's `values.yaml`; this folder has no overr
 | `svc-case` | UC5 case grouping and ranking | `svc-case` |
 | `svc-eval` | UC6 effectiveness measurement and evaluation of the models | `svc-eval` |
 | `svc-mlops` | Training sets, training, the automatic gate, model monitoring | `svc-mlops` |
+| `svc-schema` | Registers the tables of the data contracts (a Python task, not Spark; no driver role) | `svc-schema` (first commit of a Delta log only) |
 | `svc-history` | Reads the Spark event logs (the Spark History Server, not a job; no driver role) | `svc-history` |
 
 The account has the same name as the identity, which is also its user name in MinIO, Postgres, UC and Keycloak (doc 06 s2.2). Each carries the label
