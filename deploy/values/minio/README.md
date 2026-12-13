@@ -31,6 +31,8 @@ On a new machine run `helm repo add minio https://charts.min.io/` and `helm repo
 
 - Re-running `helm upgrade` is safe: the bootstrap job is idempotent (users and policies are re-applied, the lifecycle rule is cleared and re-added, so there is always exactly one).
 - `helm uninstall minio -n aml` keeps the PVC and the Secrets. Deleting namespace `aml` deletes the data as well.
+- Rotating the root password: patch `rootPassword` in the Secret `minio-root`, then delete the three pods **together** (`kubectl -n aml delete pod minio-0 minio-1 minio-2`).
+  The nodes authenticate each other with the root credentials, so a rolling restart does not work. Data and the other users are not affected.
 - Adding a machine identity: add it to `USERS` in `deploy/scripts/create-secrets.sh` (the script adds the missing key and never rotates existing ones), then to `users` and `policies` in `values.yaml`.
 
 ## Endpoints

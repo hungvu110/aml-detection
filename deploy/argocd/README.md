@@ -105,12 +105,12 @@ The rights are `configs.rbac` in `deploy/values/argocd/values.yaml`. Trust the A
 deployments; but it does stop sign-in, and Keycloak is itself deployed by Argo CD, so this account is the way in to fix it.
 
 ```bash
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d   # prints the password: run it in a private terminal
+kubectl -n argocd get secret argocd-local-admin -o jsonpath='{.data.password}' | base64 -d   # prints the password: run it in a private terminal
 argocd login argocd.platform.localhost --grpc-web --username admin
 ```
 
-Do not use it every day. Change its password in User Info and keep the new one in your password manager, then delete the initial Secret
-(`kubectl -n argocd delete secret argocd-initial-admin-secret`). `--grpc-web` is needed because Traefik terminates TLS in front of the server.
+Do not use it every day. The initial password of Argo CD was replaced on 14 Dec 2026 and its Secret deleted; `argocd-local-admin` is a copy of the current password
+(Argo CD itself only keeps the hash in `argocd-secret`). If you change the password in User Info, update or delete that copy. `--grpc-web` is needed because Traefik terminates TLS in front of the server.
 
 **How Argo CD reaches Keycloak.** The issuer in every token is the public name `keycloak.platform.localhost`, and Argo CD must use that exact name. Inside a pod
 `*.localhost` is the pod's own loopback, so `global.hostAliases` maps the name to the ClusterIP of the `traefik` Service, which serves it with the wildcard certificate;
