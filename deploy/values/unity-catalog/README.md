@@ -52,6 +52,9 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 
 ## Things that are easy to get wrong
 
+- **The init container of the chart downloads its tools at every start** and ignores a failed download. After a restart of the cluster this left empty `server.properties` and
+  `hibernate.properties` (`jdbcUrl is required` in `upgrade-schema`). `values.yaml` gives it an image that already has `envsubst` and `curl`; keep that when bumping the chart.
+  The job that creates the users downloads packages too, but it runs on a sync only and retries.
 - **`keycloak.platform.localhost` is the pod itself unless CoreDNS is patched**, and the server must fetch the signing keys from the address in `iss`. Run `deploy/scripts/patch-coredns.sh` once per cluster:
   it adds a `rewrite` rule to the ConfigMap `coredns` so that `*.aml.localhost` and `*.platform.localhost` resolve to Traefik from every pod (Spark jobs need the same to ask Keycloak for a token).
   The server must also trust the local CA, and the chart has no `env` value, so `values.yaml` replaces the start command: it builds a trust store with our CA (`/trust/ca.crt`, ConfigMap
