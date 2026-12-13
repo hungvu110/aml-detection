@@ -1,4 +1,4 @@
-# Airflow (doc 08 s3.1): orchestrates the DAGs of dags/. Chart: the official one; the third source holds the CA ConfigMap.
+# Airflow (doc 08 s3.1): orchestrates the DAGs of dags/. Chart: the official one, from Git (deploy/helm/airflow); the second source holds the CA ConfigMap.
 # Wave 6: after the Spark Operator, PostgreSQL (database airflow), Keycloak and the job identities.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -10,16 +10,13 @@ metadata:
 spec:
   project: aml
   sources:
-    - repoURL: https://airflow.apache.org
-      chart: airflow
-      targetRevision: 1.22.0
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      path: deploy/helm/airflow          # wrapper around the official chart 1.22.0, which is stored in Git
       helm:
         releaseName: airflow
         valueFiles:
-          - $values/deploy/values/airflow/values.yaml
-    - repoURL: https://github.com/hungvu110/aml-detection.git
-      targetRevision: main
-      ref: values
+          - ../../values/airflow/values.yaml
     - repoURL: https://github.com/hungvu110/aml-detection.git
       targetRevision: main
       path: deploy/k8s/airflow
