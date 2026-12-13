@@ -34,6 +34,7 @@ The code that implements these documents is in the repo root (see the top-level 
 | `eng/07-aml-model-governance-en.md` | Minimal model governance: validator role and svc-mlops, 6-state lifecycle, 8-week holdout, one Postgres table (tested), negative tests |
 | `eng/08-aml-data-architecture-en.md` | Overall data architecture: ingestion (replayer), processing, storage, serving, MLOps, access control, governance + quality (DataHub, GX, ODCS), Spark monitoring (History Server), RAM budget |
 | `eng/09-aml-data-generation-plan-en.md` | Source data generation plan for a coding agent: AMLGentex, IBM, OpenSanctions, name planting, replayer, acceptance tests |
+| `eng/10-handoff-spark-ingestion-en.md` | Handoff for a new working session: what runs today and everything needed to build the Spark job that loads `aml-landing` into `bronze` (English only) |
 | `eng/AML_data_model_EN.xlsx` | The same 5 sheets, in English (493 dictionary rows) |
 
 Document numbers are the same in both languages (02 use cases, 03 data model, …); cross-references use these numbers. The English documents use their own diagrams, with labels in English (`*-en.png`).
