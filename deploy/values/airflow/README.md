@@ -30,6 +30,8 @@ with `helm show values` (CI does not check that file for a chart in Git).
 | `grp_analyst`, `grp_auditor` | Viewer |
 | others | none |
 
+The script also sets the resource server of the client to `AFFIRMATIVE`: the default `UNANIMOUS` refuses even an Admin on a Dag, because the permission of the role `User` also applies to Dags and does not grant to Admin.
+
 This mapping is our choice: doc 06 does not give a matrix for Airflow. On a cluster where the realm is already imported, create the client `airflow` by hand first (`../keycloak/README.md`), and the database `airflow`.
 
 ## Identities (doc 08 section 3.2)
