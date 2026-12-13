@@ -1,0 +1,19 @@
+{
+  "storage": {
+    "credential": {"name": "minio-uc", "access_key_id": "svc-uc", "secret": {"namespace": "aml", "name": "minio-users", "key": "svc-uc"}},
+    "endpoint": "http://minio.aml.svc.cluster.local:9000",
+    "locations": [
+      {"name": "aml-bronze", "url": "s3://aml-bronze", "comment": "bronze of both sources"},
+      {"name": "aml-lake", "url": "s3://aml-lake", "comment": "silver, features, gold, ml, aml_analysis"},
+      {"name": "aml-labels", "url": "s3://aml-labels", "comment": "ground truth, the most restricted bucket"},
+      {"name": "aml-config", "url": "s3://aml-config", "comment": "aml_shared"}
+    ]
+  },
+  "catalogs": [
+    {"name": "aml_amlgentex", "comment": "AMLGentex source", "schemas": ["bronze", "silver", "features", "gold", "ml"]},
+    {"name": "aml_ibm", "comment": "IBM AML source", "schemas": ["bronze", "silver", "features", "gold", "ml"]},
+    {"name": "aml_labels", "comment": "Ground truth, one schema per source (doc 03)", "schemas": ["amlgentex", "ibm"]},
+    {"name": "aml_shared", "comment": "Configuration and public reference data", "schemas": ["config", "reference"]},
+    {"name": "aml_analysis", "comment": "Cross-source analysis (doc 08 s4.3)", "schemas": ["reporting", "evaluation", "dq", "audit"]}
+  ]
+}

@@ -44,6 +44,9 @@ server:
   jwtKeypairSecret:
     create: false                        # the chart would make a new key on every render under Argo CD; the script makes one, once
     name: unity-catalog-jwt-key
+  credentialEncryptionKeySecret:
+    name: unity-catalog-encryption-key   # Secret made by deploy/scripts/create-secrets.sh; needed to keep a MinIO key in the database
+    key: encryptionKey
   config:
     extraProperties:
       server.authorization.provider: opa
