@@ -53,7 +53,7 @@ ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs t
 
 # ---- platform: PostgreSQL (one password per database; the key is the database name)
 ensure_keys "$PLATFORM" postgres-admin password
-ensure_keys "$PLATFORM" postgres-users keycloak unitycatalog
+ensure_keys "$PLATFORM" postgres-users keycloak unitycatalog airflow
 
 # ---- platform: Keycloak admin, then the values that fill the ${...} placeholders of the realm files
 ensure_fixed_user "$PLATFORM" keycloak-admin admin
@@ -62,7 +62,7 @@ ensure_keys "$PLATFORM" keycloak-users \
   PW_PLATFORMADMIN1 PW_PLATFORMVIEWER1
 ensure_keys "$PLATFORM" keycloak-clients \
   CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS \
-  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG
+  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG CLIENT_AIRFLOW
 
 # ---- the applications that sign in through Keycloak get their client secret in their own namespace
 copy_key "$PLATFORM" keycloak-clients CLIENT_SPARK_HISTORY "$AML" spark-history-oidc client-secret
@@ -76,6 +76,17 @@ kubectl -n "$AML" get secret unity-catalog-encryption-key >/dev/null 2>&1 ||
   openssl rand -base64 32 | tr -d '\n' | kubectl -n "$AML" create secret generic unity-catalog-encryption-key --from-file=encryptionKey=/dev/stdin >/dev/null
 kubectl -n "$AML" get secret unity-catalog-jwt-key >/dev/null 2>&1 ||
   openssl genrsa 2048 2>/dev/null | kubectl -n "$AML" create secret generic unity-catalog-jwt-key --from-file=private_key.pem=/dev/stdin >/dev/null
+# ---- Airflow (namespace aml): the address of its metadata database, its three keys and the secret of its Keycloak client
+kubectl -n "$AML" get secret airflow-metadata >/dev/null 2>&1 || {
+  db="$(kubectl -n "$PLATFORM" get secret postgres-users -o "jsonpath={.data['airflow']}" | base64 -d)"
+  printf 'postgresql://airflow:%s@postgres.platform.svc.cluster.local:5432/airflow' "$db" |
+    kubectl -n "$AML" create secret generic airflow-metadata --from-file=connection=/dev/stdin >/dev/null
+}
+kubectl -n "$AML" get secret airflow-fernet-key >/dev/null 2>&1 ||                # encrypts connections and variables in the database
+  openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n' | kubectl -n "$AML" create secret generic airflow-fernet-key --from-file=fernet-key=/dev/stdin >/dev/null
+ensure_keys "$AML" airflow-api-secret-key api-secret-key
+ensure_keys "$AML" airflow-jwt jwt-secret                                          # signs the tokens of the task pods
+copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW "$AML" airflow-keycloak clientSecret
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 

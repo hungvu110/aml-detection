@@ -506,6 +506,30 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "airflow",
+      "name": "Airflow",
+      "description": "Keycloak auth manager of Airflow; its scopes, resources and permissions are made by deploy/scripts/airflow-bootstrap.sh",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CLIENT_AIRFLOW}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "redirectUris": [
+        "https://airflow.aml.localhost/*"
+      ],
+      "webOrigins": [
+        "https://airflow.aml.localhost"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "https://airflow.aml.localhost/*"
+      }
     }
   ]
 }

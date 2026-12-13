@@ -1,0 +1,74 @@
+"""The one base SparkApplication of the DAGs (doc 08 s3.2 and s3.6).
+
+Every job is built here, so that no job can forget its event log or run with the MinIO key of another identity. The admission
+policies of the cluster enforce the second point too (deploy/k8s/admission-policies). No Airflow import: this is plain data.
+"""
+import os
+
+# The identities that run jobs (ServiceAccount, MinIO user and key of the Secret minio-users have the same name).
+IDENTITIES = ("svc-pipeline", "svc-detect", "svc-screen", "svc-case", "svc-eval", "svc-mlops")
+
+SPARK_VERSION = "3.5.2"
+MINIO_ENDPOINT = "http://minio.aml.svc.cluster.local:9000"
+
+BASE_CONF = {
+    "spark.eventLog.enabled": "true",
+    "spark.eventLog.dir": "s3a://aml-sparklogs/events",
+    "spark.eventLog.rolling.enabled": "true",
+    "spark.eventLog.compress": "true",
+    "spark.hadoop.fs.s3a.endpoint": MINIO_ENDPOINT,
+    "spark.hadoop.fs.s3a.path.style.access": "true",
+    "spark.hadoop.fs.s3a.connection.ssl.enabled": "false",
+    "spark.hadoop.fs.s3a.aws.credentials.provider": "com.amazonaws.auth.EnvironmentVariableCredentialsProvider",
+}
+
+
+def _pod(identity: str, cores: int, memory: str) -> dict:
+    """What driver and executors share: the key of their own identity, from the Secret, never in the spec."""
+    return {
+        "cores": cores,
+        "memory": memory,
+        "env": [{"name": "AWS_ACCESS_KEY_ID", "value": identity}],
+        "envSecretKeyRefs": {"AWS_SECRET_ACCESS_KEY": {"name": "minio-users", "key": identity}},
+    }
+
+
+def spark_application(
+    *,
+    name: str,
+    identity: str,
+    main_class: str,
+    jar: str,
+    arguments: list[str] | None = None,
+    image: str | None = None,
+    spark_conf: dict[str, str] | None = None,
+    driver_cores: int = 1,
+    driver_memory: str = "2g",
+    executors: int = 2,
+    executor_cores: int = 2,
+    executor_memory: str = "3g",
+) -> dict:
+    """A SparkApplication for SparkKubernetesOperator(template_spec=...). `name` may hold Jinja, for example `{{ ds_nodash }}`."""
+    if identity not in IDENTITIES:
+        raise ValueError(f"{identity!r} is not an identity that runs jobs; use one of {IDENTITIES}")
+    protected = sorted(set(spark_conf or {}) & set(BASE_CONF))
+    if protected:
+        raise ValueError(f"these settings belong to the base template and cannot be changed by a job: {protected}")
+    return {
+        "apiVersion": "sparkoperator.k8s.io/v1beta2",
+        "kind": "SparkApplication",
+        "metadata": {"name": name},
+        "spec": {
+            "type": "Scala",
+            "mode": "cluster",
+            "sparkVersion": SPARK_VERSION,
+            "image": image or os.environ.get("AML_SPARK_IMAGE", "set-AML_SPARK_IMAGE"),
+            "mainClass": main_class,
+            "mainApplicationFile": jar,
+            "arguments": list(arguments or []),
+            "restartPolicy": {"type": "Never"},
+            "sparkConf": {**BASE_CONF, **(spark_conf or {})},
+            "driver": {**_pod(identity, driver_cores, driver_memory), "serviceAccount": identity},
+            "executor": {**_pod(identity, executor_cores, executor_memory), "instances": executors},
+        },
+    }

@@ -1,0 +1,48 @@
+"""The base SparkApplication of the DAGs: run with `python -m unittest discover -s dags/tests` (no Airflow needed)."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from aml_common.spark_app import IDENTITIES, spark_application  # noqa: E402
+
+
+def build(identity="svc-pipeline", **overrides):
+    args = {"name": "spark-smoke-sparkpi-{{ ds_nodash }}", "identity": identity, "main_class": "org.example.Main",
+            "jar": "local:///opt/app.jar"}
+    return spark_application(**{**args, **overrides})
+
+
+class SparkApplicationTest(unittest.TestCase):
+    def test_driver_runs_as_the_identity_and_reads_only_its_own_key(self):
+        driver = build("svc-detect")["spec"]["driver"]
+        self.assertEqual(driver["serviceAccount"], "svc-detect")
+        self.assertIn({"name": "AWS_ACCESS_KEY_ID", "value": "svc-detect"}, driver["env"])
+        self.assertEqual(driver["envSecretKeyRefs"], {"AWS_SECRET_ACCESS_KEY": {"name": "minio-users", "key": "svc-detect"}})
+
+    def test_every_job_writes_its_event_log(self):
+        conf = build()["spec"]["sparkConf"]
+        self.assertEqual(conf["spark.eventLog.enabled"], "true")
+        self.assertEqual(conf["spark.eventLog.dir"], "s3a://aml-sparklogs/events")
+
+    def test_a_job_cannot_switch_the_event_log_off(self):
+        with self.assertRaises(ValueError):
+            build(spark_conf={"spark.eventLog.enabled": "false"})
+
+    def test_an_unknown_identity_is_refused(self):
+        for identity in ("svc-history", "svc-nobody", "default"):
+            with self.assertRaises(ValueError):
+                build(identity)
+
+    def test_job_conf_is_added_without_changing_the_base(self):
+        with_extra = build(spark_conf={"spark.sql.shuffle.partitions": "8"})
+        self.assertEqual(with_extra["spec"]["sparkConf"]["spark.sql.shuffle.partitions"], "8")
+        self.assertNotIn("spark.sql.shuffle.partitions", build()["spec"]["sparkConf"])
+
+    def test_the_six_job_identities(self):
+        self.assertEqual(IDENTITIES, ("svc-pipeline", "svc-detect", "svc-screen", "svc-case", "svc-eval", "svc-mlops"))
+
+
+if __name__ == "__main__":
+    unittest.main()
