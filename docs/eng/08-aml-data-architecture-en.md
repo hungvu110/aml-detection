@@ -176,6 +176,23 @@ The version set decided for Spark 3.5, following Delta Lake's official compatibi
 
 Additional note: Databricks Free Edition is serverless with a recent runtime, which as far as I know is Spark 4 (not re-checked), so PySpark code written for 3.5 should avoid APIs removed in Spark 4 to remain portable.
 
+**Tried on 13 Dec 2026: option A fails as configured.** Spark 3.5.2, Delta 3.2.1, connector 0.2.0 (the jars through `spark.jars.packages`, image `apache/spark:3.5.2-...-python3`, no image built), job identity `svc-pipeline`, server 0.8.0:
+
+| Step | Result |
+|---|---|
+| Write and read a Delta table on MinIO by path (no UC) | works |
+| List schemas through UC, with the rights from OPA | works |
+| Read or write a table through UC | **fails**: `NullPointerException ... awsCredentials is null` in `UCSingleCatalog.generateCredentialProps` |
+
+Cause: the connector always asks UC for temporary S3 credentials for a location with the scheme `s3` and uses them without a check; our server hands out the endpoint only, no key (`static-key-vending=endpoint-only`), so that each job keeps using its own MinIO key. The source of 0.2.0 and 0.2.1 is the same here, and the server refuses a location with the scheme `s3a`, which the connector would leave alone. What is left to choose (**not decided**):
+
+| Way | Gain | Loss |
+|---|---|---|
+| 1. Credential vending with MinIO STS (the storage credential gets a `role_arn`) | Connector unchanged; this is what UC is designed for; short-lived keys scoped to the table | The key behind UC must read and write the data buckets, and for access through UC the barrier becomes UC and OPA instead of the MinIO policy of the job identity (D4, document 06). Untested with MinIO |
+| 2. A small patch of the connector: no temporary key in the answer, no key property | The security design stays as it is | We build and keep our own connector jar. Untested |
+| 3. Spark 4 with a newer connector (option C above) | Current versions | Gives up Spark 3.5. Not tested whether the newer connector accepts an answer without keys |
+| 4. Do not use tables by name: paths in the jobs, UC only as a catalog of metadata | Works today | UC decides nothing about the data that jobs read |
+
 ### 3.6 Watching Spark jobs: Spark History Server
 
 *New, proposed on 12 Dec 2026.*
