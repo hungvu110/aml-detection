@@ -37,7 +37,8 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 | `svc-history` | nothing | |
 | OPA stopped | create a catalog: 503; list catalogs: empty | fails closed (doc 06 T20) |
 
-**Not checked:** the sign-in of a person (the realm has no client with the password grant, deliberately, and the browser flow is interactive), so the rows of the nine people in `data.json` are covered by the 24 OPA tests only.
+**People** (checked on 14 Dec 2026 with the flow of the web UI: PKCE, Keycloak login form, token exchange to a session cookie): `analyst1` sees all five catalogs; `investigator1` sees none;
+`admin1` sees none, because `BROWSE` only shows with `include_browse=true`, which the UI does not send. The other roles are covered by the OPA tests only.
 
 ## Catalogs, schemas and MinIO
 
