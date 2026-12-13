@@ -48,7 +48,7 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 - `svc-uc` can only ask where a bucket is. UC hands clients the endpoint but **no key** (`static-key-vending=endpoint-only`): each job keeps using its own MinIO key, so MinIO stays the hard boundary.
 - Tables are to be **external** tables at `s3://<bucket>/<schema>/<table>/<source>` (labels: `s3://aml-labels/<table>/...`), which is what the MinIO policies are written for. No managed storage root is set.
 - Secrets: `unity-catalog-encryption-key` encrypts the MinIO key in the database (changing it makes the credential unreadable).
-- No table exists yet, and reading or writing one through UC from Spark is still untested (doc 08 s3.5).
+- Tables come from the data contracts: the DAG `schema_apply` (identity `svc-schema`) registers them (`contracts/README.md`). `bronze.tx_log` and `bronze.trans` exist and are empty.
 
 ## Things that are easy to get wrong
 
