@@ -24,6 +24,8 @@ schema:
     physicalType: string
     required: true
     description: Which IBM variant the row came from, such as HI-Large. Rows of different variants are different universes
+    partitioned: true
+    partitionKeyPosition: 2
   - name: ts
     logicalType: date
     physicalType: timestamp
@@ -85,6 +87,16 @@ schema:
     physicalType: string
     required: true
     description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
   - name: ingest_date
     logicalType: date
     physicalType: date

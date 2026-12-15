@@ -122,6 +122,16 @@ schema:
     physicalType: string
     required: true
     description: Path to the source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
   - name: ingest_date
     logicalType: date
     physicalType: date
