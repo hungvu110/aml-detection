@@ -56,6 +56,11 @@ class ManifestReadyTest(unittest.TestCase):
         self.assertFalse(landing.manifest_ready(DAY, client=FakeS3(other)))
 
 
+class TxLogTest(unittest.TestCase):
+    def test_amlgentex_days_are_the_year_2025(self):
+        self.assertEqual(landing.AMLGENTEX_TX_LOG_DAYS, ("2025-01-01", "2025-12-31"))
+
+
 class VariantsTest(unittest.TestCase):
     def test_dag_ids_and_ranges(self):
         self.assertEqual(landing.IBM_VARIANTS["HI-Small"], ("2022-09-01", "2022-09-18"))

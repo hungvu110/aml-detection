@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.tx_log (
     is_sar                             INT                   NOT NULL COMMENT 'LABEL',
     pattern_id                         INT                   COMMENT 'LABEL: laundering case id',
     model_type                         INT                   COMMENT 'LABEL: 1-8 laundering, 10-15 legitimate',
-    shard_id                           INT                   NOT NULL COMMENT 'The shard that generated this row',
+    shard_id                           STRING                NOT NULL COMMENT 'The shard that generated this row',
     source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
     ingest_date                        DATE                  NOT NULL COMMENT 'Ingest date'
 )
@@ -54,7 +54,7 @@ COMMENT 'The raw AMLGentex transaction log, columns exactly as in the Parquet fi
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.accounts (
     account_id                         INT                   NOT NULL COMMENT 'Account id within the shard',
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'Shard',
     customer_id                        STRING                COMMENT 'Customer id',
     init_balance                       DOUBLE                COMMENT 'Opening balance',
     salary                             DOUBLE                COMMENT 'Income',
@@ -70,7 +70,7 @@ COMMENT 'AMLGentex accounts with their raw KYC data. GRAIN: one raw account';
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.alert_models (
     model_id                           INT                   NOT NULL COMMENT 'Case id',
     account_id                         INT                   NOT NULL COMMENT 'Account',
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'Shard',
     type                               STRING                NOT NULL COMMENT 'Pattern type',
     is_main                            BOOLEAN               COMMENT 'The ringleader of the case',
     source_type                        STRING                COMMENT 'Transaction type',
@@ -83,7 +83,7 @@ COMMENT 'AMLGentex case-level ground truth, with role and phase. GRAIN: one acco
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.normal_models (
     model_id                           INT                   NOT NULL COMMENT 'Pattern id',
     account_id                         INT                   NOT NULL COMMENT 'Account',
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'Shard',
     type                               STRING                NOT NULL COMMENT 'single, fan_out, periodical...',
     is_main                            BOOLEAN               COMMENT 'Ringleader',
     CONSTRAINT pk_normal_models PRIMARY KEY (model_id, account_id, shard_id)
@@ -93,7 +93,7 @@ COMMENT 'LEGITIMATE behaviour labels; IBM has no equivalent table. GRAIN: one ac
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.customer_name_seed (
     account_id                         INT                   NOT NULL COMMENT 'Account',
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'Shard',
     customer_name                      STRING                NOT NULL COMMENT 'The generated name',
     planted_entity_id                  STRING                COMMENT 'Id of the planted OpenSanctions entity, NULL if nothing was planted',
     planted_snapshot_date              DATE                  COMMENT 'The OpenSanctions snapshot the planted name was taken from (S0); NULL if nothing was planted',
@@ -104,7 +104,7 @@ USING DELTA
 COMMENT 'Names generated with Faker, with OpenSanctions names planted so UC2 has an answer key. GRAIN: one account and its generated name';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.run_config (
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'Shard',
     random_seed                        INT                   NOT NULL COMMENT 'Seed',
     total_steps                        INT                   NOT NULL COMMENT 'Number of days',
     base_date                          DATE                  NOT NULL COMMENT 'The base date that step 0 maps to',

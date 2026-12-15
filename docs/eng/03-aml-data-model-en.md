@@ -63,12 +63,14 @@ If the Unity Catalog OSS build you run makes several catalogs awkward, the fallb
 
 | Key | How it is built | Example |
 | --- | --- | --- |
-| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM has no shard, so it uses `0` | `amlgentex\|017\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
+| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM has no shard, so it uses `0` | `amlgentex\|s17\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
 | `txn_id` | SHA-256 hash (truncated to 32 characters) of the columns that identify a transaction in the source file, because neither source has a transaction id | — |
 | `alert_id`, `case_id` | A UUID generated at write time | — |
 | Time key | `business_date` (DATE) is the business day, used for partitioning and for every window | `2026-03-04` |
 
 The shard has to be part of `account_key` because each AMLGentex shard numbers its accounts from 0 again. Leave it out and two unrelated accounts collide.
+
+`shard_id` in the bronze tables of AMLGentex is a **STRING** that holds the name the generator gives the shard (`s00`, `s01`, ...), kept as the file has it (decided 15 Dec 2026: bronze keeps what the source sends). **Still open:** the type of `shard_id` in silver (`transaction`, `account`), which this document and the Excel files still show as INT with `0` for IBM; decide it when the silver contracts are written.
 
 ### Partitioning and data types
 

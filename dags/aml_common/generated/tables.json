@@ -170,12 +170,12 @@
    },
    {
     "name": "shard_id",
-    "type_name": "INT",
-    "type_text": "int",
+    "type_name": "STRING",
+    "type_text": "string",
     "position": 18,
     "nullable": false,
-    "type_json": "{\"name\": \"shard_id\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "The shard that generated this row"
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard that generated this row, a name such as s00 (kept as the file has it)"
    },
    {
     "name": "source_file",

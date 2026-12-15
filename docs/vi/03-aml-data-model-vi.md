@@ -55,10 +55,12 @@ Nếu bản Unity Catalog OSS bạn dùng khó tạo nhiều catalog, phương �
 
 | Khoá | Cách tạo | Ví dụ |
 | --- | --- | --- |
-| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM không có shard thì dùng `0` | `amlgentex\|017\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
+| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM không có shard thì dùng `0` | `amlgentex\|s17\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
 | `txn_id` | Hash SHA-256 (rút 32 ký tự) của các cột định danh giao dịch trong file gốc, vì cả hai nguồn không có mã giao dịch | — |
 | `alert_id`, `case_id` | UUID sinh khi ghi | — |
 | Khoá thời gian | `business_date` (DATE) là ngày nghiệp vụ, dùng cho partition và cửa sổ | `2026-03-04` |
+
+`shard_id` trong các bảng bronze của AMLGentex là **STRING**, chứa tên mà bộ sinh đặt cho shard (`s00`, `s01`, ...), giữ nguyên như trong file (chốt 15/12/2026: bronze giữ nguyên những gì nguồn gửi). **Còn mở:** kiểu của `shard_id` ở silver (`transaction`, `account`), nơi tài liệu này và hai file Excel vẫn ghi INT và dùng `0` cho IBM; quyết định khi viết contract của silver.
 
 ### Partition và kiểu dữ liệu
 

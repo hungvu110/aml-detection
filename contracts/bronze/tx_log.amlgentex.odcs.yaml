@@ -113,10 +113,10 @@ schema:
     description: 'LABEL: 1-8 laundering, 10-15 legitimate'
     classification: C5
   - name: shard_id
-    logicalType: integer
-    physicalType: int
+    logicalType: string
+    physicalType: string
     required: true
-    description: The shard that generated this row
+    description: The shard that generated this row, a name such as s00 (kept as the file has it)
   - name: source_file
     logicalType: string
     physicalType: string
