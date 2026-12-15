@@ -11,7 +11,7 @@ and (if deployed) `Dockerfile`; they share one `uv.lock` through a uv workspace 
 | `libs/common/` | `aml-common`: name normalisation and scoring, shared | 09 | done |
 | `datagen/` | `aml-datagen`: source side, CLI `aml-gen`. `sources/`, `naming/`, `landing/`; its own `configs/` | 09 | done |
 | `serving/` | `aml-serving`: Case API (FastAPI), own Docker image | 06, 08 s5 | health endpoint |
-| `ingestion/` | Landing to bronze (Spark jobs) | 08 s2 | placeholder |
+| `ingestion/` | `aml-ingestion`: landing to bronze (Spark jobs), built into the Spark image | 08 s2 | `ibm/trans` mapped and tested locally; not yet run on the cluster |
 | `processing/` | Bronze to silver to gold, features (Spark jobs) | 03, 08 s3 | placeholder |
 | `mlops/` | Feast, training, `model_gov`, scoring, monitoring | 07, 08 s6 | placeholder |
 | `governance/` | ODCS to GX converter, quality gate, DataHub | 08 s8 | placeholder |

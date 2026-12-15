@@ -1,0 +1,9 @@
+# The Docker build context is the repository root (deploy/images/spark): keep out what is large or generated.
+dataset/
+_gen/
+AMLGentex/
+.venv/
+.git/
+**/__pycache__/
+**/*.egg-info/
+**/*.parquet
