@@ -1,0 +1,109 @@
+"""The job end to end on a local folder: a Delta table at a path stands in for the Unity Catalog name (see `run`'s `saveAsTable`)."""
+import datetime as dt
+import hashlib
+import json
+
+import pytest
+
+from aml_ingestion import datasets, job
+from aml_ingestion.transform import SchemaError
+
+DS = datasets.IBM_TRANS
+
+
+def rows(n, day):
+    return [("HI-Small", dt.datetime(2022, 9, 1, 0, 20), "10", "A1", "20", "B2", 1.5, "US Dollar", 1.5, "US Dollar", "Cheque", 0, day) for _ in range(n)]
+
+
+def drop(spark, root, n=3, day=dt.date(2022, 9, 1), drop_id=None, dropped_at="2026-12-12T08:56:58Z"):
+    folder = root / "business_date=2022-09-01"
+    if drop_id:
+        folder = folder / f"drop_id={drop_id}"
+    spark.createDataFrame(rows(n, day), schema=DS.file_schema).coalesce(1).write.parquet(str(folder / "tmp"))
+    part = next((folder / "tmp").glob("*.parquet"))
+    target = folder / "part-00000.parquet"
+    part.rename(target)
+    sha = hashlib.sha256(target.read_bytes()).hexdigest()
+    (folder / "_manifest.json").write_text(json.dumps({
+        "source": "ibm", "dataset": "trans", "business_date": "2022-09-01", "variant": "HI-Small", "drop_id": drop_id or "d1",
+        "dropped_at": dropped_at, "total_rows": n, "files": [{"path": "part-00000.parquet", "rows": n, "sha256": sha}]}))
+    return folder
+
+
+def test_sha256_of_matches_hashlib(spark, tmp_path):
+    f = tmp_path / "x.bin"
+    f.write_bytes(b"abc" * 100000)
+    assert job.sha256_of(spark, f.as_uri()) == hashlib.sha256(f.read_bytes()).hexdigest()
+
+
+def test_find_manifests_sees_the_day_and_its_redrops(spark, tmp_path):
+    drop(spark, tmp_path)
+    drop(spark, tmp_path, drop_id="d2", dropped_at="2026-12-13T00:00:00Z")
+    found = job.find_manifests(spark, f"file://{tmp_path}/business_date=2022-09-01")
+    assert sorted(m["drop_id"] for _, m in found) == ["d1", "d2"]
+
+
+def test_find_manifests_of_a_day_that_was_not_dropped_is_empty(spark, tmp_path):
+    assert job.find_manifests(spark, f"file://{tmp_path}/business_date=2099-01-01") == []
+
+
+def run_day(spark, tmp_path, **kwargs):
+    written = []
+    code = job.run(spark, _local(DS, tmp_path), "2022-09-01", "HI-Small", "run-1", write=lambda df, *a: written.append(df.collect()))
+    return code, written
+
+
+def _local(dataset, root):
+    """The same dataset, but its landing folder is a local one."""
+    import dataclasses
+
+    class Local(type(dataset)):
+        def landing_path(self, business_date, variant):
+            return f"file://{root}/business_date={business_date}"
+
+    return Local(**{f.name: getattr(dataset, f.name) for f in dataclasses.fields(dataset)})
+
+
+def test_run_loads_a_good_day(spark, tmp_path):
+    drop(spark, tmp_path, n=3)
+    code, written = run_day(spark, tmp_path)
+    assert code == 0 and len(written) == 1 and len(written[0]) == 3
+    assert written[0][0]["run_id"] == "run-1" and written[0][0]["source_file"].endswith("/part-00000.parquet")
+
+
+def test_run_takes_the_newest_drop(spark, tmp_path):
+    drop(spark, tmp_path, n=3)
+    drop(spark, tmp_path, n=5, drop_id="d2", dropped_at="2026-12-13T00:00:00Z")
+    code, written = run_day(spark, tmp_path)
+    assert code == 0 and len(written[0]) == 5
+
+
+def test_run_writes_nothing_when_a_row_is_of_another_day(spark, tmp_path):
+    drop(spark, tmp_path, n=3, day=dt.date(2022, 9, 2))
+    code, written = run_day(spark, tmp_path)
+    assert code == 1 and written == []
+
+
+def test_run_writes_nothing_when_the_file_changed_after_the_manifest(spark, tmp_path):
+    folder = drop(spark, tmp_path, n=3)
+    manifest = json.loads((folder / "_manifest.json").read_text())
+    manifest["files"][0]["sha256"] = "0" * 64
+    (folder / "_manifest.json").write_text(json.dumps(manifest))
+    code, written = run_day(spark, tmp_path)
+    assert code == 1 and written == []
+
+
+def test_run_stops_on_a_day_that_was_not_dropped(spark, tmp_path):
+    from aml_ingestion.manifest import ManifestError
+
+    with pytest.raises(ManifestError):
+        run_day(spark, tmp_path)
+
+
+def test_run_stops_on_a_file_with_another_schema(spark, tmp_path):
+    folder = drop(spark, tmp_path, n=3)
+    spark.range(2).write.mode("overwrite").parquet(str(folder / "other"))
+    (folder / "part-00000.parquet").unlink()
+    next((folder / "other").glob("*.parquet")).rename(folder / "part-00000.parquet")
+    with pytest.raises(SchemaError):
+        run_day(spark, tmp_path)

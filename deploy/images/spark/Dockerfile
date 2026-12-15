@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1.7
+# Build context is the repository root (docker build -f deploy/images/spark/Dockerfile .), because the image also carries `ingestion/`.
 # The Spark image of the jobs (doc 08 s3.2 and s3.5): Spark 3.5.2 with Delta 3.2.1, S3A and the Unity Catalog connector 0.2.0 with one
 # patch (patch_connector.py). Still missing from the image of doc 08: the OPA extension (not written), the DataHub plugin and GX.
 FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu AS build
@@ -11,7 +12,7 @@ RUN /opt/spark/bin/spark-submit --conf spark.jars.ivy=/tmp/ivy \
 # the one source file that is patched, exactly the released one
 ADD --checksum=sha256:8993eadb7fb4c8dc0e409e273e43403060ee27a66262b3efc09be7e1b9b2b85f \
     https://raw.githubusercontent.com/unitycatalog/unitycatalog/v0.2.0/connectors/spark/src/main/scala/io/unitycatalog/spark/UCSingleCatalog.scala /src/
-COPY patch_connector.py CredentialPropsCheck.scala AmlUcToken.scala AmlUcTokenCheck.scala /src/
+COPY deploy/images/spark/patch_connector.py deploy/images/spark/CredentialPropsCheck.scala deploy/images/spark/AmlUcToken.scala deploy/images/spark/AmlUcTokenCheck.scala /src/
 # only to compile that file (Azure and GCS classes it mentions, "provided" in the connector's build); not copied into the image
 ADD --checksum=sha256:8b1ab369737e9a2cf3251a7c1fb6f6176db6aee21df1ea4a810c317b190d036d \
     https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-azure/3.4.0/hadoop-azure-3.4.0.jar /compile-only/
@@ -50,5 +51,8 @@ EOF
 FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu
 USER root
 COPY --from=build /out/ /opt/spark/jars/
-COPY uc_smoke.py /opt/aml/uc_smoke.py
+COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py /opt/aml/
+# our own packages, one folder each (no pip in this image): the jobs of ingestion/ (and later processing/ and governance/)
+COPY ingestion/src/aml_ingestion /opt/aml/lib/aml_ingestion
+ENV PYTHONPATH=/opt/aml/lib
 USER 185
