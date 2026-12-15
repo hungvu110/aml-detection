@@ -54,5 +54,7 @@ COPY --from=build /out/ /opt/spark/jars/
 COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py /opt/aml/
 # our own packages, one folder each (no pip in this image): the jobs of ingestion/ (and later processing/ and governance/)
 COPY ingestion/src/aml_ingestion /opt/aml/lib/aml_ingestion
+# the log format of every job (see the file); dags/aml_common/spark_app.py points every SparkApplication at it
+COPY deploy/images/spark/log4j2.properties /opt/aml/conf/log4j2.properties
 ENV PYTHONPATH=/opt/aml/lib
 USER 185

@@ -14,6 +14,10 @@ UC_URI = "http://unitycatalog-server.aml.svc.cluster.local:8080"
 # In-cluster address of Keycloak; the tokens it issues still carry the public issuer, which is what Unity Catalog checks.
 TOKEN_URL = "http://keycloak.platform.svc.cluster.local:8080/realms/aml/protocol/openid-connect/token"
 
+# One log format for every job (deploy/images/spark/log4j2.properties). Spark's own default is replaced, not extended. The file is in the image
+# and not in /opt/spark/conf, which Spark on Kubernetes hides behind its own ConfigMap.
+LOG4J_FILE = "file:/opt/aml/conf/log4j2.properties"
+
 BASE_CONF = {
     "spark.eventLog.enabled": "true",
     "spark.eventLog.dir": "s3a://aml-sparklogs/events",
@@ -28,6 +32,12 @@ BASE_CONF = {
     "spark.hadoop.fs.s3a.connection.ssl.enabled": "false",
     "spark.hadoop.fs.s3a.aws.credentials.provider": "com.amazonaws.auth.EnvironmentVariableCredentialsProvider",
 }
+
+
+def _java_options(name: str, identity: str, role: str, extra: str) -> str:
+    """JVM options of a driver or an executor: the log configuration and the three values that every log line carries."""
+    base = f"-Dlog4j2.configurationFile={LOG4J_FILE} -Daml.job={name} -Daml.identity={identity} -Daml.role={role}"
+    return f"{base} {extra}".strip()
 
 
 def _pod(identity: str, cores: int, memory: str) -> dict:
@@ -55,22 +65,27 @@ def spark_application(
     executors: int = 2,
     executor_cores: int = 2,
     executor_memory: str = "3g",
+    java_options: str = "",
 ) -> dict:
     """A SparkApplication for SparkKubernetesOperator(template_spec=...). `name` may hold Jinja, for example `{{ ds_nodash }}`.
 
     `main_file` is a jar (with `main_class`) or a Python file. `catalogs` are Unity Catalog catalogs the job uses by name: the
     driver then signs in as the identity (the connector of deploy/images/spark does it) and no token is written anywhere.
+    `java_options` are extra JVM options for driver and executors; the log configuration is always there and cannot be dropped.
     """
     if identity not in IDENTITIES:
         raise ValueError(f"{identity!r} is not an identity that runs jobs; use one of {IDENTITIES}")
     protected = sorted(set(spark_conf or {}) & set(BASE_CONF))
     if protected:
         raise ValueError(f"these settings belong to the base template and cannot be changed by a job: {protected}")
+    if "log4j" in java_options:
+        raise ValueError("the log configuration belongs to the base template and cannot be changed by a job")
     catalog_conf = {}
     for catalog in catalogs:
         catalog_conf[f"spark.sql.catalog.{catalog}"] = "io.unitycatalog.spark.UCSingleCatalog"
         catalog_conf[f"spark.sql.catalog.{catalog}.uri"] = UC_URI
-    driver = {**_pod(identity, driver_cores, driver_memory), "serviceAccount": identity}
+    driver = {**_pod(identity, driver_cores, driver_memory), "serviceAccount": identity,
+              "javaOptions": _java_options(name, identity, "driver", java_options)}
     if catalogs:
         driver["env"] = [*driver["env"], {"name": "UC_OAUTH_TOKEN_URL", "value": TOKEN_URL}, {"name": "UC_OAUTH_CLIENT_ID", "value": identity}]
         driver["envSecretKeyRefs"] = {**driver["envSecretKeyRefs"], "UC_OAUTH_CLIENT_SECRET": {"name": "uc-clients", "key": identity}}
@@ -89,6 +104,7 @@ def spark_application(
             "restartPolicy": {"type": "Never"},
             "sparkConf": {**BASE_CONF, **catalog_conf, **(spark_conf or {})},
             "driver": driver,
-            "executor": {**_pod(identity, executor_cores, executor_memory), "instances": executors},
+            "executor": {**_pod(identity, executor_cores, executor_memory), "instances": executors,
+                         "javaOptions": _java_options(name, identity, "executor", java_options)},
         },
     }
