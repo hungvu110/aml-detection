@@ -69,23 +69,28 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
         raise SystemExit(f"{dataset.source}/{dataset.name} {'needs' if dataset.has_variant else 'does not take'} --variant")
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     day_uri = dataset.landing_path(business_date, variant)
+    log.section("1/6 job")
     log.info("landing to bronze started", dataset=f"{dataset.source}/{dataset.name}", business_date=business_date, variant=variant,
              run_id=run_id, landing=day_uri, table=dataset.table)
 
+    log.section("2/6 find the manifest")
     found = find_manifests(spark, day_uri)
     log.info("manifests found", count=len(found), drops=",".join(m["drop_id"] for _, m in found) or "none")
     folder, chosen = max(found, key=lambda f: f[1]["dropped_at"], default=(None, None))
     try:
         chosen = gate.pick_manifest([chosen] if chosen else [])
     except gate.ManifestError as error:
+        log.section("result: failed, nothing written")
         log.error("no manifest for the day, nothing written", landing=day_uri, reason=error)
         raise
     uris = [f"{folder}/{entry['path']}" for entry in chosen["files"]]
     log.info("manifest chosen", drop_id=chosen["drop_id"], dropped_at=chosen["dropped_at"], files=len(uris),
              total_rows=chosen.get("total_rows"), folder=folder)
 
+    log.section("3/6 check the file schema")
     check_file_schema(spark.read.parquet(*uris).schema, dataset)
     log.info("file schema matches the declared one", columns=len(dataset.file_schema.fields))
+    log.section("4/6 read and hash the files")
     df = with_source_file(spark.read.schema(dataset.file_schema).parquet(*uris))
     stats = file_stats(df, business_date)
     facts = {}
@@ -93,18 +98,22 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
         rows, bad = next((v for k, v in stats.items() if k.endswith(f"/{entry['path']}")), (0, 0))
         facts[entry["path"]] = gate.FileFacts(rows=rows, sha256=sha256_of(spark, uri), bad_dates=bad)
         log.info("file read", path=entry["path"], rows=rows, manifest_rows=entry["rows"], other_day_rows=bad, sha256=facts[entry["path"]].sha256[:12])
+    log.section("5/6 bronze gate")
     problems = gate.verify(chosen, facts, source=dataset.source, dataset=dataset.name, business_date=business_date, variant=variant)
     if problems:
         for problem in problems:
             log.error("bronze gate problem", problem=problem)
+        log.section("result: failed, nothing written")
         log.error("bronze gate closed, nothing written", problems=len(problems), drop_id=chosen["drop_id"], seconds=round(time.monotonic() - started, 1))
         return 1
     rows_total = sum(f.rows for f in facts.values())
     log.info("bronze gate open", rows=rows_total, files=len(facts))
 
+    log.section("6/6 write to bronze")
     bronze = to_bronze(df, dataset, business_date=business_date, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None))
     log.info("replacing the partition", table=dataset.table, condition=dataset.replace_where(business_date, variant))
     write(bronze, dataset, business_date, variant)
+    log.section("result: finished")
     log.info("landing to bronze finished", rows=rows_total, table=dataset.table, drop_id=chosen["drop_id"], seconds=round(time.monotonic() - started, 1))
     return 0
 
@@ -122,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(spark, datasets.get(args.source, args.dataset), args.business_date, args.variant, args.run_id, log=log)
     except Exception as error:  # the traceback follows from Python; this line is the one to grep
+        log.section("result: failed")
         log.error("landing to bronze failed", error_type=type(error).__name__, error=error)
         raise
     finally:
