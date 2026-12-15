@@ -41,6 +41,22 @@ class SparkApplicationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build(identity)
 
+    def test_every_job_logs_through_the_platform_configuration_and_says_who_it_is(self):
+        spec = build("svc-detect", name="bronze-ibm-trans-hi-small-load-{{ ds_nodash }}")["spec"]
+        for role in ("driver", "executor"):
+            options = spec[role]["javaOptions"]
+            self.assertIn("-Dlog4j2.configurationFile=file:/opt/aml/conf/log4j2.properties", options)
+            self.assertIn("-Daml.job=bronze-ibm-trans-hi-small-load-{{ ds_nodash }}", options)
+            self.assertIn("-Daml.identity=svc-detect", options)
+            self.assertIn(f"-Daml.role={role}", options)
+
+    def test_a_job_can_add_jvm_options_but_not_replace_the_log_configuration(self):
+        options = build(java_options="-XX:+UseG1GC")["spec"]["driver"]["javaOptions"]
+        self.assertIn("-XX:+UseG1GC", options)
+        self.assertIn("log4j2.configurationFile", options)
+        with self.assertRaises(ValueError):
+            build(java_options="-Dlog4j2.configurationFile=file:/tmp/mine.properties")
+
     def test_job_conf_is_added_without_changing_the_base(self):
         with_extra = build(spark_conf={"spark.sql.shuffle.partitions": "8"})
         self.assertEqual(with_extra["spec"]["sparkConf"]["spark.sql.shuffle.partitions"], "8")
