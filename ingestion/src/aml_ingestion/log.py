@@ -5,6 +5,9 @@ Inside Spark the lines go through the log4j of the JVM, so they have the same fo
 """
 import logging
 
+# Every part of a job starts with this line and a heading in capitals, so that the few lines of the job stand out among those of Spark.
+SEPARATOR = "=" * 80
+
 
 def render(message: str, **fields) -> str:
     """`message: key=value key=value`. A value with spaces is quoted; a line break never reaches the log."""
@@ -13,6 +16,10 @@ def render(message: str, **fields) -> str:
         text = " ".join(str(value).split())
         parts.append(f'{key}="{text}"' if (" " in text or not text) else f"{key}={text}")
     return f"{message}: {' '.join(parts)}" if parts else message
+
+
+def section_lines(title: str) -> list[str]:
+    return [SEPARATOR, title.upper()]
 
 
 class Log:
@@ -28,3 +35,8 @@ class Log:
 
     def error(self, message: str, **fields) -> None:
         (self._jvm_logger.error if self._jvm_logger else self._python.error)(render(message, **fields))
+
+    def section(self, title: str) -> None:
+        """Start a part of the job: a line of `=` and the heading in capitals (two events, so that each line has its own prefix)."""
+        for line in section_lines(title):
+            self.info(line)
