@@ -128,7 +128,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `normal_models` | One account inside one legitimate behaviour pattern | modelID, accountID, shard_id | (none) | AMLGentex | - |
 | `customer_name_seed` | One account and the name generated for it | ACCOUNT_ID, shard_id | (none) | AMLGentex | UC2 |
 | `run_config` | One generation run (one shard) | shard_id | (none) | AMLGentex | - |
-| `trans` | One raw transaction | (no natural key) | ingest_date | IBM | - |
+| `trans` | One raw transaction | (no natural key) | ingest_date, variant | IBM | - |
 | `patterns` | One transaction inside one laundering case | variant, attempt_id, row number | (none) | IBM | - |
 | `accounts` | One raw account | variant, bank_id, account_number | ingest_date | IBM | UC1, UC2 |
 | `entity_name_seed` | One IBM entity whose name was replaced by a planted sanctions name | variant, entity_id | (none) | IBM | UC2 |

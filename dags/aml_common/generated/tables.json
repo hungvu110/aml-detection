@@ -187,10 +187,28 @@
     "comment": "Path to the source file"
    },
    {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 20,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 21,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
     "name": "ingest_date",
     "type_name": "DATE",
     "type_text": "date",
-    "position": 20,
+    "position": 22,
     "nullable": false,
     "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
     "partition_index": 0,
@@ -212,6 +230,7 @@
     "position": 0,
     "nullable": false,
     "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 1,
     "comment": "Which IBM variant the row came from, such as HI-Large. Rows of different variants are different universes"
    },
    {
@@ -323,10 +342,28 @@
     "comment": "Source file"
    },
    {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
     "name": "ingest_date",
     "type_name": "DATE",
     "type_text": "date",
-    "position": 13,
+    "position": 15,
     "nullable": false,
     "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
     "partition_index": 0,

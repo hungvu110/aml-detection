@@ -22,6 +22,7 @@ The code that implements these documents is in the repo root (see the top-level 
 | `vi/07-aml-model-governance-vi.md` | Quản trị mô hình tối thiểu: vai validator và svc-mlops, vòng đời 6 trạng thái, holdout 8 tuần, một bảng Postgres (đã chạy thử), kiểm thử âm |
 | `vi/08-aml-data-architecture-vi.md` | Kiến trúc dữ liệu tổng thể: ingestion (replayer), xử lý, lưu trữ, serving, MLOps, phân quyền, governance + chất lượng (DataHub, GX), giám sát Spark (History Server), ngân sách RAM |
 | `vi/09-aml-data-generation-plan-vi.md` | Kế hoạch sinh dữ liệu nguồn cho coding agent: AMLGentex, IBM, OpenSanctions, cấy tên, replayer, bộ kiểm thử nghiệm thu |
+| `vi/11-aml-source-data-vi.md` | Dữ liệu nguồn: schema và dòng mẫu của từng nguồn (chỉ có tiếng Việt) |
 | `vi/AML_data_model_VI.xlsx` | 5 sheet: đọc trước, catalog & schema, bảng & grain (61 bảng, kèm cột đếm), từ điển 493 dòng, schema nguồn |
 
 ## English

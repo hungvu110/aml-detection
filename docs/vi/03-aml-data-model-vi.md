@@ -116,7 +116,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `normal_models` | Một tài khoản trong một pattern hợp pháp | modelID, accountID, shard\_id | không | AMLGentex |
 | `customer_name_seed` | Một tài khoản và tên tự sinh của nó | ACCOUNT\_ID, shard\_id | không | AMLGentex |
 | `run_config` | Một lần sinh dữ liệu (một shard) | shard\_id | không | AMLGentex |
-| `trans` | Một giao dịch thô | không có khoá tự nhiên | ingest\_date | IBM |
+| `trans` | Một giao dịch thô | không có khoá tự nhiên | ingest\_date, variant | IBM |
 | `patterns` | Một giao dịch trong một vụ rửa tiền | variant, attempt\_id, số thứ tự dòng | không | IBM |
 | `accounts` | Một tài khoản thô | variant, bank\_id, account\_number | ingest\_date | IBM |
 | `entity_name_seed` | Một thực thể IBM bị thay tên bằng tên cấm vận đã cấy | variant, entity\_id | không | IBM |
@@ -289,7 +289,7 @@ Cột nạp có ở mọi bảng bronze: `source_file`, `shard_id` (IBM là 0), 
 
 | Bảng | File gốc | Cột gốc chính | Cách nạp |
 | --- | --- | --- | --- |
-| `trans` | `HI-Large_Trans.csv` | Timestamp, From Bank, Account, To Bank, Account, Amount Received, Receiving Currency, Amount Paid, Payment Currency, Payment Format, Is Laundering | Replay theo ngày của Timestamp. Hai cột cùng tên `Account` đổi thành `from_account_raw`, `to_account_raw` ngay khi đọc. Partition `ingest_date` |
+| `trans` | `HI-Large_Trans.csv` | Timestamp, From Bank, Account, To Bank, Account, Amount Received, Receiving Currency, Amount Paid, Payment Currency, Payment Format, Is Laundering | Replay theo ngày của Timestamp. Hai cột cùng tên `Account` đổi thành `from_account_raw`, `to_account_raw` ngay khi đọc. Partition `(ingest_date, variant)`: mỗi variant là một vũ trụ riêng nên job ghi đè đúng cặp của nó |
 | `patterns` | `HI-Large_Patterns.txt` | Mỗi vụ: dòng mở đầu ghi loại pattern, sau đó các dòng giao dịch cùng định dạng file trans | Parse thành dòng: attempt\_id, pattern\_type, các cột giao dịch. Nạp một lần |
 | `accounts` | `HI-Large_accounts.csv` | Bank Name, Bank ID, Account Number, Entity ID, Entity Name | Overwrite theo `ingest_date`. Từ đây tách ra ba hướng ở silver: `bank_id` + `bank_name` sang `bank`, `entity_id` thành `customer_key` của `account`, `entity_name` + `entity_type` sang `account_ext` |
 | `entity_name_seed` | Sinh một lần, cấy khoảng 500 tên từ snapshot OpenSanctions S0 | variant, entity\_id, entity\_name, planted\_entity\_id, planted\_snapshot\_date, perturbation\_type | Sinh một lần với seed cố định. Job silver dùng bảng này ghi đè `entity_name` của thực thể được chọn, và tách `planted_entity_id` sang `screening_truth` |
