@@ -11,7 +11,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from pyspark.sql import SparkSession
+from pyspark.sql import SparkSession, functions as F
 
 from aml_ingestion import datasets, manifest as gate
 from aml_ingestion.transform import check_file_schema, file_stats, to_bronze, with_source_file
@@ -56,8 +56,9 @@ def sha256_of(spark, uri: str) -> str:
 
 
 def write_delta(bronze, dataset: datasets.Dataset, business_date: str, variant: str | None) -> None:
-    """Replace the partition(s) of the day; the table is read and written by name and is never created here."""
-    (bronze.write.format("delta").mode("overwrite").option("replaceWhere", dataset.replace_where(business_date, variant)).saveAsTable(dataset.table))
+    """Replace the partition(s) of the day (an overwrite by condition). It never creates, drops or replaces the table:
+    `saveAsTable(mode="overwrite")` would replace it, which Unity Catalog refuses to this identity and which is wrong anyway."""
+    bronze.writeTo(dataset.table).overwrite(F.expr(dataset.replace_where(business_date, variant)))
 
 
 def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | None, run_id: str, write=write_delta) -> int:
