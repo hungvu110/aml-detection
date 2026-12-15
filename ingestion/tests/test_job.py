@@ -107,3 +107,24 @@ def test_run_stops_on_a_file_with_another_schema(spark, tmp_path):
     next((folder / "other").glob("*.parquet")).rename(folder / "part-00000.parquet")
     with pytest.raises(SchemaError):
         run_day(spark, tmp_path)
+
+
+def test_write_delta_replaces_only_its_own_day_and_variant_and_leaves_the_table_alone(spark):
+    import dataclasses
+    from aml_ingestion.transform import to_bronze, with_source_file
+
+    ds = dataclasses.replace(DS, table="default.bronze_trans_test")
+    empty = to_bronze(with_source_file(spark.createDataFrame([], DS.file_schema)), ds, business_date="2022-09-01", run_id="x", loaded_at=dt.datetime(2026, 1, 1))
+    empty.write.format("delta").partitionBy("ingest_date", "variant").saveAsTable(ds.table)  # as schema_apply makes it
+
+    def frame(n, variant, day):
+        raw = [(variant, *r[1:12], dt.date.fromisoformat(day)) for r in rows(n, None)]
+        return to_bronze(with_source_file(spark.createDataFrame(raw, DS.file_schema)), ds, business_date=day, run_id="r", loaded_at=dt.datetime(2026, 1, 1))
+
+    job.write_delta(frame(3, "HI-Small", "2022-09-01"), ds, "2022-09-01", "HI-Small")
+    job.write_delta(frame(2, "LI-Large", "2022-09-01"), ds, "2022-09-01", "LI-Large")
+    job.write_delta(frame(4, "HI-Small", "2022-09-02"), ds, "2022-09-02", "HI-Small")
+    job.write_delta(frame(5, "HI-Small", "2022-09-01"), ds, "2022-09-01", "HI-Small")  # the first day again
+    counts = {(r["ingest_date"].isoformat(), r["variant"]): r["n"] for r in spark.table(ds.table).groupBy("ingest_date", "variant").count().withColumnRenamed("count", "n").collect()}
+    assert counts == {("2022-09-01", "HI-Small"): 5, ("2022-09-01", "LI-Large"): 2, ("2022-09-02", "HI-Small"): 4}
+    assert spark.sql(f"DESCRIBE DETAIL {ds.table}").first()["partitionColumns"] == ["ingest_date", "variant"]
