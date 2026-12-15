@@ -60,3 +60,27 @@ def test_file_stats_counts_a_missing_business_date_as_wrong(spark, tmp_path):
     landing_frame(spark, [tuple(bad)]).write.parquet(str(tmp_path / "a"))
     df = with_source_file(spark.read.schema(DS.file_schema).parquet(str(tmp_path / "a")))
     assert list(file_stats(df, "2022-09-01").values()) == [(1, 1)]
+
+
+TX = datasets.TX_LOG
+
+
+def test_check_file_schema_accepts_the_tx_log_schema_and_asks_for_no_date_column():
+    check_file_schema(TX.file_schema, TX)
+    assert "business_date" not in TX.file_schema.fieldNames()
+
+
+def test_tx_log_to_bronze_drops_the_extra_column_and_casts_to_the_table_types(spark, tx_row):
+    df = with_source_file(spark.createDataFrame([tx_row()], schema=TX.file_schema))
+    out = to_bronze(df, TX, business_date="2025-01-01", run_id="r1", loaded_at=LOADED_AT)
+    assert "shard" not in out.columns and out.columns[-4:] == ["source_file", "run_id", "loaded_at", "ingest_date"]
+    row = out.collect()[0]
+    assert row["shard_id"] == "s07" and out.schema["shard_id"].dataType == T.StringType()  # kept as the file has it
+    assert out.schema["phone_changes_orig"].dataType == T.IntegerType() and out.schema["is_sar"].dataType == T.IntegerType()
+    assert row["ingest_date"] == dt.date(2025, 1, 1)
+
+
+def test_file_stats_of_a_dataset_without_a_date_column_finds_no_wrong_day(spark, tmp_path, tx_row):
+    spark.createDataFrame([tx_row(), tx_row()], schema=TX.file_schema).write.parquet(str(tmp_path / "a"))
+    df = with_source_file(spark.read.schema(TX.file_schema).parquet(str(tmp_path / "a")))
+    assert list(file_stats(df, "2025-01-01", date_column=None).values()) == [(2, 0)]

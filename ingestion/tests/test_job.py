@@ -128,3 +128,18 @@ def test_write_delta_replaces_only_its_own_day_and_variant_and_leaves_the_table_
     counts = {(r["ingest_date"].isoformat(), r["variant"]): r["n"] for r in spark.table(ds.table).groupBy("ingest_date", "variant").count().withColumnRenamed("count", "n").collect()}
     assert counts == {("2022-09-01", "HI-Small"): 5, ("2022-09-01", "LI-Large"): 2, ("2022-09-02", "HI-Small"): 4}
     assert spark.sql(f"DESCRIBE DETAIL {ds.table}").first()["partitionColumns"] == ["ingest_date", "variant"]
+
+
+def test_run_loads_a_tx_log_day_whose_files_have_no_date_column(spark, tmp_path, tx_row):
+    tx = datasets.TX_LOG
+    folder = tmp_path / "business_date=2025-01-01"
+    spark.createDataFrame([tx_row(), tx_row(), tx_row()], schema=tx.file_schema).coalesce(1).write.parquet(str(folder / "tmp"))
+    part = next((folder / "tmp").glob("*.parquet"))
+    target = folder / "part-00000.parquet"
+    part.rename(target)
+    (folder / "_manifest.json").write_text(json.dumps({
+        "source": "amlgentex", "dataset": "tx_log", "business_date": "2025-01-01", "drop_id": "d1", "dropped_at": "2026-12-12T08:58:20Z", "total_rows": 3,
+        "files": [{"path": "part-00000.parquet", "rows": 3, "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}]}))
+    written = []
+    code = job.run(spark, _local(tx, tmp_path), "2025-01-01", None, "run-1", write=lambda df, *a: written.append(df.collect()))
+    assert code == 0 and len(written[0]) == 3 and written[0][0]["shard_id"] == "s07"

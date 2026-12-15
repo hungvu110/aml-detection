@@ -23,9 +23,12 @@ def check_file_schema(actual: T.StructType, dataset: Dataset) -> None:
         raise SchemaError(f"{dataset.source}/{dataset.name}: " + "; ".join(problems))
 
 
-def file_stats(df: DataFrame, business_date: str) -> dict[str, tuple[int, int]]:
-    """{input file: (rows, rows whose business_date is not the day)}, in one pass. Needs the column `_file` (see `with_source_file`)."""
-    wrong = (F.col("business_date").isNull() | (F.col("business_date") != F.lit(business_date).cast("date"))).cast("int")
+def file_stats(df: DataFrame, business_date: str, date_column: str | None = "business_date") -> dict[str, tuple[int, int]]:
+    """{input file: (rows, rows whose day is not the day being loaded)}, in one pass. Needs the column `_file` (see `with_source_file`).
+
+    A dataset whose file has no date column (`date_column=None`) has only the folder as its day: no row can be of another day.
+    """
+    wrong = F.lit(0) if date_column is None else (F.col(date_column).isNull() | (F.col(date_column) != F.lit(business_date).cast("date"))).cast("int")
     rows = df.groupBy("_file").agg(F.count("*").alias("rows"), F.sum(wrong).alias("bad")).collect()
     return {r["_file"]: (r["rows"], int(r["bad"] or 0)) for r in rows}
 

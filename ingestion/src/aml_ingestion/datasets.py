@@ -22,10 +22,15 @@ class Dataset:
     table: str                    # Unity Catalog name, read and written by name
     columns: tuple[Column, ...]   # every column of the file, in the order of the table
     has_variant: bool = False     # a second partition column, `variant`
+    ignored: tuple[Column, ...] = ()  # columns the file has and the table does not (read, checked, dropped)
+    date_column: str | None = "business_date"  # the column of the file that holds the day; None if the day is only the folder
 
     @property
     def file_schema(self) -> T.StructType:
-        return T.StructType([T.StructField(c.file, c.type, nullable=False) for c in self.columns] + [T.StructField("business_date", T.DateType())])
+        fields = [T.StructField(c.file, c.type, nullable=False) for c in (*self.columns, *self.ignored)]
+        if self.date_column:
+            fields.append(T.StructField(self.date_column, T.DateType()))
+        return T.StructType(fields)
 
     def landing_path(self, business_date: str, variant: str | None) -> str:
         middle = f"/variant={variant}" if self.has_variant else ""
@@ -57,7 +62,37 @@ IBM_TRANS = Dataset(
     ),
 )
 
-DATASETS = {(d.source, d.name): d for d in (IBM_TRANS,)}
+I, SM = T.IntegerType(), T.ShortType()
+
+# The AMLGentex file has no column for the day (the folder is the day) and one column, `shard`, that the table does not keep (it has the same
+# value as `shard_id`). `shard_id` is a name such as 's00' and stays a string: bronze keeps what the source sends (doc 08 s2.3).
+TX_LOG = Dataset(
+    source="amlgentex", name="tx_log", table="aml_amlgentex.bronze.tx_log", date_column=None,
+    columns=(
+        Column("step", "step", I),
+        Column("type", "type", S),
+        Column("amount", "amount", D),
+        Column("nameOrig", "name_orig", I),
+        Column("nameDest", "name_dest", I),
+        Column("bankOrig", "bank_orig", S),
+        Column("bankDest", "bank_dest", S),
+        Column("daysInBankOrig", "days_in_bank_orig", I),
+        Column("daysInBankDest", "days_in_bank_dest", I),
+        Column("phoneChangesOrig", "phone_changes_orig", SM, stored_as=I),
+        Column("phoneChangesDest", "phone_changes_dest", SM, stored_as=I),
+        Column("oldbalanceOrig", "oldbalance_orig", D),
+        Column("newbalanceOrig", "newbalance_orig", D),
+        Column("oldbalanceDest", "oldbalance_dest", D),
+        Column("newbalanceDest", "newbalance_dest", D),
+        Column("isSAR", "is_sar", T.ByteType(), stored_as=I),  # a label
+        Column("patternID", "pattern_id", I),
+        Column("modelType", "model_type", SM, stored_as=I),    # a label
+        Column("shard_id", "shard_id", S),  # kept as the file has it: a name such as 's00', not a number
+    ),
+    ignored=(Column("shard", "shard", S),),
+)
+
+DATASETS = {(d.source, d.name): d for d in (IBM_TRANS, TX_LOG)}
 
 
 def get(source: str, name: str) -> Dataset:

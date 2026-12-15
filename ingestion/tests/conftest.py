@@ -14,3 +14,18 @@ def spark(tmp_path_factory):
     session = configure_spark_with_delta_pip(builder).getOrCreate()
     yield session
     session.stop()
+
+
+@pytest.fixture(scope="session")
+def tx_row():
+    """A row of an AMLGentex `tx_log` file, in the column order of the file (`shard` is the extra column)."""
+    from aml_ingestion import datasets
+
+    def make(shard_id="s07", amount=10.5, is_sar=0):
+        values = {"shard_id": shard_id, "step": 0, "type": "TRANSFER", "amount": amount, "nameOrig": 1, "nameDest": 2, "bankOrig": "bank_a",
+                  "bankDest": "bank_b", "daysInBankOrig": 100, "phoneChangesOrig": 0, "oldbalanceOrig": 5.0, "newbalanceOrig": 4.0,
+                  "daysInBankDest": 50, "phoneChangesDest": 1, "oldbalanceDest": 1.0, "newbalanceDest": 2.0, "isSAR": is_sar, "patternID": -1,
+                  "modelType": 0, "shard": "s7"}
+        return tuple(values[f.name] for f in datasets.TX_LOG.file_schema.fields)
+
+    return make

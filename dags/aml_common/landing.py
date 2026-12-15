@@ -12,6 +12,10 @@ IBM_VARIANTS = {
 }
 
 
+# First and last business_date of amlgentex/tx_log: one file set for each day of 2025.
+AMLGENTEX_TX_LOG_DAYS = ("2025-01-01", "2025-12-31")
+
+
 def dag_suffix(variant: str) -> str:
     return variant.lower().replace("-", "_")
 

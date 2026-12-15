@@ -92,7 +92,7 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
     log.info("file schema matches the declared one", columns=len(dataset.file_schema.fields))
     log.section("4/6 read and hash the files")
     df = with_source_file(spark.read.schema(dataset.file_schema).parquet(*uris))
-    stats = file_stats(df, business_date)
+    stats = file_stats(df, business_date, dataset.date_column)
     facts = {}
     for entry, uri in zip(chosen["files"], uris):
         rows, bad = next((v for k, v in stats.items() if k.endswith(f"/{entry['path']}")), (0, 0))

@@ -35,7 +35,7 @@ CREATE TABLE bronze_amlgentex.tx_log (
     is_sar                             integer          NOT NULL,
     pattern_id                         integer         ,
     model_type                         integer         ,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     source_file                        text             NOT NULL,
     ingest_date                        date             NOT NULL
 );
@@ -64,7 +64,7 @@ COMMENT ON COLUMN bronze_amlgentex.tx_log.ingest_date IS 'Ingest date';
 
 CREATE TABLE bronze_amlgentex.accounts (
     account_id                         integer          NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     customer_id                        text            ,
     init_balance                       double precision,
     salary                             double precision,
@@ -88,7 +88,7 @@ COMMENT ON COLUMN bronze_amlgentex.accounts.bank_id IS 'Bank';
 CREATE TABLE bronze_amlgentex.alert_models (
     model_id                           integer          NOT NULL,
     account_id                         integer          NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     type                               text             NOT NULL,
     is_main                            boolean         ,
     source_type                        text            ,
@@ -107,7 +107,7 @@ COMMENT ON COLUMN bronze_amlgentex.alert_models.phase IS 'Laundering phase';
 CREATE TABLE bronze_amlgentex.normal_models (
     model_id                           integer          NOT NULL,
     account_id                         integer          NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     type                               text             NOT NULL,
     is_main                            boolean         ,
     PRIMARY KEY (model_id, account_id, shard_id)
@@ -121,7 +121,7 @@ COMMENT ON COLUMN bronze_amlgentex.normal_models.is_main IS 'Ringleader';
 
 CREATE TABLE bronze_amlgentex.customer_name_seed (
     account_id                         integer          NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     customer_name                      text             NOT NULL,
     planted_entity_id                  text            ,
     planted_snapshot_date              date            ,
@@ -137,7 +137,7 @@ COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.planted_snapshot_date IS '
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.perturbation_type IS 'How the planted name was altered: EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS; NULL if nothing was planted';
 
 CREATE TABLE bronze_amlgentex.run_config (
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     random_seed                        integer          NOT NULL,
     total_steps                        integer          NOT NULL,
     base_date                          date             NOT NULL,
