@@ -29,7 +29,8 @@ with DAG(
             task_id=f"maintain_{source}",
             namespace=NAMESPACE,
             template_spec=spark_application(
-                name=f"aml-weekly-maintain-{source}-{{{{ ds_nodash }}}}",
+                # not ds_nodash: a run triggered by hand has no logical date in Airflow 3, run_after exists for every run
+                name=f"aml-weekly-maintain-{source}-{{{{ dag_run.run_after | ds_nodash }}}}",
                 identity=IDENTITY,
                 main_file="local:///opt/aml/maintain_tables.py",
                 arguments=maintenance.tables_of(catalog),
