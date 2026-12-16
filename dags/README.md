@@ -5,6 +5,7 @@ Airflow DAGs, read by git-sync from `main` (doc 08 s3.1). Thin: the work is in t
 | DAG | What | State |
 |---|---|---|
 | `schema_apply` | Creates the tables of `contracts/` that do not exist (`svc-schema`), daily | runs |
+| `aml_weekly` | `OPTIMIZE` and `VACUUM` of the tables of the contracts, one Spark job for each catalog (`svc-pipeline`), weekly | paused until unpaused by hand |
 | `spark_smoke` | SparkPi and a Unity Catalog read, by hand | runs |
 | `bronze_ibm_trans_hi_small`, `_hi_large`, `_li_large` | `ibm/trans` landing to `aml_ibm.bronze.trans`, one DAG for each variant: sensor on the manifest of day D, then the Spark job of `ingestion/` | `hi_small` is the first to run; all three are paused until unpaused by hand |
 

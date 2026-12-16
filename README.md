@@ -11,12 +11,12 @@ and (if deployed) `Dockerfile`; they share one `uv.lock` through a uv workspace 
 | `libs/common/` | `aml-common`: name normalisation and scoring, shared | 09 | done |
 | `datagen/` | `aml-datagen`: source side, CLI `aml-gen`. `sources/`, `naming/`, `landing/`; its own `configs/` | 09 | done |
 | `serving/` | `aml-serving`: Case API (FastAPI), own Docker image | 06, 08 s5 | health endpoint |
-| `ingestion/` | `aml-ingestion`: landing to bronze (Spark jobs), built into the Spark image | 08 s2 | `ibm/trans` mapped and tested locally; not yet run on the cluster |
+| `ingestion/` | `aml-ingestion`: landing to bronze and table maintenance (Spark jobs), built into the Spark image | 08 s2, s3.4 | `ibm/trans` (three variants) and `amlgentex/tx_log` run from Airflow; the static datasets are not mapped yet |
 | `processing/` | Bronze to silver to gold, features (Spark jobs) | 03, 08 s3 | placeholder |
 | `mlops/` | Feast, training, `model_gov`, scoring, monitoring | 07, 08 s6 | placeholder |
-| `governance/` | ODCS to GX converter, quality gate, DataHub | 08 s8 | placeholder |
-| `dags/` | Airflow DAGs (thin wrappers around the components) | 08 s3 | placeholder |
-| `contracts/` | ODCS v3 data contracts | 08 s8 | placeholder |
+| `governance/` | Table definitions from the contracts (`ddl.py`); ODCS to GX converter, quality gate, DataHub | 08 s8 | `ddl.py` done; the rest not started |
+| `dags/` | Airflow DAGs (thin wrappers around the components) | 08 s3 | `schema_apply`, `bronze_*` loads, `aml_weekly` (table maintenance) |
+| `contracts/` | ODCS v3 data contracts | 08 s8 | two bronze tables; no quality rules yet |
 | `deploy/` | `helm/` (own charts: `serving`), `values/` (`minio`, `traefik`, `argocd`, `serving`), `argocd/` (project, root and one Application per app; **Argo CD deploys everything**, see `deploy/argocd/README.md`), `scripts/` (bootstrap and `validate.py`), `k8s/` (manifests, Kustomize); CI in `.github/workflows/` | 08 | partly done |
 | `docs/` | Documentation | | |
 
