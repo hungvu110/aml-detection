@@ -15,9 +15,12 @@ class FakeS3:
         self.keys = sorted(keys)
         self.calls = []
 
-    def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
+    def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None, Delimiter=None, MaxKeys=None):
         self.calls.append((Bucket, Prefix))
         matching = [k for k in self.keys if k.startswith(Prefix)]
+        if Delimiter:  # only the "folders" directly under the prefix
+            folders = sorted({Prefix + k[len(Prefix):].split(Delimiter)[0] + Delimiter for k in matching if Delimiter in k[len(Prefix):]})
+            return {"CommonPrefixes": [{"Prefix": p} for p in folders], "IsTruncated": False}
         start = int(ContinuationToken or 0)
         page = matching[start:start + 2]
         more = start + 2 < len(matching)
@@ -54,6 +57,47 @@ class ManifestReadyTest(unittest.TestCase):
     def test_another_day_or_variant_does_not_count(self):
         other = ["ibm/trans/variant=HI-Small/business_date=2022-09-02/_manifest.json", "ibm/trans/variant=LI-Large/business_date=2022-09-01/_manifest.json"]
         self.assertFalse(landing.manifest_ready(DAY, client=FakeS3(other)))
+
+
+LI = "ibm/trans/variant=LI-Large/"
+
+
+def day(d, files=True, manifest=True):
+    keys = []
+    if files:
+        keys.append(f"{LI}business_date={d}/part-00000.parquet")
+    if manifest:
+        keys.append(f"{LI}business_date={d}/_manifest.json")
+    return keys
+
+
+class DayReadyTest(unittest.TestCase):
+    """A day with no file at all, between days that were dropped, is a day of the source with no transactions: it is skipped, not waited for."""
+
+    def check(self, keys, d="2023-01-10"):
+        return landing.day_ready("ibm", "trans", d, "LI-Large", client=FakeS3(keys))
+
+    def test_a_dropped_day_is_ready(self):
+        self.assertTrue(self.check(day("2023-01-10") + day("2023-01-11")))
+
+    def test_a_day_with_no_file_and_later_days_is_a_gap(self):
+        with self.assertRaises(landing.DayNotDropped) as raised:
+            self.check(day("2023-01-09") + day("2023-01-11"))
+        self.assertIn("2023-01-10", str(raised.exception))
+
+    def test_the_last_day_with_no_file_is_waited_for_because_it_may_not_have_arrived_yet(self):
+        self.assertFalse(self.check(day("2023-01-09")))
+
+    def test_a_day_with_files_but_no_manifest_is_a_drop_in_progress_not_a_gap(self):
+        self.assertFalse(self.check(day("2023-01-09") + day("2023-01-10", manifest=False) + day("2023-01-11")))
+
+    def test_an_earlier_day_does_not_make_a_gap(self):
+        self.assertFalse(self.check(day("2023-01-09")))
+
+    def test_a_gap_is_found_for_a_dataset_without_variants_too(self):
+        keys = ["amlgentex/tx_log/business_date=2025-03-01/_manifest.json", "amlgentex/tx_log/business_date=2025-03-03/_manifest.json"]
+        with self.assertRaises(landing.DayNotDropped):
+            landing.day_ready("amlgentex", "tx_log", "2025-03-02", None, client=FakeS3(keys))
 
 
 class TxLogTest(unittest.TestCase):
