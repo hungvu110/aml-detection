@@ -118,6 +118,20 @@ Do not use it every day. The initial password of Argo CD was replaced on 14 Dec 
 `rootCA` makes Argo CD trust the AML CA. That ClusterIP is pinned in `deploy/values/traefik/values.yaml` (the same value the Service already has) and repeated in
 `deploy/values/argocd/values.yaml`: on a rebuilt cluster read the new address (`kubectl -n ingress get svc traefik -o jsonpath='{.spec.clusterIP}'`) and change both. With a real domain none of this is needed.
 
+## Backup and restore (doc 08 section 9)
+
+```bash
+deploy/scripts/backup.sh                 # to ~/aml-backup; or give another folder (not inside the repository)
+```
+
+It dumps every Postgres database (the last 7 runs are kept) and mirrors every MinIO bucket except `aml-landing` and `aml-sparklogs`
+(about 11 GB and 2 minutes on 16 Dec 2026). Nothing runs it on a schedule yet. The copy is on the same disk as the cluster unless another
+folder is given. It holds the labels and the password hashes of Keycloak, so it stays readable by its owner only.
+
+Restore tried on 16 Dec 2026: the three databases into an empty Postgres 17 (`psql -f globals.sql`, `createdb`, `pg_restore -d <db> <db>.dump`);
+for the Delta tables, every live file of the copied logs was present with its size. MinIO: `mc mirror <folder>/minio/<bucket> <alias>/<bucket>`
+into an empty bucket. A full restore into the cluster has not been tried.
+
 ## Limits and open points
 
 - **Secrets are not in Git.** `minio-root`, `minio-users` and `aml-local-tls` come from the bootstrap scripts, so an Application that needs
