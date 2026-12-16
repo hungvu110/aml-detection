@@ -14,11 +14,15 @@ landing_to_bronze.py <source> <dataset> <business_date> --run-id <id> [--variant
 | `transform.py` | Check the file schema, count rows and wrong dates per file, build the bronze DataFrame (columns in the order of the contract, `ts` read as UTC). |
 | `job.py` | Orchestration: find the manifests, hash the files inside the JVM, open the gate, then replace the partition(s) of the day. Writes nothing if the gate is closed. |
 
-Only `ibm/trans` is mapped so far; `amlgentex/tx_log` is next (add a `Dataset` to `datasets.py`).
+`ibm/trans` and `amlgentex/tx_log` are mapped (add a `Dataset` to `datasets.py` for another one). Both run from the Airflow DAGs
+`bronze_*` and were checked on the cluster: row counts against the landing zone, values of one day against the source file.
+
+## Table maintenance (doc 08 s3.4)
+
+`maintain.py` (entry `/opt/aml/maintain_tables.py <catalog.schema.table> ...`, run by the DAG `aml_weekly`) runs `OPTIMIZE` and `VACUUM`.
+`OPTIMIZE` compacts only files below 8 MB (into files of at most 128 MB): the disk is narrow, and Delta's default would rewrite almost every
+file and keep the old copy for 7 days. `VACUUM` keeps 7 days. Tables come from the data contracts.
 
 ```bash
 uv run pytest ingestion        # needs Java; the tests start a local Spark
 ```
-
-Tested locally on the real file `ibm/trans/variant=HI-Small/business_date=2022-09-01` (1,114,921 rows, gate open). Not tried yet: the write itself
-(`replaceWhere` through a Unity Catalog name) and the run on the cluster.
