@@ -11,5 +11,7 @@ Airflow DAGs, read by git-sync from `main` (doc 08 s3.1). Thin: the work is in t
 `bronze_ibm_trans_*` use `catchup=True` from the first to the last day the replayer dropped (`aml_common/landing.py`), `max_active_runs=1`,
 and the pool `spark` (1 slot), so days load one at a time, in order. Unpause a variant only when its days are in `aml-landing`.
 
+**A day with no data is skipped, not waited for.** The source has days with no transactions (LI-Large has 164 files of days for 165 dates: 2023-01-10 is missing), and the replayer drops no file for them. The sensor `wait_manifest` skips a day when nothing at all was dropped for it and a later day was (`landing.day_ready`); a day that has files but no manifest is an unfinished drop and is waited for, never skipped, so missing data is not hidden. The last days of a dataset are waited for until they arrive.
+
 A new DAG copies `bronze_ibm_trans.py`: set the identity, build the job with `spark_application(...)`, use the pool `spark`.
 Tests that need no Airflow: `python -m unittest discover -s dags/tests`; CI also checks that every DAG imports in the Airflow image.

@@ -10,6 +10,7 @@ from datetime import datetime
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKubernetesOperator
 from airflow.providers.standard.sensors.python import PythonSensor
+from airflow.exceptions import AirflowSkipException
 from airflow.sdk import DAG
 from kubernetes.client import models as k8s
 
@@ -36,6 +37,14 @@ SENSOR_POD = _pod([
 SPARK_POD = _pod()
 
 
+def wait_for_day(source: str, dataset: str, ds: str, variant: str | None = None) -> bool:
+    """The sensor: true when the manifest of day `ds` is there; a day with no data (see landing.day_ready) ends the run as skipped."""
+    try:
+        return landing.day_ready(source, dataset, ds, variant)
+    except landing.DayNotDropped as gap:
+        raise AirflowSkipException(str(gap)) from gap
+
+
 def build_bronze_dag(*, dag_id: str, description: str, source: str, dataset: str, catalog: str, first_day: str, last_day: str,
                      variant: str | None = None, tags: list[str] | None = None) -> DAG:
     with DAG(
@@ -50,8 +59,8 @@ def build_bronze_dag(*, dag_id: str, description: str, source: str, dataset: str
     ) as dag:
         wait = PythonSensor(
             task_id="wait_manifest",
-            python_callable=landing.manifest_ready,
-            op_kwargs={"prefix": landing.day_prefix(source, dataset, "{{ ds }}", variant)},
+            python_callable=wait_for_day,
+            op_kwargs={"source": source, "dataset": dataset, "ds": "{{ ds }}", "variant": variant},
             mode="reschedule",   # frees the slot between two looks
             poke_interval=60,
             timeout=6 * 3600,

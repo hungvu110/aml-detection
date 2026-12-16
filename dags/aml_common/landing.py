@@ -44,3 +44,47 @@ def manifest_ready(prefix: str, *, bucket: str = BUCKET, client=None) -> bool:
         if not page.get("IsTruncated"):
             return False
         token = page["NextContinuationToken"]
+
+
+class DayNotDropped(Exception):
+    """No file of the day was ever dropped, although later days were: a day of the source with no transactions."""
+
+
+def _dataset_prefix(source: str, dataset: str, variant: str | None) -> str:
+    return day_prefix(source, dataset, "", variant).rsplit("business_date=", 1)[0]
+
+
+def _list_days(client, bucket: str, dataset_prefix: str) -> list[str]:
+    """The business dates that have a folder under the dataset (`business_date=YYYY-MM-DD/`)."""
+    days, token = [], None
+    while True:
+        args = {"Bucket": bucket, "Prefix": dataset_prefix + "business_date=", "Delimiter": "/", **({"ContinuationToken": token} if token else {})}
+        page = client.list_objects_v2(**args)
+        days += [p["Prefix"].rstrip("/").rsplit("=", 1)[1] for p in page.get("CommonPrefixes", [])]
+        if not page.get("IsTruncated"):
+            return sorted(days)
+        token = page["NextContinuationToken"]
+
+
+def _has_any_object(client, bucket: str, prefix: str) -> bool:
+    return bool(client.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1).get("Contents"))
+
+
+def day_ready(source: str, dataset: str, business_date: str, variant: str | None = None, *, bucket: str = BUCKET, client=None) -> bool:
+    """True when the manifest of the day is there. False while the drop is not finished or not started.
+
+    Raises DayNotDropped when nothing at all was dropped for the day and a later day was: waiting would never end (the sensor would hold the
+    whole DAG, one run at a time, until its timeout). A day that has files but no manifest is never a gap: that drop is unfinished, and
+    skipping it would hide missing data.
+    """
+    client = client or _s3()
+    prefix = day_prefix(source, dataset, business_date, variant)
+    if manifest_ready(prefix, bucket=bucket, client=client):
+        return True
+    if _has_any_object(client, bucket, prefix):
+        return False
+    later = [d for d in _list_days(client, bucket, _dataset_prefix(source, dataset, variant)) if d > business_date]
+    if later:
+        raise DayNotDropped(f"no file was dropped for business_date={business_date} of {source}/{dataset}"
+                            f"{f' variant={variant}' if variant else ''}, and later days exist (next: {later[0]}): the day has no data, it is skipped")
+    return False
