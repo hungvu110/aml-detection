@@ -51,9 +51,15 @@ EOF
 FROM apache/spark:3.5.2-scala2.12-java17-python3-ubuntu
 USER root
 COPY --from=build /out/ /opt/spark/jars/
+# The quality gate (doc 08 s8): Great Expectations runs on the Spark of this image (checked on 17 Dec 2026: six expectations on a DataFrame).
+# pyspark is not installed by pip: the one of Spark is used.
+RUN pip install --no-cache-dir great_expectations==1.25.0 "pyyaml>=6"
 COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py deploy/images/spark/maintain_tables.py /opt/aml/
 # our own packages, one folder each (no pip in this image): the jobs of ingestion/ (and later processing/ and governance/)
 COPY ingestion/src/aml_ingestion /opt/aml/lib/aml_ingestion
+COPY governance/src/aml_governance /opt/aml/lib/aml_governance
+# the data contracts: their rules are the checks of the quality gate (read at run time, see ingestion/src/aml_ingestion/job.py)
+COPY contracts /opt/aml/contracts
 # the log format of every job (see the file); dags/aml_common/spark_app.py points every SparkApplication at it
 COPY deploy/images/spark/log4j2.properties /opt/aml/conf/log4j2.properties
 ENV PYTHONPATH=/opt/aml/lib

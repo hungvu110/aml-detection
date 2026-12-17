@@ -18,6 +18,14 @@ schema:
   physicalName: tx_log
   physicalType: table
   logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
   properties:
   - name: step
     logicalType: integer
@@ -34,6 +42,12 @@ schema:
     physicalType: double
     required: true
     description: Amount
+    quality:
+    - id: amount_non_negative
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+      mustBe: 0
+      severity: error
   - name: name_orig
     logicalType: integer
     physicalType: int
@@ -100,6 +114,15 @@ schema:
     required: true
     description: LABEL
     classification: C5
+    quality:
+    - id: is_sar_is_a_flag
+      metric: invalidValues
+      arguments:
+        validValues: [0, 1]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: pattern_id
     logicalType: integer
     physicalType: int

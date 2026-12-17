@@ -24,6 +24,8 @@ class Dataset:
     has_variant: bool = False     # a second partition column, `variant`
     ignored: tuple[Column, ...] = ()  # columns the file has and the table does not (read, checked, dropped)
     date_column: str | None = "business_date"  # the column of the file that holds the day; None if the day is only the folder
+    contract_file: str = ""       # the data contract of the table, relative to the contracts folder: its rules are the quality gate
+    source_system: str | None = None  # what goes into dq_result.source_system
 
     @property
     def file_schema(self) -> T.StructType:
@@ -46,6 +48,7 @@ S, D = T.StringType(), T.DoubleType()
 
 IBM_TRANS = Dataset(
     source="ibm", name="trans", table="aml_ibm.bronze.trans", has_variant=True,
+    contract_file="bronze/trans.ibm.odcs.yaml", source_system="IBM",
     columns=(
         Column("variant", "variant", S),
         Column("Timestamp", "ts", T.TimestampNTZType()),  # no time zone in the file; the job reads it as UTC
@@ -68,6 +71,7 @@ I, SM = T.IntegerType(), T.ShortType()
 # value as `shard_id`). `shard_id` is a name such as 's00' and stays a string: bronze keeps what the source sends (doc 08 s2.3).
 TX_LOG = Dataset(
     source="amlgentex", name="tx_log", table="aml_amlgentex.bronze.tx_log", date_column=None,
+    contract_file="bronze/tx_log.amlgentex.odcs.yaml", source_system="AMLGENTEX",
     columns=(
         Column("step", "step", I),
         Column("type", "type", S),

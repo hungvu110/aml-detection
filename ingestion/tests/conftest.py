@@ -1,6 +1,13 @@
+import os
+from pathlib import Path
+
 import pytest
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
+
+
+# the jobs read the contracts of the repository (in the image they are in /opt/aml/contracts)
+os.environ.setdefault("AML_CONTRACTS_DIR", str(Path(__file__).resolve().parents[2] / "contracts"))
 
 
 @pytest.fixture(scope="session")

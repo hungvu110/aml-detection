@@ -18,6 +18,14 @@ schema:
   physicalName: trans
   physicalType: table
   logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
   properties:
   - name: variant
     logicalType: string
@@ -56,6 +64,12 @@ schema:
     physicalType: double
     required: false
     description: Amount on the receiving side
+    quality:
+    - id: amount_received_non_negative
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+      mustBe: 0
+      severity: error
   - name: receiving_currency
     logicalType: string
     physicalType: string
@@ -66,6 +80,12 @@ schema:
     physicalType: double
     required: true
     description: Amount on the sending side
+    quality:
+    - id: amount_paid_non_negative
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+      mustBe: 0
+      severity: error
   - name: payment_currency
     logicalType: string
     physicalType: string
@@ -76,12 +96,30 @@ schema:
     physicalType: string
     required: true
     description: ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin
+    quality:
+    - id: payment_format_valid
+      metric: invalidValues
+      arguments:
+        validValues: [ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: is_laundering
     logicalType: integer
     physicalType: int
     required: true
     description: LABEL, transitive
     classification: C5
+    quality:
+    - id: is_laundering_is_a_flag
+      metric: invalidValues
+      arguments:
+        validValues: [0, 1]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: source_file
     logicalType: string
     physicalType: string

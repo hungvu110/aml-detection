@@ -8,11 +8,13 @@ same table. Run as the identity svc-pipeline (the DAG and `dags/aml_common/spark
 """
 import argparse
 import json
+import os
 import time
 from datetime import datetime, timezone
 
 from pyspark.sql import SparkSession, functions as F
 
+from aml_governance import contracts as contract_rules, gate as quality, results as dq
 from aml_ingestion import datasets, manifest as gate
 from aml_ingestion.log import Log
 from aml_ingestion.transform import check_file_schema, file_stats, to_bronze, with_source_file
@@ -62,18 +64,36 @@ def write_delta(bronze, dataset: datasets.Dataset, business_date: str, variant: 
     bronze.writeTo(dataset.table).overwrite(F.expr(dataset.replace_where(business_date, variant)))
 
 
-def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | None, run_id: str, write=write_delta, log: Log | None = None) -> int:
+def contracts_dir() -> str:
+    return os.environ.get("AML_CONTRACTS_DIR", "/opt/aml/contracts")
+
+
+def write_dq(rows: list[tuple], table: str = dq.TABLE) -> None:
+    """Record the results of one run of one table: the rows of that table, day and run are replaced, so a retry of a task does not duplicate them."""
+    if not rows:
+        return
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.getActiveSession()
+    first = dict(zip(dq.COLUMNS, rows[0]))
+    condition = f"table_name = '{first['table_name']}' AND business_date = DATE'{first['business_date']}' AND run_id = '{first['run_id']}'"
+    df = spark.createDataFrame(rows, dq.schema())
+    df.writeTo(table).overwrite(F.expr(condition))
+
+
+def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | None, run_id: str, write=write_delta, record=write_dq,
+        log: Log | None = None) -> int:
     log = log or Log(spark)
     started = time.monotonic()
     if dataset.has_variant != (variant is not None):
         raise SystemExit(f"{dataset.source}/{dataset.name} {'needs' if dataset.has_variant else 'does not take'} --variant")
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     day_uri = dataset.landing_path(business_date, variant)
-    log.section("1/6 job")
+    log.section("1/7 job")
     log.info("landing to bronze started", dataset=f"{dataset.source}/{dataset.name}", business_date=business_date, variant=variant,
              run_id=run_id, landing=day_uri, table=dataset.table)
 
-    log.section("2/6 find the manifest")
+    log.section("2/7 find the manifest")
     found = find_manifests(spark, day_uri)
     log.info("manifests found", count=len(found), drops=",".join(m["drop_id"] for _, m in found) or "none")
     folder, chosen = max(found, key=lambda f: f[1]["dropped_at"], default=(None, None))
@@ -87,10 +107,10 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
     log.info("manifest chosen", drop_id=chosen["drop_id"], dropped_at=chosen["dropped_at"], files=len(uris),
              total_rows=chosen.get("total_rows"), folder=folder)
 
-    log.section("3/6 check the file schema")
+    log.section("3/7 check the file schema")
     check_file_schema(spark.read.parquet(*uris).schema, dataset)
     log.info("file schema matches the declared one", columns=len(dataset.file_schema.fields))
-    log.section("4/6 read and hash the files")
+    log.section("4/7 read and hash the files")
     df = with_source_file(spark.read.schema(dataset.file_schema).parquet(*uris))
     stats = file_stats(df, business_date, dataset.date_column)
     facts = {}
@@ -98,7 +118,7 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
         rows, bad = next((v for k, v in stats.items() if k.endswith(f"/{entry['path']}")), (0, 0))
         facts[entry["path"]] = gate.FileFacts(rows=rows, sha256=sha256_of(spark, uri), bad_dates=bad)
         log.info("file read", path=entry["path"], rows=rows, manifest_rows=entry["rows"], other_day_rows=bad, sha256=facts[entry["path"]].sha256[:12])
-    log.section("5/6 bronze gate")
+    log.section("5/7 bronze gate")
     problems = gate.verify(chosen, facts, source=dataset.source, dataset=dataset.name, business_date=business_date, variant=variant)
     if problems:
         for problem in problems:
@@ -109,10 +129,46 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
     rows_total = sum(f.rows for f in facts.values())
     log.info("bronze gate open", rows=rows_total, files=len(facts))
 
-    log.section("6/6 write to bronze")
-    bronze = to_bronze(df, dataset, business_date=business_date, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    log.section("7/7 write to bronze")
+    bronze = to_bronze(df, dataset, business_date=business_date, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None)).persist()
+    try:
+        return _quality_gate_and_write(spark, bronze, dataset, business_date, variant, run_id, chosen, rows_total, write, record, log, started)
+    finally:
+        bronze.unpersist()
+
+
+def _quality_gate_and_write(spark, bronze, dataset, business_date, variant, run_id, chosen, rows_total, write, record, log, started) -> int:
+    log.section("6/7 quality gate")
+    checks = contract_rules.checks_of(contract_rules.load(os.path.join(contracts_dir(), dataset.contract_file)))
+    log.info("checks of the contract", contract=checks[0].contract_id, version=checks[0].contract_version, checks=len(checks), file=dataset.contract_file)
+    results = quality.run_checks(bronze, checks, manifest_rows=sum(entry["rows"] for entry in chosen["files"]))
+    for result in results:
+        if not result.success:
+            log.error("quality check failed", rule=result.check.rule_id, level=result.check.level.upper(), observed=result.observed,
+                      expected=result.expected, unexpected_rows=result.unexpected_count)
+    checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    day = datetime.strptime(business_date, "%Y-%m-%d").date()
+
+    def recorded(published: bool) -> None:
+        record(dq.to_rows(results, table_name=dataset.table, business_date=day, run_id=run_id, source_system=dataset.source_system,
+                          published=published, checked_at=checked_at))
+
+    if quality.blocked(results):
+        recorded(published=False)
+        log.section("result: failed, nothing written")
+        log.error("quality gate closed, nothing written", failed=sum(not r.success for r in results), checks=len(results), drop_id=chosen["drop_id"],
+                  seconds=round(time.monotonic() - started, 1))
+        return 1
+    log.info("quality gate open", checks=len(results), warnings=sum(not r.success for r in results))
+
+    log.section("7/7 write to bronze")
     log.info("replacing the partition", table=dataset.table, condition=dataset.replace_where(business_date, variant))
-    write(bronze, dataset, business_date, variant)
+    try:
+        write(bronze, dataset, business_date, variant)
+    except Exception:
+        recorded(published=False)  # the gate was open, but nothing was published: say so, then let the error through
+        raise
+    recorded(published=True)
     log.section("result: finished")
     log.info("landing to bronze finished", rows=rows_total, table=dataset.table, drop_id=chosen["drop_id"], seconds=round(time.monotonic() - started, 1))
     return 0

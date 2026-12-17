@@ -3,10 +3,10 @@ name: spark-image
 # deploy/values/airflow/values.yaml, which Argo CD then rolls out. A pull request only builds (the patch check runs in the build).
 on:
   pull_request:
-    paths: ["deploy/images/spark/**", "ingestion/src/**", ".github/workflows/spark-image.yml"]
+    paths: ["deploy/images/spark/**", "ingestion/src/**", "governance/src/**", "contracts/**", ".github/workflows/spark-image.yml"]
   push:
     branches: [main]
-    paths: ["deploy/images/spark/**", "ingestion/src/**", ".github/workflows/spark-image.yml"]
+    paths: ["deploy/images/spark/**", "ingestion/src/**", "governance/src/**", "contracts/**", ".github/workflows/spark-image.yml"]
 concurrency:
   group: spark-image-${{ github.ref }}
   cancel-in-progress: false
