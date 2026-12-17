@@ -1,0 +1,103 @@
+apiVersion: v3.0.2
+kind: DataContract
+id: dq.dq_result
+name: dq_result
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "One check on one table in one run: what the quality gate of a job found (doc 08 s8.6). The source of the quality dashboard and of the assertions pushed into DataHub."
+customProperties:
+- property: catalogs
+  value:
+  - aml_analysis
+- property: kind
+  value: core
+schema:
+- name: dq_result
+  physicalName: dq_result
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: table_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Full name of the checked table, catalog.schema.table
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day that was checked
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that ran the check
+  - name: rule_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the quality rule in the ODCS contract
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: false
+    description: AMLGENTEX or IBM; NULL for shared tables
+  - name: contract_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the ODCS contract
+  - name: contract_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The contract version that was used
+  - name: check_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: schema, completeness, uniqueness, validity, referential, reconciliation, volume, freshness or distribution
+  - name: engine
+    logicalType: string
+    physicalType: string
+    required: true
+    description: gx, or aml for a project-specific check
+  - name: level
+    logicalType: string
+    physicalType: string
+    required: true
+    description: BLOCK or WARN
+  - name: success
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Whether the check passed
+  - name: observed_value
+    logicalType: string
+    physicalType: string
+    required: false
+    description: What was measured, as text
+  - name: expected
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The expected value or range, as text
+  - name: unexpected_count
+    logicalType: integer
+    physicalType: bigint
+    required: false
+    description: Number of failing rows, when the check counts rows
+  - name: published
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Whether the partition was written after the gate
+  - name: checked_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the check ran

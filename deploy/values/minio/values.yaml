@@ -155,7 +155,7 @@ policies:
       - *eventlog_list
       - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-landing, arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
-      - { actions: *rw, resources: [arn:aws:s3:::aml-landing/*, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*] }
+      - { actions: *rw, resources: [arn:aws:s3:::aml-landing/*, arn:aws:s3:::aml-bronze/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
       - { actions: *read, resources: [arn:aws:s3:::aml-config/*] }
 
   - name: svc-detect            # UC1, UC3, UC4 (doc 06 s7.2)

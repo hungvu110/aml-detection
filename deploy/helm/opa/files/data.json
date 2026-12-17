@@ -245,6 +245,17 @@
    ]
   },
   {
+   "role": "svc-pipeline",
+   "catalogs": [
+    "aml_analysis"
+   ],
+   "schema": "dq",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
    "role": "svc-detect",
    "catalogs": [
     "aml_amlgentex",
