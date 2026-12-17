@@ -1,0 +1,168 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.patterns
+name: bronze_patterns
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "The laundering cases of the IBM data, one row for each transaction of a case. The whole table is labels, so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: patterns
+  physicalName: patterns
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "Which IBM variant the row came from"
+    primaryKey: true
+    primaryKeyPosition: 1
+    quality:
+    - id: variant_valid
+      metric: invalidValues
+      arguments:
+        validValues: [HI-Small, HI-Large, LI-Large]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: attempt_id
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: "LABEL: the case id inside its variant"
+    primaryKey: true
+    primaryKeyPosition: 2
+    classification: C5
+  - name: pattern_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "LABEL: the shape of the case"
+    classification: C5
+    quality:
+    - id: pattern_type_valid
+      metric: invalidValues
+      arguments:
+        validValues: [FAN-OUT, FAN-IN, CYCLE, BIPARTITE, STACK, SCATTER-GATHER, GATHER-SCATTER, RANDOM]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: pattern_detail
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "LABEL: the line that follows the pattern name, such as Max 16-degree Fan-Out; empty for RANDOM"
+    classification: C5
+  - name: row_number
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: "The number of the transaction inside its case"
+    primaryKey: true
+    primaryKeyPosition: 3
+    classification: C5
+  - name: ts
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: "The transaction time, accurate to the minute"
+    classification: C5
+  - name: from_bank
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The sending bank"
+    classification: C5
+  - name: from_account_raw
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The sending account"
+    classification: C5
+  - name: to_bank
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The receiving bank"
+    classification: C5
+  - name: to_account_raw
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The receiving account"
+    classification: C5
+  - name: amount_received
+    logicalType: number
+    physicalType: double
+    required: false
+    description: "Amount on the receiving side"
+    classification: C5
+  - name: receiving_currency
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "Currency on the receiving side"
+    classification: C5
+  - name: amount_paid
+    logicalType: number
+    physicalType: double
+    required: true
+    description: "Amount on the sending side"
+    classification: C5
+  - name: payment_currency
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "Currency on the sending side"
+    classification: C5
+  - name: payment_format
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "How the payment was made"
+    classification: C5
+  - name: is_laundering
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: "LABEL"
+    classification: C5
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

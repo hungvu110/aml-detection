@@ -1,7 +1,8 @@
 # contracts
 
 ODCS v3 data contracts, one YAML per table (doc 08 s8.2): `<schema>/<table>.<source>.odcs.yaml`, or `<schema>/<table>.odcs.yaml` for a
-table that both sources share. The contract is the only thing people edit.
+table that both sources share.
+The ten bronze tables have a contract each (rules for the quality gate included); the other layers have none yet. The contract is the only thing people edit.
 
 ```
 1. edit a contract                     contracts/<schema>/...

@@ -1,0 +1,105 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.entity_name_seed
+name: bronze_entity_name_seed
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "One IBM entity whose name was replaced by a name planted from a sanctions list (UC2 answers), so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: entity_name_seed
+  physicalName: entity_name_seed
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "Which IBM variant the row came from"
+    primaryKey: true
+    primaryKeyPosition: 1
+    quality:
+    - id: variant_valid
+      metric: invalidValues
+      arguments:
+        validValues: [HI-Small, HI-Large, LI-Large]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The entity whose name was replaced"
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: entity_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The planted name"
+    classification: C3
+  - name: planted_entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "LABEL: the sanctions-list entity whose name was planted"
+    classification: C5
+  - name: planted_snapshot_date
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "LABEL: the snapshot of the list (a date written as text)"
+    classification: C5
+  - name: perturbation_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "LABEL: how the planted name was disturbed"
+    classification: C5
+    quality:
+    - id: perturbation_type_valid
+      metric: invalidValues
+      arguments:
+        validValues: [EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

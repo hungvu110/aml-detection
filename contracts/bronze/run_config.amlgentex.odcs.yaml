@@ -1,0 +1,86 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.run_config
+name: bronze_run_config
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "One generation run of AMLGentex (one shard): the seed, the length and the code version that made the data."
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: run_config
+  physicalName: run_config
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The shard of the run"
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: random_seed
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The random seed of the run"
+  - name: total_steps
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The number of days that were generated"
+  - name: start_date
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The first business day, written as text (the base date of the steps)"
+  - name: n_accounts
+    logicalType: integer
+    physicalType: bigint
+    required: false
+    description: "The number of accounts of the shard"
+  - name: amlgentex_commit
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "The commit of AMLGentex that was used"
+  - name: config_json
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The configuration of the run as JSON text"
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

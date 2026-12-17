@@ -129,7 +129,6 @@ def run(spark, dataset: datasets.Dataset, business_date: str, variant: str | Non
     rows_total = sum(f.rows for f in facts.values())
     log.info("bronze gate open", rows=rows_total, files=len(facts))
 
-    log.section("7/7 write to bronze")
     bronze = to_bronze(df, dataset, business_date=business_date, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None)).persist()
     try:
         return _quality_gate_and_write(spark, bronze, dataset, business_date, variant, run_id, chosen, rows_total, write, record, log, started)

@@ -1,0 +1,96 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.customer_name_seed
+name: bronze_customer_name_seed
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "One AMLGentex account and the name that was generated for it; some names were replaced by a name planted from a sanctions list (UC2 answers), so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: customer_name_seed
+  physicalName: customer_name_seed
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The shard of the account"
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: account_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The account id inside its shard"
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: customer_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The generated customer name"
+    classification: C3
+  - name: planted_entity_id
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "LABEL: the sanctions-list entity whose name was planted, empty when none was"
+    classification: C5
+  - name: planted_snapshot_date
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "LABEL: the snapshot of the list the name came from (a date written as text), empty when none was planted"
+    classification: C5
+  - name: perturbation_type
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "LABEL: how the planted name was disturbed, empty when none was planted"
+    classification: C5
+    quality:
+    - id: perturbation_type_valid
+      metric: invalidValues
+      arguments:
+        validValues: [EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

@@ -1,0 +1,93 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.normal_models
+name: bronze_normal_models
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "The legitimate behaviour patterns of the AMLGentex generator, one row for each account in a pattern. Answers for UC6, so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: normal_models
+  physicalName: normal_models
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The shard that generated the pattern"
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: model_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The legitimate pattern id"
+    primaryKey: true
+    primaryKeyPosition: 1
+    classification: C5
+  - name: type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The kind of behaviour: single, fan_out, fan_in, periodical, mutual, forward"
+    classification: C5
+    quality:
+    - id: type_valid
+      metric: invalidValues
+      arguments:
+        validValues: [single, fan_out, fan_in, periodical, mutual, forward]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: warning
+  - name: account_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "A participating account"
+    primaryKey: true
+    primaryKeyPosition: 2
+    classification: C5
+  - name: is_main
+    logicalType: boolean
+    physicalType: boolean
+    required: false
+    description: "Whether the account is the main one"
+    classification: C5
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

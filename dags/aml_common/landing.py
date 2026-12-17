@@ -16,6 +16,21 @@ IBM_VARIANTS = {
 AMLGENTEX_TX_LOG_DAYS = ("2025-01-01", "2025-12-31")
 
 
+# The static sets: one file each, dropped with the first day of their source (doc 03): (source, dataset, business_date, variant).
+_STATIC_NAMES = {"amlgentex": ("accounts", "alert_models", "normal_models", "customer_name_seed", "run_config"), "ibm": ("accounts", "patterns", "entity_name_seed")}
+STATIC_DATASETS = [("amlgentex", name, AMLGENTEX_TX_LOG_DAYS[0], None) for name in _STATIC_NAMES["amlgentex"]] + [
+    ("ibm", name, first_day, variant) for variant, (first_day, _) in IBM_VARIANTS.items() for name in _STATIC_NAMES["ibm"]]
+
+
+def static_job_name(source: str, dataset: str, variant: str | None) -> str:
+    """The name of the SparkApplication without its date: `bronze-static-ibm-accounts-hi-small`."""
+    return "-".join(["bronze-static", source, dataset.replace("_", "-")] + ([variant.lower()] if variant else []))
+
+
+def static_task_id(source: str, dataset: str, variant: str | None) -> str:
+    return "_".join([source, dataset] + ([variant.lower().replace("-", "_")] if variant else []))
+
+
 def dag_suffix(variant: str) -> str:
     return variant.lower().replace("-", "_")
 

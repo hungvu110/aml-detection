@@ -85,3 +85,31 @@ def build_bronze_dag(*, dag_id: str, description: str, source: str, dataset: str
         )
         wait >> load
     return dag
+
+
+def build_static_dag(*, dag_id: str, description: str, loads: list[tuple], catalogs: dict[str, str], tags: list[str] | None = None) -> DAG:
+    """One DAG that loads static sets, one Spark job each, run by hand (no schedule): `loads` are (source, dataset, business_date, variant).
+
+    The file of a static set is already in landing, so there is no sensor. The names come from `run_after`, not from `ds_nodash`: a run
+    triggered by hand has no logical date in Airflow 3. The pool `spark` makes the jobs run one at a time.
+    """
+    with DAG(dag_id=dag_id, description=description, schedule=None, start_date=datetime(2026, 1, 1), catchup=False, max_active_runs=1,
+             tags=tags or ["bronze", "static", IDENTITY]) as dag:
+        for source, dataset, business_date, variant in loads:
+            SparkKubernetesOperator(
+                task_id=landing.static_task_id(source, dataset, variant),
+                namespace=NAMESPACE,
+                template_spec=spark_application(
+                    name=landing.static_job_name(source, dataset, variant) + "-{{ dag_run.run_after | ds_nodash }}",
+                    identity=IDENTITY,
+                    main_file="local:///opt/aml/landing_to_bronze.py",
+                    arguments=[source, dataset, business_date, *(["--variant", variant] if variant else []), "--run-id", "{{ run_id }}"],
+                    catalogs=(catalogs[source], "aml_analysis"),
+                    driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
+                ),
+                random_name_suffix=False,
+                get_logs=True,
+                pool="spark",
+                executor_config=SPARK_POD,
+            )
+    return dag

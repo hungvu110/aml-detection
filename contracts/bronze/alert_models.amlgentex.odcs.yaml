@@ -1,0 +1,105 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.alert_models
+name: bronze_alert_models
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "The laundering cases of the AMLGentex generator, one row for each account in a case. The whole table is labels, so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: alert_models
+  physicalName: alert_models
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The shard that generated the case"
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: model_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "LABEL: the laundering case id"
+    primaryKey: true
+    primaryKeyPosition: 1
+    classification: C5
+  - name: type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "LABEL: the shape of the case"
+    classification: C5
+    quality:
+    - id: type_valid
+      metric: invalidValues
+      arguments:
+        validValues: [fan_out, fan_in, cycle, bipartite, stack, scatter_gather, gather_scatter]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: account_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "An account taking part in the case"
+    primaryKey: true
+    primaryKeyPosition: 2
+    classification: C5
+  - name: is_main
+    logicalType: boolean
+    physicalType: boolean
+    required: false
+    description: "Whether the account is the ringleader"
+    classification: C5
+  - name: source_type
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "The transaction type used by the case, such as TRANSFER"
+    classification: C5
+  - name: phase
+    logicalType: integer
+    physicalType: bigint
+    required: false
+    description: "The laundering phase inside the case"
+    classification: C5
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

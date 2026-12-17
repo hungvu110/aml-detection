@@ -136,6 +136,13 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `entity_name_seed` | One IBM entity whose name was replaced by a planted sanctions name | variant, entity_id | (none) | IBM | UC2 |
 
 
+**What the first load of the static sets changed (17 Dec 2026).** The ten bronze tables are defined by `contracts/bronze/*.odcs.yaml`, and the contract is the only thing people edit. For the eight static sets, where the column dictionary of this document (and the Excel and SQL files, which still show the older design) differs from the files that the generator produced, the files and the contracts are right. Bronze keeps what the source sends:
+
+- **Types are those of the files.** Ids that are int64 are `BIGINT`, not `INT` (`account_id`, `age`, `model_id`, `phase`, `random_seed`, `total_steps`, `n_accounts`). A date written as text stays `STRING` (`planted_snapshot_date`, and `start_date` of `run_config`). The IBM `bank_id` is `BIGINT`, not `STRING`; the `From Bank` of `trans` is text with leading zeros (`001`), so silver has to normalise the two before it joins them.
+- **Other names and extra columns.** `run_config` has `start_date` (not `base_date`) and also `n_accounts` and `amlgentex_commit`. `patterns` has `row_number` (not `line_no`), `pattern_detail` (not `max_param`) and the currency, format and label columns of a transaction. The dictionary showed two different blocks for the IBM `accounts`; the table has `variant`, `bank_name`, `bank_id`, `account_number`, `entity_id`, `entity_name`.
+- **Not partitioned.** A static set is one file with one day, so it is not partitioned by `ingest_date` (the dictionary partitioned the IBM `accounts`). Every bronze table still has `source_file`, `run_id`, `loaded_at` and `ingest_date` as ordinary columns.
+- The keys were checked on the real files, `HI-Large` and `LI-Large` included: `(variant, bank_id, account_number)` of the IBM `accounts` is unique (2,126,855 and 2,079,627 rows).
+
 ### `silver`
 
 | Table | Grain: one row is | Key | Partition | Source | Use case |
