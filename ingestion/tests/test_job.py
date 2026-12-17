@@ -11,15 +11,15 @@ from aml_ingestion.transform import SchemaError
 DS = datasets.IBM_TRANS
 
 
-def rows(n, day):
-    return [("HI-Small", dt.datetime(2022, 9, 1, 0, 20), "10", "A1", "20", "B2", 1.5, "US Dollar", 1.5, "US Dollar", "Cheque", 0, day) for _ in range(n)]
+def rows(n, day, label=0):
+    return [("HI-Small", dt.datetime(2022, 9, 1, 0, 20), "10", "A1", "20", "B2", 1.5, "US Dollar", 1.5, "US Dollar", "Cheque", label, day) for _ in range(n)]
 
 
-def drop(spark, root, n=3, day=dt.date(2022, 9, 1), drop_id=None, dropped_at="2026-12-12T08:56:58Z"):
+def drop(spark, root, n=3, day=dt.date(2022, 9, 1), drop_id=None, dropped_at="2026-12-12T08:56:58Z", label=0):
     folder = root / "business_date=2022-09-01"
     if drop_id:
         folder = folder / f"drop_id={drop_id}"
-    spark.createDataFrame(rows(n, day), schema=DS.file_schema).coalesce(1).write.parquet(str(folder / "tmp"))
+    spark.createDataFrame(rows(n, day, label), schema=DS.file_schema).coalesce(1).write.parquet(str(folder / "tmp"))
     part = next((folder / "tmp").glob("*.parquet"))
     target = folder / "part-00000.parquet"
     part.rename(target)
@@ -48,9 +48,10 @@ def test_find_manifests_of_a_day_that_was_not_dropped_is_empty(spark, tmp_path):
 
 
 def run_day(spark, tmp_path, **kwargs):
-    written = []
-    code = job.run(spark, _local(DS, tmp_path), "2022-09-01", "HI-Small", "run-1", write=lambda df, *a: written.append(df.collect()))
-    return code, written
+    written, recorded = [], []
+    code = job.run(spark, _local(DS, tmp_path), "2022-09-01", "HI-Small", "run-1", write=lambda df, *a: written.append(df.collect()),
+                   record=lambda rows_: recorded.append(rows_), **kwargs)
+    return code, written, recorded
 
 
 def _local(dataset, root):
@@ -66,7 +67,7 @@ def _local(dataset, root):
 
 def test_run_loads_a_good_day(spark, tmp_path):
     drop(spark, tmp_path, n=3)
-    code, written = run_day(spark, tmp_path)
+    code, written, _ = run_day(spark, tmp_path)
     assert code == 0 and len(written) == 1 and len(written[0]) == 3
     assert written[0][0]["run_id"] == "run-1" and written[0][0]["source_file"].endswith("/part-00000.parquet")
 
@@ -74,13 +75,13 @@ def test_run_loads_a_good_day(spark, tmp_path):
 def test_run_takes_the_newest_drop(spark, tmp_path):
     drop(spark, tmp_path, n=3)
     drop(spark, tmp_path, n=5, drop_id="d2", dropped_at="2026-12-13T00:00:00Z")
-    code, written = run_day(spark, tmp_path)
+    code, written, _ = run_day(spark, tmp_path)
     assert code == 0 and len(written[0]) == 5
 
 
 def test_run_writes_nothing_when_a_row_is_of_another_day(spark, tmp_path):
     drop(spark, tmp_path, n=3, day=dt.date(2022, 9, 2))
-    code, written = run_day(spark, tmp_path)
+    code, written, _ = run_day(spark, tmp_path)
     assert code == 1 and written == []
 
 
@@ -89,7 +90,7 @@ def test_run_writes_nothing_when_the_file_changed_after_the_manifest(spark, tmp_
     manifest = json.loads((folder / "_manifest.json").read_text())
     manifest["files"][0]["sha256"] = "0" * 64
     (folder / "_manifest.json").write_text(json.dumps(manifest))
-    code, written = run_day(spark, tmp_path)
+    code, written, _ = run_day(spark, tmp_path)
     assert code == 1 and written == []
 
 
@@ -141,5 +142,67 @@ def test_run_loads_a_tx_log_day_whose_files_have_no_date_column(spark, tmp_path,
         "source": "amlgentex", "dataset": "tx_log", "business_date": "2025-01-01", "drop_id": "d1", "dropped_at": "2026-12-12T08:58:20Z", "total_rows": 3,
         "files": [{"path": "part-00000.parquet", "rows": 3, "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}]}))
     written = []
-    code = job.run(spark, _local(tx, tmp_path), "2025-01-01", None, "run-1", write=lambda df, *a: written.append(df.collect()))
+    code = job.run(spark, _local(tx, tmp_path), "2025-01-01", None, "run-1", write=lambda df, *a: written.append(df.collect()), record=lambda r: None)
     assert code == 0 and len(written[0]) == 3 and written[0][0]["shard_id"] == "s07"
+
+
+def by_rule(recorded):
+    from aml_governance.results import COLUMNS
+
+    return {dict(zip(COLUMNS, r))["rule_id"]: dict(zip(COLUMNS, r)) for r in recorded[0]}
+
+
+def test_a_good_day_passes_the_quality_gate_and_every_check_is_recorded_as_published(spark, tmp_path):
+    drop(spark, tmp_path, n=3)
+    code, written, recorded = run_day(spark, tmp_path)
+    assert code == 0 and len(written) == 1 and len(recorded) == 1
+    rules = by_rule(recorded)
+    assert all(r["success"] and r["published"] for r in rules.values())
+    assert {"columns_match", "rows_match_manifest", "is_laundering_is_a_flag", "payment_format_valid"} <= set(rules)
+    assert rules["rows_match_manifest"]["observed_value"] == "3" and rules["rows_match_manifest"]["engine"] == "aml"
+    assert rules["columns_match"]["table_name"] == "aml_ibm.bronze.trans" and rules["columns_match"]["source_system"] == "IBM"
+
+
+def test_a_blocking_quality_failure_writes_nothing_but_still_records_the_results(spark, tmp_path):
+    drop(spark, tmp_path, n=3, label=7)  # is_laundering must be 0 or 1
+    code, written, recorded = run_day(spark, tmp_path)
+    assert code == 1 and written == []
+    rules = by_rule(recorded)
+    failing = rules["is_laundering_is_a_flag"]
+    assert failing["success"] is False and failing["level"] == "BLOCK" and failing["unexpected_count"] == 3
+    assert all(r["published"] is False for r in rules.values())
+
+
+def test_when_the_write_fails_after_an_open_gate_the_results_say_not_published_and_the_error_is_not_hidden(spark, tmp_path):
+    drop(spark, tmp_path, n=3)
+    recorded = []
+
+    def broken_write(*args):
+        raise RuntimeError("the table refused the write")
+
+    with pytest.raises(RuntimeError, match="refused"):
+        job.run(spark, _local(DS, tmp_path), "2022-09-01", "HI-Small", "run-1", write=broken_write, record=lambda r: recorded.append(r))
+    assert len(recorded) == 1 and all(dict(zip(__import__("aml_governance.results", fromlist=["COLUMNS"]).COLUMNS, r))["published"] is False for r in recorded[0])
+
+
+def test_write_dq_replaces_the_rows_of_one_run_and_keeps_the_others(spark):
+    from aml_governance.results import COLUMNS, schema
+
+    spark.sql("DROP TABLE IF EXISTS default.dq_test")
+    spark.createDataFrame([], schema()).write.format("delta").partitionBy("business_date").saveAsTable("default.dq_test")
+
+    def rows_of(run_id, n):
+        base = ["aml_ibm.bronze.trans", dt.date(2022, 9, 1), run_id, "r", "IBM", "bronze.trans", "1.0.0", "schema", "gx", "BLOCK", True, "x", "y", None, True,
+                dt.datetime(2026, 12, 17)]
+        return [tuple(base[:3] + [f"rule{i}"] + base[4:]) for i in range(n)]
+
+    job.write_dq(rows_of("run-1", 3), table="default.dq_test")
+    job.write_dq(rows_of("run-1", 3), table="default.dq_test")  # a retry of the same run
+    job.write_dq(rows_of("run-2", 2), table="default.dq_test")
+    counts = {r["run_id"]: r["n"] for r in spark.table("default.dq_test").groupBy("run_id").count().withColumnRenamed("count", "n").collect()}
+    assert counts == {"run-1": 3, "run-2": 2}
+    assert spark.table("default.dq_test").columns == COLUMNS
+
+
+def test_write_dq_with_nothing_to_write_is_a_no_op():
+    job.write_dq([])

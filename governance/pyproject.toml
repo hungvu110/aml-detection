@@ -1,0 +1,17 @@
+[project]
+name = "aml-governance"
+version = "0.1.0"
+description = "ODCS data contracts to Great Expectations checks and the quality gate of the jobs: doc 08 section 8"
+requires-python = ">=3.10"
+# great-expectations is not a dependency: the jobs run in the image deploy/images/spark, which installs it
+dependencies = ["pyyaml>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyspark>=3.5.3,<3.6", "great-expectations==1.25.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -562,6 +562,8 @@ Nguyên tắc chọn mức: **chặn** khi dữ liệu sai sẽ làm sai số đ
 
 ### 8.5 Cổng chất lượng trong job
 
+*Đã xây cho các job nạp bronze ngày 17/12/2026 (`governance/` và `ingestion/`): các check lấy từ quy tắc của contract (đọc lúc chạy từ `/opt/aml/contracts`, không phải suite sinh sẵn trong CI; một test CI chuyển đổi mọi contract), kết quả ghi vào `aml_analysis.dq.dq_result`, và một lỗi mức chặn thì không ghi gì. Chưa có: quarantine, GX cho silver và các tầng sau.*
+
 1. Job tính DataFrame kết quả cho ngày D.
 2. Chạy suite GX trên DataFrame đó (chưa ghi gì).
 3. Có lỗi mức chặn: task fail, **partition D cũ giữ nguyên**, kết quả lỗi vẫn ghi vào `dq_result`. Các task sau không chạy vì phụ thuộc.
@@ -661,7 +663,7 @@ Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **v�
 |---|---|---|
 | Nguồn `unity-catalog` của DataHub chạy với UC OSS | Không sao: đã có script tự viết | Thử một recipe trỏ vào UC OSS |
 | URN của plugin Spark khớp tên trong catalog | Lineage đứt | Chạy một job, xem URN |
-| GX 1.x + Spark + action DataHub | Mất hiển thị kết quả trên DataHub | Dùng phương án `dq_result` |
+| GX 1.x + Spark + action DataHub | Mất hiển thị kết quả trên DataHub | Dùng phương án `dq_result`. **Đã kiểm chứng 17/12/2026: GX 1.25.0 chạy được trên Spark 3.5.2 của image `aml-spark`** (sáu expectation trên một DataFrame cho đúng kết quả, khoảng 3 giây); action DataHub vẫn chưa thử. GX gửi thống kê sử dụng ra ngoài nếu không đặt `GX_ANALYTICS_ENABLED=false`; gate đã đặt biến này |
 | `engine: aml` hợp lệ theo JSON Schema của ODCS | Phải đổi cách khai báo kiểm tra đặc thù | Chạy `datacontract lint` với file mẫu |
 | Data Contract CLI chạy được trong CI với ODCS v3.2 | Mất lint và bắt thay đổi phá vỡ | Chạy trên một contract mẫu |
 | Superset → Kyuubi truyền đúng người dùng | Dashboard đi vòng OPA | Test với `auditor` và một cột bị che |

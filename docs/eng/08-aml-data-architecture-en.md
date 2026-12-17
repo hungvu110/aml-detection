@@ -562,6 +562,8 @@ How to choose the level: **block** when wrong data would distort UC6 measurement
 
 ### 8.5 The quality gate inside a job
 
+*Built for the bronze loads on 17 Dec 2026 (`governance/` and `ingestion/`): the checks come from the rules of the contract (read at run time from `/opt/aml/contracts`, not from a suite generated in CI; a CI test converts every contract), the results go to `aml_analysis.dq.dq_result`, and a blocking failure writes nothing. Not yet: quarantine, GX validation of silver and later layers.*
+
 1. The job computes the result DataFrame for day D.
 2. It runs the GX suite on that DataFrame (nothing written yet).
 3. On a blocking failure: the task fails, **the old partition D stays**, and the failing results are still written to `dq_result`. Downstream tasks do not run, since they depend on it.
@@ -661,7 +663,7 @@ Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just 
 |---|---|---|
 | DataHub's `unity-catalog` source works with UC OSS | None: the custom script already exists | Try a recipe pointing at UC OSS |
 | The Spark plugin's URNs match the catalog names | Broken lineage | Run one job and look at the URN |
-| GX 1.x + Spark + DataHub action | Results not visible in DataHub | Use the `dq_result` fallback |
+| GX 1.x + Spark + DataHub action | Results not visible in DataHub | Use the `dq_result` fallback. **Checked on 17 Dec 2026: GX 1.25.0 runs on the Spark 3.5.2 of the image `aml-spark`** (six expectations on a DataFrame gave the right answers, about 3 s); the DataHub action is still not tried. GX sends usage statistics unless `GX_ANALYTICS_ENABLED=false`; the gate sets it |
 | `engine: aml` is valid under the ODCS JSON Schema | Project-specific checks must be declared differently | Run `datacontract lint` on a sample file |
 | Data Contract CLI works in CI with ODCS v3.2 | No linting or breaking-change detection | Run it on a sample contract |
 | Superset → Kyuubi passes the right user | Dashboards bypass OPA | Test with `auditor` and a masked column |

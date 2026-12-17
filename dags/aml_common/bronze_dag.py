@@ -75,7 +75,7 @@ def build_bronze_dag(*, dag_id: str, description: str, source: str, dataset: str
                 identity=IDENTITY,
                 main_file="local:///opt/aml/landing_to_bronze.py",
                 arguments=[source, dataset, "{{ ds }}", *(["--variant", variant] if variant else []), "--run-id", "{{ run_id }}"],
-                catalogs=(catalog,),
+                catalogs=(catalog, "aml_analysis"),  # the table, and the quality results of the gate
                 driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
             ),
             random_name_suffix=False,
