@@ -217,6 +217,160 @@
   ]
  },
  {
+  "catalog": "aml_analysis",
+  "schema": "dq",
+  "name": "dq_result",
+  "comment": "One check on one table in one run: what the quality gate of a job found (doc 08 s8.6). The source of the quality dashboard and of the assertions pushed into DataHub.",
+  "location": "s3://aml-lake/aml_analysis/dq/dq_result",
+  "columns": [
+   {
+    "name": "table_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"table_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Full name of the checked table, catalog.schema.table"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "The business day that was checked"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that ran the check"
+   },
+   {
+    "name": "rule_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"rule_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the quality rule in the ODCS contract"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM; NULL for shared tables"
+   },
+   {
+    "name": "contract_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"contract_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the ODCS contract"
+   },
+   {
+    "name": "contract_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"contract_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The contract version that was used"
+   },
+   {
+    "name": "check_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"check_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "schema, completeness, uniqueness, validity, referential, reconciliation, volume, freshness or distribution"
+   },
+   {
+    "name": "engine",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"engine\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "gx, or aml for a project-specific check"
+   },
+   {
+    "name": "level",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"level\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "BLOCK or WARN"
+   },
+   {
+    "name": "success",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"success\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Whether the check passed"
+   },
+   {
+    "name": "observed_value",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": true,
+    "type_json": "{\"name\": \"observed_value\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "What was measured, as text"
+   },
+   {
+    "name": "expected",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": true,
+    "type_json": "{\"name\": \"expected\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The expected value or range, as text"
+   },
+   {
+    "name": "unexpected_count",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 13,
+    "nullable": true,
+    "type_json": "{\"name\": \"unexpected_count\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Number of failing rows, when the check counts rows"
+   },
+   {
+    "name": "published",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"published\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Whether the partition was written after the gate"
+   },
+   {
+    "name": "checked_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"checked_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the check ran"
+   }
+  ]
+ },
+ {
   "catalog": "aml_ibm",
   "schema": "bronze",
   "name": "trans",

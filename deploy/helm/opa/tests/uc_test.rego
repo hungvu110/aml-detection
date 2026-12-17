@@ -103,3 +103,18 @@ test_nobody_else_puts_a_table_on_a_storage_location if {
 	not ask("analyst1@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-lake"))
 	not ask("svc-schema@aml.local", "CREATE_EXTERNAL_TABLE", external("aml-unknown"))
 }
+
+# The quality gate of the jobs records its results in aml_analysis.dq (doc 08 s8.6), and only there in that catalog.
+test_svc_pipeline_records_quality_results if {
+	ask("svc-pipeline@aml.local", "USE_CATALOG", catalog("aml_analysis"))
+	ask("svc-pipeline@aml.local", "USE_SCHEMA", schema("aml_analysis", "dq"))
+	ask("svc-pipeline@aml.local", "SELECT", table("aml_analysis", "dq", "dq_result"))
+	ask("svc-pipeline@aml.local", "MODIFY", table("aml_analysis", "dq", "dq_result"))
+}
+
+test_svc_pipeline_cannot_write_the_other_schemas_of_the_analysis_catalog if {
+	not ask("svc-pipeline@aml.local", "MODIFY", table("aml_analysis", "reporting", "any_view"))
+	not ask("svc-pipeline@aml.local", "MODIFY", table("aml_analysis", "evaluation", "cross_domain_eval"))
+}
+
+test_svc_detect_still_cannot_write_the_quality_results if not ask("svc-detect@aml.local", "MODIFY", table("aml_analysis", "dq", "dq_result"))
