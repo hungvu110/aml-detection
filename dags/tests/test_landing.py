@@ -122,6 +122,12 @@ class StaticDatasetsTest(unittest.TestCase):
         self.assertEqual(landing.static_job_name("ibm", "entity_name_seed", "HI-Large"), "bronze-static-ibm-entity-name-seed-hi-large")
         self.assertEqual(landing.static_job_name("amlgentex", "accounts", None), "bronze-static-amlgentex-accounts")
 
+    def test_every_job_has_its_own_run_id_so_that_the_results_of_two_variants_of_one_day_do_not_replace_each_other(self):
+        # HI-Large and LI-Large of IBM are dropped on the same day: the table, the day and the DAG run would be the same for both
+        ids = [landing.static_run_id(landing.static_task_id(s, d, v)) for s, d, _, v in landing.STATIC_DATASETS]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertTrue(all(i.startswith("{{ run_id }}:") for i in ids))
+
     def test_the_task_id_has_no_characters_that_airflow_refuses(self):
         for source, dataset, _, variant in landing.STATIC_DATASETS:
             self.assertRegex(landing.static_task_id(source, dataset, variant), r"^[A-Za-z0-9_]+$")

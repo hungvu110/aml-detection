@@ -27,6 +27,12 @@ def static_job_name(source: str, dataset: str, variant: str | None) -> str:
     return "-".join(["bronze-static", source, dataset.replace("_", "-")] + ([variant.lower()] if variant else []))
 
 
+def static_run_id(task_id: str) -> str:
+    """The run id of a static load: the DAG run and the task. The quality results are replaced by table, day and run id, and two variants of
+    IBM are dropped on the same day, so the DAG run alone would let the second erase the results of the first."""
+    return "{{ run_id }}:" + task_id
+
+
 def static_task_id(source: str, dataset: str, variant: str | None) -> str:
     return "_".join([source, dataset] + ([variant.lower().replace("-", "_")] if variant else []))
 
