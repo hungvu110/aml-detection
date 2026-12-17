@@ -11,7 +11,7 @@ and (if deployed) `Dockerfile`; they share one `uv.lock` through a uv workspace 
 | `libs/common/` | `aml-common`: name normalisation and scoring, shared | 09 | done |
 | `datagen/` | `aml-datagen`: source side, CLI `aml-gen`. `sources/`, `naming/`, `landing/`; its own `configs/` | 09 | done |
 | `serving/` | `aml-serving`: Case API (FastAPI), own Docker image | 06, 08 s5 | health endpoint |
-| `ingestion/` | `aml-ingestion`: landing to bronze and table maintenance (Spark jobs), built into the Spark image | 08 s2, s3.4 | `ibm/trans` (three variants) and `amlgentex/tx_log` run from Airflow; the static datasets are not mapped yet |
+| `ingestion/` | `aml-ingestion`: landing to bronze and table maintenance (Spark jobs), built into the Spark image | 08 s2, s3.4 | `ibm/trans` (three variants), `amlgentex/tx_log` and the eight static sets are mapped, with a quality gate; the first two run daily from Airflow, the static sets by hand once (`bronze_static_datasets`) |
 | `processing/` | Bronze to silver to gold, features (Spark jobs) | 03, 08 s3 | placeholder |
 | `mlops/` | Feast, training, `model_gov`, scoring, monitoring | 07, 08 s6 | placeholder |
 | `governance/` | Table definitions from the contracts (`ddl.py`); ODCS to GX converter, quality gate, DataHub | 08 s8 | `ddl.py` done; the rest not started |

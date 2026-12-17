@@ -1,0 +1,99 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.accounts.amlgentex
+name: bronze_accounts
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "Raw accounts of the AMLGentex generator, as received, one row for each account of each shard. Holds the label IS_SAR, so bronze is sealed."
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: core
+schema:
+- name: accounts
+  physicalName: accounts
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The shard that generated the account, a name such as s00"
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: account_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The account id, numbered from 0 inside its shard"
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: customer_id
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "The customer id, of the form C_<n>"
+  - name: init_balance
+    logicalType: number
+    physicalType: double
+    required: false
+    description: "The opening balance"
+  - name: salary
+    logicalType: number
+    physicalType: double
+    required: false
+    description: "Income"
+  - name: age
+    logicalType: integer
+    physicalType: bigint
+    required: false
+    description: "The customer's age"
+  - name: city
+    logicalType: string
+    physicalType: string
+    required: false
+    description: "A synthetic city of the form city_<n>, not a country"
+  - name: is_sar
+    logicalType: boolean
+    physicalType: boolean
+    required: false
+    description: "LABEL: whether the account took part in any laundering case"
+    classification: C5
+  - name: bank_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The bank code"
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from

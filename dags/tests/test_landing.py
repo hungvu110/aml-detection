@@ -100,6 +100,33 @@ class DayReadyTest(unittest.TestCase):
             landing.day_ready("amlgentex", "tx_log", "2025-03-02", None, client=FakeS3(keys))
 
 
+class StaticDatasetsTest(unittest.TestCase):
+    """The static sets are one file each, dropped with the first day of their source (doc 03)."""
+
+    def test_fourteen_loads_five_of_amlgentex_and_three_for_each_ibm_variant(self):
+        self.assertEqual(len(landing.STATIC_DATASETS), 14)
+        self.assertEqual(len(set(landing.STATIC_DATASETS)), 14)
+        self.assertEqual(sum(1 for s, _, _, _ in landing.STATIC_DATASETS if s == "amlgentex"), 5)
+
+    def test_each_set_is_dropped_on_the_first_day_of_its_source(self):
+        for source, dataset, day, variant in landing.STATIC_DATASETS:
+            expected = landing.IBM_VARIANTS[variant][0] if source == "ibm" else landing.AMLGENTEX_TX_LOG_DAYS[0]
+            self.assertEqual(day, expected, (source, dataset, variant))
+            self.assertEqual(variant is not None, source == "ibm")
+
+    def test_a_job_name_fits_a_kubernetes_name_with_its_date_and_the_driver_suffix(self):
+        for source, dataset, _, variant in landing.STATIC_DATASETS:
+            name = landing.static_job_name(source, dataset, variant)
+            self.assertRegex(name, r"^[a-z0-9-]+$")
+            self.assertLessEqual(len(name) + len("-20261217") + len("-driver"), 63, name)
+        self.assertEqual(landing.static_job_name("ibm", "entity_name_seed", "HI-Large"), "bronze-static-ibm-entity-name-seed-hi-large")
+        self.assertEqual(landing.static_job_name("amlgentex", "accounts", None), "bronze-static-amlgentex-accounts")
+
+    def test_the_task_id_has_no_characters_that_airflow_refuses(self):
+        for source, dataset, _, variant in landing.STATIC_DATASETS:
+            self.assertRegex(landing.static_task_id(source, dataset, variant), r"^[A-Za-z0-9_]+$")
+
+
 class TxLogTest(unittest.TestCase):
     def test_amlgentex_days_are_the_year_2025(self):
         self.assertEqual(landing.AMLGENTEX_TX_LOG_DAYS, ("2025-01-01", "2025-12-31"))

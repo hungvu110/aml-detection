@@ -2,6 +2,537 @@
  {
   "catalog": "aml_amlgentex",
   "schema": "bronze",
+  "name": "accounts",
+  "comment": "Raw accounts of the AMLGentex generator, as received, one row for each account of each shard. Holds the label IS_SAR, so bronze is sealed.",
+  "location": "s3://aml-bronze/accounts/amlgentex",
+  "columns": [
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard that generated the account, a name such as s00"
+   },
+   {
+    "name": "account_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account id, numbered from 0 inside its shard"
+   },
+   {
+    "name": "customer_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": true,
+    "type_json": "{\"name\": \"customer_id\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The customer id, of the form C_<n>"
+   },
+   {
+    "name": "init_balance",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"init_balance\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The opening balance"
+   },
+   {
+    "name": "salary",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"salary\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Income"
+   },
+   {
+    "name": "age",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"age\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The customer's age"
+   },
+   {
+    "name": "city",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"city\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "A synthetic city of the form city_<n>, not a country"
+   },
+   {
+    "name": "is_sar",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_sar\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: whether the account took part in any laundering case"
+   },
+   {
+    "name": "bank_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The bank code"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
+  "name": "alert_models",
+  "comment": "The laundering cases of the AMLGentex generator, one row for each account in a case. The whole table is labels, so bronze is sealed.",
+  "location": "s3://aml-bronze/alert_models/amlgentex",
+  "columns": [
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard that generated the case"
+   },
+   {
+    "name": "model_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"model_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the laundering case id"
+   },
+   {
+    "name": "type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the shape of the case"
+   },
+   {
+    "name": "account_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "An account taking part in the case"
+   },
+   {
+    "name": "is_main",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_main\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Whether the account is the ringleader"
+   },
+   {
+    "name": "source_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"source_type\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The transaction type used by the case, such as TRANSFER"
+   },
+   {
+    "name": "phase",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"phase\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The laundering phase inside the case"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
+  "name": "customer_name_seed",
+  "comment": "One AMLGentex account and the name that was generated for it; some names were replaced by a name planted from a sanctions list (UC2 answers), so bronze is sealed.",
+  "location": "s3://aml-bronze/customer_name_seed/amlgentex",
+  "columns": [
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard of the account"
+   },
+   {
+    "name": "account_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account id inside its shard"
+   },
+   {
+    "name": "customer_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"customer_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The generated customer name"
+   },
+   {
+    "name": "planted_entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"planted_entity_id\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: the sanctions-list entity whose name was planted, empty when none was"
+   },
+   {
+    "name": "planted_snapshot_date",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"planted_snapshot_date\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: the snapshot of the list the name came from (a date written as text), empty when none was planted"
+   },
+   {
+    "name": "perturbation_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"perturbation_type\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: how the planted name was disturbed, empty when none was planted"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
+  "name": "normal_models",
+  "comment": "The legitimate behaviour patterns of the AMLGentex generator, one row for each account in a pattern. Answers for UC6, so bronze is sealed.",
+  "location": "s3://aml-bronze/normal_models/amlgentex",
+  "columns": [
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard that generated the pattern"
+   },
+   {
+    "name": "model_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"model_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The legitimate pattern id"
+   },
+   {
+    "name": "type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The kind of behaviour: single, fan_out, fan_in, periodical, mutual, forward"
+   },
+   {
+    "name": "account_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "A participating account"
+   },
+   {
+    "name": "is_main",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_main\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Whether the account is the main one"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
+  "name": "run_config",
+  "comment": "One generation run of AMLGentex (one shard): the seed, the length and the code version that made the data.",
+  "location": "s3://aml-bronze/run_config/amlgentex",
+  "columns": [
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard of the run"
+   },
+   {
+    "name": "random_seed",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"random_seed\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The random seed of the run"
+   },
+   {
+    "name": "total_steps",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"total_steps\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The number of days that were generated"
+   },
+   {
+    "name": "start_date",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"start_date\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first business day, written as text (the base date of the steps)"
+   },
+   {
+    "name": "n_accounts",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"n_accounts\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The number of accounts of the shard"
+   },
+   {
+    "name": "amlgentex_commit",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"amlgentex_commit\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The commit of AMLGentex that was used"
+   },
+   {
+    "name": "config_json",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"config_json\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The configuration of the run as JSON text"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "bronze",
   "name": "tx_log",
   "comment": "Raw transactions of the AMLGentex generator, as received; holds the label columns, so bronze is sealed.",
   "location": "s3://aml-bronze/tx_log/amlgentex",
@@ -367,6 +898,393 @@
     "nullable": false,
     "type_json": "{\"name\": \"checked_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
     "comment": "When the check ran"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "bronze",
+  "name": "accounts",
+  "comment": "Raw accounts of the IBM data, as received, one row for each account of each variant. Each variant is a separate universe.",
+  "location": "s3://aml-bronze/accounts/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Which IBM variant the row came from, such as HI-Large"
+   },
+   {
+    "name": "bank_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The bank name; not a key (several banks share a name)"
+   },
+   {
+    "name": "bank_id",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_id\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The numeric bank id: the key of a bank, together with the variant"
+   },
+   {
+    "name": "account_number",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_number\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account number; the key is the pair bank_id and account_number"
+   },
+   {
+    "name": "entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The id of the entity that owns the account (the customer layer of IBM)"
+   },
+   {
+    "name": "entity_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The entity name, such as Corporation #123"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "bronze",
+  "name": "entity_name_seed",
+  "comment": "One IBM entity whose name was replaced by a name planted from a sanctions list (UC2 answers), so bronze is sealed.",
+  "location": "s3://aml-bronze/entity_name_seed/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Which IBM variant the row came from"
+   },
+   {
+    "name": "entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The entity whose name was replaced"
+   },
+   {
+    "name": "entity_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The planted name"
+   },
+   {
+    "name": "planted_entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"planted_entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the sanctions-list entity whose name was planted"
+   },
+   {
+    "name": "planted_snapshot_date",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"planted_snapshot_date\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the snapshot of the list (a date written as text)"
+   },
+   {
+    "name": "perturbation_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"perturbation_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: how the planted name was disturbed"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "bronze",
+  "name": "patterns",
+  "comment": "The laundering cases of the IBM data, one row for each transaction of a case. The whole table is labels, so bronze is sealed.",
+  "location": "s3://aml-bronze/patterns/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Which IBM variant the row came from"
+   },
+   {
+    "name": "attempt_id",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"attempt_id\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the case id inside its variant"
+   },
+   {
+    "name": "pattern_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL: the shape of the case"
+   },
+   {
+    "name": "pattern_detail",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"pattern_detail\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "LABEL: the line that follows the pattern name, such as Max 16-degree Fan-Out; empty for RANDOM"
+   },
+   {
+    "name": "row_number",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"row_number\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The number of the transaction inside its case"
+   },
+   {
+    "name": "ts",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"ts\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The transaction time, accurate to the minute"
+   },
+   {
+    "name": "from_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"from_bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending bank"
+   },
+   {
+    "name": "from_account_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"from_account_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending account"
+   },
+   {
+    "name": "to_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"to_bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The receiving bank"
+   },
+   {
+    "name": "to_account_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"to_account_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The receiving account"
+   },
+   {
+    "name": "amount_received",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 10,
+    "nullable": true,
+    "type_json": "{\"name\": \"amount_received\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Amount on the receiving side"
+   },
+   {
+    "name": "receiving_currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": true,
+    "type_json": "{\"name\": \"receiving_currency\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Currency on the receiving side"
+   },
+   {
+    "name": "amount_paid",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount_paid\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Amount on the sending side"
+   },
+   {
+    "name": "payment_currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_currency\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Currency on the sending side"
+   },
+   {
+    "name": "payment_format",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_format\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "How the payment was made"
+   },
+   {
+    "name": "is_laundering",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_laundering\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LABEL"
+   },
+   {
+    "name": "source_file",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_file\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Source file"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 17,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "ingest_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The business day of the drop that the row came from"
    }
   ]
  },

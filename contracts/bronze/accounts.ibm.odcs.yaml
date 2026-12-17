@@ -1,0 +1,95 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: bronze.accounts.ibm
+name: bronze_accounts
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: "Raw accounts of the IBM data, as received, one row for each account of each variant. Each variant is a separate universe."
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: accounts
+  physicalName: accounts
+  physicalType: table
+  logicalType: object
+  quality:
+  - id: rows_match_manifest
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_manifest
+      tolerance: 0
+    severity: error
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "Which IBM variant the row came from, such as HI-Large"
+    primaryKey: true
+    primaryKeyPosition: 1
+    quality:
+    - id: variant_valid
+      metric: invalidValues
+      arguments:
+        validValues: [HI-Small, HI-Large, LI-Large]
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: bank_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The bank name; not a key (several banks share a name)"
+  - name: bank_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: "The numeric bank id: the key of a bank, together with the variant"
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: account_number
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The account number; the key is the pair bank_id and account_number"
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The id of the entity that owns the account (the customer layer of IBM)"
+  - name: entity_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: "The entity name, such as Corporation #123"
+    classification: C3
+  - name: source_file
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Source file
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: ingest_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The business day of the drop that the row came from
