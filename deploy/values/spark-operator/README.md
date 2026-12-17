@@ -2,8 +2,24 @@
 
 The Kubeflow Spark Operator (doc 08 section 3.2): Airflow, or `kubectl`, creates a `SparkApplication`, and the operator runs `spark-submit` to start the driver
 pod, which then starts its own executors. Chart `spark-operator/spark-operator` **2.2.1** (operator 2.2.1), repo `https://kubeflow.github.io/spark-operator`.
-`values.yaml` holds only our overrides; `upstream-values.yaml` is the untouched `helm show values spark-operator/spark-operator --version 2.2.1`.
+`values.yaml` holds only our overrides, under the key `spark-operator:` (the name of the upstream chart inside the wrapper chart `deploy/helm/spark-operator`);
+`upstream-values.yaml` is the untouched `helm show values spark-operator/spark-operator --version 2.2.1` (not nested, and not checked by CI, as for Airflow).
 Application: `deploy/argocd/apps/spark-operator.yaml` (project `platform`, namespace `spark-operator`, wave 3).
+
+## Why the chart is in Git
+
+On 17 Dec 2026 `helm template` of the CI (Helm 3.20) refused the chart: `downloaded content digest mismatched`. The index of the repository
+(`https://kubeflow.github.io/spark-operator/index.yaml`, entry 2.2.1, created 27 Jun 2025) says sha256 `cf223b6c7729bd5a6272253c9cf5d212a8656a270fe9a8764b10f34f0f8de690`,
+but the file that its URL serves (the GitHub release asset `v2.2.1/spark-operator-2.2.1.tgz`) has sha256
+`1c47c850c8d6ecc7eda4ede03e7932aa59f23fa6d186a10da3c8359df3671cf1`: upstream replaced the file of a published version and did not update the index.
+What was checked before trusting the new file: rendered with our values (`helm template --include-crds`) it gives the same 21 objects as the ones running in the cluster
+(`kubectl diff` found no difference, CRDs, RBAC and webhooks included). The old file could not be compared byte by byte (it is no longer served).
+
+So `deploy/helm/spark-operator/charts/spark-operator-2.2.1.tgz` is the new file, unchanged, and Argo CD reads the chart from Git (Application `spark-operator`,
+path `deploy/helm/spark-operator`, same release name `spark-operator`, so no object is renamed). A change of the file now shows in a pull request.
+
+**To bump:** `helm pull spark-operator --repo https://kubeflow.github.io/spark-operator --version <new> -d deploy/helm/spark-operator/charts`, delete the old file, change the
+version in `deploy/helm/spark-operator/Chart.yaml`, regenerate `upstream-values.yaml` with `helm show values`, and compare `helm template` with the cluster (`kubectl diff`) before merging.
 
 ## Why 2.2.1, and not the latest
 

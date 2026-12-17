@@ -1,0 +1,12 @@
+apiVersion: v2
+name: aml-spark-operator
+description: The Kubeflow Spark Operator chart, kept in Git (charts/) because upstream changed the file of a published version
+type: application
+version: 0.1.0
+appVersion: "2.2.1"
+dependencies:
+  # charts/spark-operator-2.2.1.tgz is the file published at https://kubeflow.github.io/spark-operator on 17 Dec 2026
+  # (sha256 1c47c850c8d6ecc7eda4ede03e7932aa59f23fa6d186a10da3c8359df3671cf1: deploy/values/spark-operator/README.md).
+  - name: spark-operator
+    version: 2.2.1
+    repository: https://kubeflow.github.io/spark-operator

@@ -1,5 +1,6 @@
 # Spark Operator (doc 08 s3.2). Shared platform service, so it belongs to the project platform; it only serves the jobs of the
 # namespace aml (deploy/values/spark-operator/values.yaml), where the chart also creates the ServiceAccount that the drivers use.
+# The chart is kept in Git (deploy/helm/spark-operator): upstream changed the file of the published version 2.2.1 after releasing it.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,16 +11,13 @@ metadata:
 spec:
   project: platform
   sources:
-    - repoURL: https://kubeflow.github.io/spark-operator
-      chart: spark-operator
-      targetRevision: 2.2.1
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      path: deploy/helm/spark-operator   # wrapper around the upstream chart 2.2.1, which is stored in Git (see deploy/values/spark-operator/README.md)
       helm:
         releaseName: spark-operator
         valueFiles:
-          - $values/deploy/values/spark-operator/values.yaml
-    - repoURL: https://github.com/hungvu110/aml-detection.git
-      targetRevision: main
-      ref: values
+          - ../../values/spark-operator/values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: spark-operator
