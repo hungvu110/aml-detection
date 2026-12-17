@@ -1,24 +1,25 @@
 # Kubeflow Spark Operator for the AML platform (doc 08 s3.2): it turns a SparkApplication object into a driver pod.
 # Overrides for the upstream chart spark-operator/spark-operator 2.2.1 (https://kubeflow.github.io/spark-operator), operator 2.2.1.
-# Same shape as upstream-values.yaml (the untouched defaults). Version choice and caveats: README.md in this folder.
+# Everything is under `spark-operator:`, the name of the upstream chart inside the wrapper chart deploy/helm/spark-operator. The same shape as upstream-values.yaml (the untouched defaults) below that key. Version choice and caveats: README.md in this folder.
 
-spark:
-  # Namespaces where SparkApplications may run. The namespace must exist (it is the AML project namespace).
-  jobNamespaces: [aml]
-  # No shared account for the drivers: each job runs under the ServiceAccount of its own machine identity (deploy/helm/job-identities,
-  # doc 08 s3.2), which has its own role. The chart still creates what the operator itself needs in the namespace.
-  serviceAccount:
-    create: false
-  rbac:
-    create: false
+spark-operator:
+  spark:
+    # Namespaces where SparkApplications may run. The namespace must exist (it is the AML project namespace).
+    jobNamespaces: [aml]
+    # No shared account for the drivers: each job runs under the ServiceAccount of its own machine identity (deploy/helm/job-identities,
+    # doc 08 s3.2), which has its own role. The chart still creates what the operator itself needs in the namespace.
+    serviceAccount:
+      create: false
+    rbac:
+      create: false
 
-# Doc 08 s10 budgets about 22 to 27 GB for the whole platform, so the operator stays small: two pods, no spare replicas.
-controller:
-  resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: 500m, memory: 384Mi }
+  # Doc 08 s10 budgets about 22 to 27 GB for the whole platform, so the operator stays small: two pods, no spare replicas.
+  controller:
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 384Mi }
 
-webhook:
-  resources:
-    requests: { cpu: 25m, memory: 64Mi }
-    limits: { cpu: 250m, memory: 192Mi }
+  webhook:
+    resources:
+      requests: { cpu: 25m, memory: 64Mi }
+      limits: { cpu: 250m, memory: 192Mi }
