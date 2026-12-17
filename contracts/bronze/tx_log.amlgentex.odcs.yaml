@@ -1,4 +1,4 @@
-apiVersion: v3.0.2
+apiVersion: v3.2.0
 kind: DataContract
 id: bronze.tx_log
 name: bronze_tx_log
