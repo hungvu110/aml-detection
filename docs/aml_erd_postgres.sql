@@ -37,6 +37,8 @@ CREATE TABLE bronze_amlgentex.tx_log (
     model_type                         integer         ,
     shard_id                           varchar(16)      NOT NULL,
     source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
     ingest_date                        date             NOT NULL
 );
 COMMENT ON TABLE bronze_amlgentex.tx_log IS 'The raw AMLGentex transaction log, columns exactly as in the Parquet file. GRAIN: one raw transaction. PARTITION: ingest_date';
@@ -60,23 +62,29 @@ COMMENT ON COLUMN bronze_amlgentex.tx_log.pattern_id IS 'LABEL: laundering case 
 COMMENT ON COLUMN bronze_amlgentex.tx_log.model_type IS 'LABEL: 1-8 laundering, 10-15 legitimate';
 COMMENT ON COLUMN bronze_amlgentex.tx_log.shard_id IS 'The shard that generated this row';
 COMMENT ON COLUMN bronze_amlgentex.tx_log.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.tx_log.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.tx_log.loaded_at IS 'When the row was written';
 COMMENT ON COLUMN bronze_amlgentex.tx_log.ingest_date IS 'Ingest date';
 
 CREATE TABLE bronze_amlgentex.accounts (
-    account_id                         integer          NOT NULL,
     shard_id                           varchar(16)      NOT NULL,
+    account_id                         bigint           NOT NULL,
     customer_id                        text            ,
     init_balance                       double precision,
     salary                             double precision,
-    age                                integer         ,
+    age                                bigint          ,
     city                               text            ,
     is_sar                             boolean         ,
     bank_id                            text             NOT NULL,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (account_id, shard_id)
 );
 COMMENT ON TABLE bronze_amlgentex.accounts IS 'AMLGentex accounts with their raw KYC data. GRAIN: one raw account';
-COMMENT ON COLUMN bronze_amlgentex.accounts.account_id IS 'Account id within the shard';
 COMMENT ON COLUMN bronze_amlgentex.accounts.shard_id IS 'Shard';
+COMMENT ON COLUMN bronze_amlgentex.accounts.account_id IS 'Account id within the shard';
 COMMENT ON COLUMN bronze_amlgentex.accounts.customer_id IS 'Customer id';
 COMMENT ON COLUMN bronze_amlgentex.accounts.init_balance IS 'Opening balance';
 COMMENT ON COLUMN bronze_amlgentex.accounts.salary IS 'Income';
@@ -84,72 +92,112 @@ COMMENT ON COLUMN bronze_amlgentex.accounts.age IS 'Age';
 COMMENT ON COLUMN bronze_amlgentex.accounts.city IS 'A synthetic city, not a country';
 COMMENT ON COLUMN bronze_amlgentex.accounts.is_sar IS 'LABEL';
 COMMENT ON COLUMN bronze_amlgentex.accounts.bank_id IS 'Bank';
+COMMENT ON COLUMN bronze_amlgentex.accounts.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.accounts.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.accounts.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_amlgentex.accounts.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_amlgentex.alert_models (
-    model_id                           integer          NOT NULL,
-    account_id                         integer          NOT NULL,
     shard_id                           varchar(16)      NOT NULL,
+    model_id                           bigint           NOT NULL,
     type                               text             NOT NULL,
+    account_id                         bigint           NOT NULL,
     is_main                            boolean         ,
     source_type                        text            ,
-    phase                              integer         ,
+    phase                              bigint          ,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (model_id, account_id, shard_id)
 );
 COMMENT ON TABLE bronze_amlgentex.alert_models IS 'AMLGentex case-level ground truth, with role and phase. GRAIN: one account inside one laundering case';
-COMMENT ON COLUMN bronze_amlgentex.alert_models.model_id IS 'Case id';
-COMMENT ON COLUMN bronze_amlgentex.alert_models.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.alert_models.shard_id IS 'Shard';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.model_id IS 'Case id';
 COMMENT ON COLUMN bronze_amlgentex.alert_models.type IS 'Pattern type';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.alert_models.is_main IS 'The ringleader of the case';
 COMMENT ON COLUMN bronze_amlgentex.alert_models.source_type IS 'Transaction type';
 COMMENT ON COLUMN bronze_amlgentex.alert_models.phase IS 'Laundering phase';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_amlgentex.alert_models.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_amlgentex.normal_models (
-    model_id                           integer          NOT NULL,
-    account_id                         integer          NOT NULL,
     shard_id                           varchar(16)      NOT NULL,
+    model_id                           bigint           NOT NULL,
     type                               text             NOT NULL,
+    account_id                         bigint           NOT NULL,
     is_main                            boolean         ,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (model_id, account_id, shard_id)
 );
 COMMENT ON TABLE bronze_amlgentex.normal_models IS 'LEGITIMATE behaviour labels; IBM has no equivalent table. GRAIN: one account inside one legitimate pattern';
-COMMENT ON COLUMN bronze_amlgentex.normal_models.model_id IS 'Pattern id';
-COMMENT ON COLUMN bronze_amlgentex.normal_models.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.normal_models.shard_id IS 'Shard';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.model_id IS 'Pattern id';
 COMMENT ON COLUMN bronze_amlgentex.normal_models.type IS 'single, fan_out, periodical...';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.normal_models.is_main IS 'Ringleader';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_amlgentex.normal_models.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_amlgentex.customer_name_seed (
-    account_id                         integer          NOT NULL,
     shard_id                           varchar(16)      NOT NULL,
+    account_id                         bigint           NOT NULL,
     customer_name                      text             NOT NULL,
     planted_entity_id                  text            ,
-    planted_snapshot_date              date            ,
+    planted_snapshot_date              text            ,
     perturbation_type                  text            ,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (account_id, shard_id)
 );
 COMMENT ON TABLE bronze_amlgentex.customer_name_seed IS 'Names generated with Faker, with OpenSanctions names planted so UC2 has an answer key. GRAIN: one account and its generated name';
-COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.shard_id IS 'Shard';
+COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.account_id IS 'Account';
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.customer_name IS 'The generated name';
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.planted_entity_id IS 'Id of the planted OpenSanctions entity, NULL if nothing was planted';
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.planted_snapshot_date IS 'The OpenSanctions snapshot the planted name was taken from (S0); NULL if nothing was planted';
 COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.perturbation_type IS 'How the planted name was altered: EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS; NULL if nothing was planted';
+COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_amlgentex.customer_name_seed.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_amlgentex.run_config (
     shard_id                           varchar(16)      NOT NULL,
-    random_seed                        integer          NOT NULL,
-    total_steps                        integer          NOT NULL,
-    base_date                          date             NOT NULL,
+    random_seed                        bigint           NOT NULL,
+    total_steps                        bigint           NOT NULL,
+    start_date                         text             NOT NULL,
+    n_accounts                         bigint          ,
+    amlgentex_commit                   text            ,
     config_json                        text             NOT NULL,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (shard_id)
 );
 COMMENT ON TABLE bronze_amlgentex.run_config IS 'Generation parameters, so the data can be reproduced. GRAIN: one generation run';
 COMMENT ON COLUMN bronze_amlgentex.run_config.shard_id IS 'Shard';
 COMMENT ON COLUMN bronze_amlgentex.run_config.random_seed IS 'Seed';
 COMMENT ON COLUMN bronze_amlgentex.run_config.total_steps IS 'Number of days';
-COMMENT ON COLUMN bronze_amlgentex.run_config.base_date IS 'The base date that step 0 maps to';
+COMMENT ON COLUMN bronze_amlgentex.run_config.start_date IS 'The first business day, written as text (the base date that step 0 maps to)';
+COMMENT ON COLUMN bronze_amlgentex.run_config.n_accounts IS 'The number of accounts of the shard';
+COMMENT ON COLUMN bronze_amlgentex.run_config.amlgentex_commit IS 'The commit of AMLGentex that generated the data';
 COMMENT ON COLUMN bronze_amlgentex.run_config.config_json IS 'The whole config, as JSON';
+COMMENT ON COLUMN bronze_amlgentex.run_config.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_amlgentex.run_config.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_amlgentex.run_config.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_amlgentex.run_config.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_ibm.trans (
     variant                            text             NOT NULL,
@@ -165,6 +213,8 @@ CREATE TABLE bronze_ibm.trans (
     payment_format                     text             NOT NULL,
     is_laundering                      integer          NOT NULL,
     source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
     ingest_date                        date             NOT NULL
 );
 COMMENT ON TABLE bronze_ibm.trans IS '<rate>-<size>_Trans.csv. The two columns both named Account are renamed at read time. Variants loaded: HI-Large, LI-Large, HI-Small. GRAIN: one raw transaction. PARTITION: ingest_date';
@@ -181,42 +231,65 @@ COMMENT ON COLUMN bronze_ibm.trans.payment_currency IS 'Currency on the sending 
 COMMENT ON COLUMN bronze_ibm.trans.payment_format IS 'ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin';
 COMMENT ON COLUMN bronze_ibm.trans.is_laundering IS 'LABEL, transitive';
 COMMENT ON COLUMN bronze_ibm.trans.source_file IS 'Source file';
+COMMENT ON COLUMN bronze_ibm.trans.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_ibm.trans.loaded_at IS 'When the row was written';
 COMMENT ON COLUMN bronze_ibm.trans.ingest_date IS 'Ingest date';
 
 CREATE TABLE bronze_ibm.patterns (
     variant                            text             NOT NULL,
     attempt_id                         integer          NOT NULL,
-    line_no                            integer          NOT NULL,
     pattern_type                       text             NOT NULL,
-    max_param                          text            ,
+    pattern_detail                     text            ,
+    row_number                         integer          NOT NULL,
     ts                                 timestamp        NOT NULL,
     from_bank                          text             NOT NULL,
     from_account_raw                   text             NOT NULL,
     to_bank                            text             NOT NULL,
     to_account_raw                     text             NOT NULL,
+    amount_received                    double precision,
+    receiving_currency                 text            ,
     amount_paid                        double precision NOT NULL,
-    PRIMARY KEY (variant, attempt_id, line_no)
+    payment_currency                   text             NOT NULL,
+    payment_format                     text             NOT NULL,
+    is_laundering                      integer          NOT NULL,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
+    PRIMARY KEY (variant, attempt_id, row_number)
 );
 COMMENT ON TABLE bronze_ibm.patterns IS 'Parsed from <rate>-<size>_Patterns.txt. The BEGIN line carries the pattern type and a parameter such as Max 16-degree Fan-Out. GRAIN: one transaction inside one laundering case';
 COMMENT ON COLUMN bronze_ibm.patterns.variant IS 'Which IBM variant the case came from, such as HI-Large';
 COMMENT ON COLUMN bronze_ibm.patterns.attempt_id IS 'Case id';
-COMMENT ON COLUMN bronze_ibm.patterns.line_no IS 'Row number within the case';
-COMMENT ON COLUMN bronze_ibm.patterns.pattern_type IS 'One of the eight types the file uses. GATHER_SCATTER and SCATTER_GATHER are two different types';
-COMMENT ON COLUMN bronze_ibm.patterns.max_param IS 'The parameter on the BEGIN line, such as 16-degree Fan-Out or 12 hops; NULL when the line carries none';
+COMMENT ON COLUMN bronze_ibm.patterns.pattern_type IS 'One of the eight types the file uses. GATHER-SCATTER and SCATTER-GATHER are two different types';
+COMMENT ON COLUMN bronze_ibm.patterns.pattern_detail IS 'The line after the pattern name, such as Max 16-degree Fan-Out or Max 12 hops; NULL when the line carries no parameter (RANDOM)';
+COMMENT ON COLUMN bronze_ibm.patterns.row_number IS 'Number of the transaction within its case';
 COMMENT ON COLUMN bronze_ibm.patterns.ts IS 'Transaction time';
 COMMENT ON COLUMN bronze_ibm.patterns.from_bank IS 'The sending bank';
 COMMENT ON COLUMN bronze_ibm.patterns.from_account_raw IS 'The sending account';
 COMMENT ON COLUMN bronze_ibm.patterns.to_bank IS 'The receiving bank';
 COMMENT ON COLUMN bronze_ibm.patterns.to_account_raw IS 'The receiving account';
+COMMENT ON COLUMN bronze_ibm.patterns.amount_received IS 'Amount on the receiving side';
+COMMENT ON COLUMN bronze_ibm.patterns.receiving_currency IS 'Currency on the receiving side';
 COMMENT ON COLUMN bronze_ibm.patterns.amount_paid IS 'Amount';
+COMMENT ON COLUMN bronze_ibm.patterns.payment_currency IS 'Currency on the sending side';
+COMMENT ON COLUMN bronze_ibm.patterns.payment_format IS 'ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin';
+COMMENT ON COLUMN bronze_ibm.patterns.is_laundering IS 'LABEL';
+COMMENT ON COLUMN bronze_ibm.patterns.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_ibm.patterns.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_ibm.patterns.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_ibm.patterns.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE bronze_ibm.accounts (
     variant                            text             NOT NULL,
     bank_name                          text             NOT NULL,
-    bank_id                            text             NOT NULL,
+    bank_id                            bigint           NOT NULL,
     account_number                     text             NOT NULL,
     entity_id                          text             NOT NULL,
     entity_name                        text             NOT NULL,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
     ingest_date                        date             NOT NULL,
     PRIMARY KEY (variant, bank_id, account_number)
 );
@@ -227,6 +300,9 @@ COMMENT ON COLUMN bronze_ibm.accounts.bank_id IS 'Numeric bank id; joins From Ba
 COMMENT ON COLUMN bronze_ibm.accounts.account_number IS 'Account number; joins the two Account columns in the transaction file';
 COMMENT ON COLUMN bronze_ibm.accounts.entity_id IS 'Id of the entity that owns the account; one entity holds about 3 accounts on average';
 COMMENT ON COLUMN bronze_ibm.accounts.entity_name IS 'Entity name, of the form <legal type> #<n>, e.g. Corporation #82502';
+COMMENT ON COLUMN bronze_ibm.accounts.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_ibm.accounts.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_ibm.accounts.loaded_at IS 'When the row was written';
 COMMENT ON COLUMN bronze_ibm.accounts.ingest_date IS 'Ingest date';
 
 CREATE TABLE bronze_ibm.entity_name_seed (
@@ -234,8 +310,12 @@ CREATE TABLE bronze_ibm.entity_name_seed (
     entity_id                          text             NOT NULL,
     entity_name                        text             NOT NULL,
     planted_entity_id                  text             NOT NULL,
-    planted_snapshot_date              date             NOT NULL,
+    planted_snapshot_date              text             NOT NULL,
     perturbation_type                  text             NOT NULL,
+    source_file                        text             NOT NULL,
+    run_id                             text             NOT NULL,
+    loaded_at                          timestamp        NOT NULL,
+    ingest_date                        date             NOT NULL,
     PRIMARY KEY (variant, entity_id)
 );
 COMMENT ON TABLE bronze_ibm.entity_name_seed IS 'Generated once with a fixed seed: about 500 entities per source get a name from OpenSanctions, slightly altered, replacing Entity Name at the silver step; Person entries go to Individual entities, organisations to the other legal types. GRAIN: one IBM entity whose name was replaced by a planted sanctions name';
@@ -245,6 +325,10 @@ COMMENT ON COLUMN bronze_ibm.entity_name_seed.entity_name IS 'The planted name, 
 COMMENT ON COLUMN bronze_ibm.entity_name_seed.planted_entity_id IS 'Id of the planted OpenSanctions entity';
 COMMENT ON COLUMN bronze_ibm.entity_name_seed.planted_snapshot_date IS 'The OpenSanctions snapshot the name was taken from (S0)';
 COMMENT ON COLUMN bronze_ibm.entity_name_seed.perturbation_type IS 'How the name was altered: EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS';
+COMMENT ON COLUMN bronze_ibm.entity_name_seed.source_file IS 'Path to the source file';
+COMMENT ON COLUMN bronze_ibm.entity_name_seed.run_id IS 'Id of the Airflow run that wrote this row';
+COMMENT ON COLUMN bronze_ibm.entity_name_seed.loaded_at IS 'When the row was written';
+COMMENT ON COLUMN bronze_ibm.entity_name_seed.ingest_date IS 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)';
 
 CREATE TABLE silver.account (
     account_key                        text             NOT NULL,

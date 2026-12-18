@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.tx_log (
     model_type                         INT                   COMMENT 'LABEL: 1-8 laundering, 10-15 legitimate',
     shard_id                           STRING                NOT NULL COMMENT 'The shard that generated this row',
     source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
     ingest_date                        DATE                  NOT NULL COMMENT 'Ingest date'
 )
 USING DELTA
@@ -53,51 +55,67 @@ PARTITIONED BY (ingest_date)
 COMMENT 'The raw AMLGentex transaction log, columns exactly as in the Parquet file. GRAIN: one raw transaction';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.accounts (
-    account_id                         INT                   NOT NULL COMMENT 'Account id within the shard',
     shard_id                           STRING                NOT NULL COMMENT 'Shard',
+    account_id                         BIGINT                NOT NULL COMMENT 'Account id within the shard',
     customer_id                        STRING                COMMENT 'Customer id',
     init_balance                       DOUBLE                COMMENT 'Opening balance',
     salary                             DOUBLE                COMMENT 'Income',
-    age                                INT                   COMMENT 'Age',
+    age                                BIGINT                COMMENT 'Age',
     city                               STRING                COMMENT 'A synthetic city, not a country',
     is_sar                             BOOLEAN               COMMENT 'LABEL',
     bank_id                            STRING                NOT NULL COMMENT 'Bank',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_accounts PRIMARY KEY (account_id, shard_id)
 )
 USING DELTA
 COMMENT 'AMLGentex accounts with their raw KYC data. GRAIN: one raw account';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.alert_models (
-    model_id                           INT                   NOT NULL COMMENT 'Case id',
-    account_id                         INT                   NOT NULL COMMENT 'Account',
     shard_id                           STRING                NOT NULL COMMENT 'Shard',
+    model_id                           BIGINT                NOT NULL COMMENT 'Case id',
     type                               STRING                NOT NULL COMMENT 'Pattern type',
+    account_id                         BIGINT                NOT NULL COMMENT 'Account',
     is_main                            BOOLEAN               COMMENT 'The ringleader of the case',
     source_type                        STRING                COMMENT 'Transaction type',
-    phase                              INT                   COMMENT 'Laundering phase',
+    phase                              BIGINT                COMMENT 'Laundering phase',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_alert_models PRIMARY KEY (model_id, account_id, shard_id)
 )
 USING DELTA
 COMMENT 'AMLGentex case-level ground truth, with role and phase. GRAIN: one account inside one laundering case';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.normal_models (
-    model_id                           INT                   NOT NULL COMMENT 'Pattern id',
-    account_id                         INT                   NOT NULL COMMENT 'Account',
     shard_id                           STRING                NOT NULL COMMENT 'Shard',
+    model_id                           BIGINT                NOT NULL COMMENT 'Pattern id',
     type                               STRING                NOT NULL COMMENT 'single, fan_out, periodical...',
+    account_id                         BIGINT                NOT NULL COMMENT 'Account',
     is_main                            BOOLEAN               COMMENT 'Ringleader',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_normal_models PRIMARY KEY (model_id, account_id, shard_id)
 )
 USING DELTA
 COMMENT 'LEGITIMATE behaviour labels; IBM has no equivalent table. GRAIN: one account inside one legitimate pattern';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.customer_name_seed (
-    account_id                         INT                   NOT NULL COMMENT 'Account',
     shard_id                           STRING                NOT NULL COMMENT 'Shard',
+    account_id                         BIGINT                NOT NULL COMMENT 'Account',
     customer_name                      STRING                NOT NULL COMMENT 'The generated name',
     planted_entity_id                  STRING                COMMENT 'Id of the planted OpenSanctions entity, NULL if nothing was planted',
-    planted_snapshot_date              DATE                  COMMENT 'The OpenSanctions snapshot the planted name was taken from (S0); NULL if nothing was planted',
+    planted_snapshot_date              STRING                COMMENT 'The OpenSanctions snapshot the planted name was taken from (S0); NULL if nothing was planted',
     perturbation_type                  STRING                COMMENT 'How the planted name was altered: EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS; NULL if nothing was planted',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_customer_name_seed PRIMARY KEY (account_id, shard_id)
 )
 USING DELTA
@@ -105,10 +123,16 @@ COMMENT 'Names generated with Faker, with OpenSanctions names planted so UC2 has
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.bronze.run_config (
     shard_id                           STRING                NOT NULL COMMENT 'Shard',
-    random_seed                        INT                   NOT NULL COMMENT 'Seed',
-    total_steps                        INT                   NOT NULL COMMENT 'Number of days',
-    base_date                          DATE                  NOT NULL COMMENT 'The base date that step 0 maps to',
+    random_seed                        BIGINT                NOT NULL COMMENT 'Seed',
+    total_steps                        BIGINT                NOT NULL COMMENT 'Number of days',
+    start_date                         STRING                NOT NULL COMMENT 'The first business day, written as text (the base date that step 0 maps to)',
+    n_accounts                         BIGINT                COMMENT 'The number of accounts of the shard',
+    amlgentex_commit                   STRING                COMMENT 'The commit of AMLGentex that generated the data',
     config_json                        STRING                NOT NULL COMMENT 'The whole config, as JSON',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_run_config PRIMARY KEY (shard_id)
 )
 USING DELTA
@@ -128,25 +152,36 @@ CREATE TABLE IF NOT EXISTS aml_ibm.bronze.trans (
     payment_format                     STRING                NOT NULL COMMENT 'ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin',
     is_laundering                      INT                   NOT NULL COMMENT 'LABEL, transitive',
     source_file                        STRING                NOT NULL COMMENT 'Source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
     ingest_date                        DATE                  NOT NULL COMMENT 'Ingest date'
 )
 USING DELTA
-PARTITIONED BY (ingest_date)
+PARTITIONED BY (ingest_date, variant)
 COMMENT '<rate>-<size>_Trans.csv. The two columns both named Account are renamed at read time. Variants loaded: HI-Large, LI-Large, HI-Small. GRAIN: one raw transaction';
 
 CREATE TABLE IF NOT EXISTS aml_ibm.bronze.patterns (
     variant                            STRING                NOT NULL COMMENT 'Which IBM variant the case came from, such as HI-Large',
     attempt_id                         INT                   NOT NULL COMMENT 'Case id',
-    line_no                            INT                   NOT NULL COMMENT 'Row number within the case',
     pattern_type                       STRING                NOT NULL COMMENT 'One of the eight types the file uses. GATHER_SCATTER and SCATTER_GATHER are two different types',
-    max_param                          STRING                COMMENT 'The parameter on the BEGIN line, such as 16-degree Fan-Out or 12 hops; NULL when the line carries none',
+    pattern_detail                     STRING                COMMENT 'The line after the pattern name, such as Max 16-degree Fan-Out or Max 12 hops; NULL when the line carries no parameter (RANDOM)',
+    row_number                         INT                   NOT NULL COMMENT 'Number of the transaction within its case',
     ts                                 TIMESTAMP             NOT NULL COMMENT 'Transaction time',
     from_bank                          STRING                NOT NULL COMMENT 'The sending bank',
     from_account_raw                   STRING                NOT NULL COMMENT 'The sending account',
     to_bank                            STRING                NOT NULL COMMENT 'The receiving bank',
     to_account_raw                     STRING                NOT NULL COMMENT 'The receiving account',
+    amount_received                    DOUBLE                COMMENT 'Amount on the receiving side',
+    receiving_currency                 STRING                COMMENT 'Currency on the receiving side',
     amount_paid                        DOUBLE                NOT NULL COMMENT 'Amount',
-    CONSTRAINT pk_patterns PRIMARY KEY (variant, attempt_id, line_no)
+    payment_currency                   STRING                NOT NULL COMMENT 'Currency on the sending side',
+    payment_format                     STRING                NOT NULL COMMENT 'ACH, Cheque, Credit Card, Cash, Wire, Reinvestment, Bitcoin',
+    is_laundering                      INT                   NOT NULL COMMENT 'LABEL',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
+    CONSTRAINT pk_patterns PRIMARY KEY (variant, attempt_id, row_number)
 )
 USING DELTA
 COMMENT 'Parsed from <rate>-<size>_Patterns.txt. The BEGIN line carries the pattern type and a parameter such as Max 16-degree Fan-Out. GRAIN: one transaction inside one laundering case';
@@ -154,15 +189,17 @@ COMMENT 'Parsed from <rate>-<size>_Patterns.txt. The BEGIN line carries the patt
 CREATE TABLE IF NOT EXISTS aml_ibm.bronze.accounts (
     variant                            STRING                NOT NULL COMMENT 'Which IBM variant the row came from, such as HI-Large. The same bank id and account number in two variants are two different accounts',
     bank_name                          STRING                NOT NULL COMMENT 'Bank name; a non-US bank names its country, e.g. Portugal Bank #500',
-    bank_id                            STRING                NOT NULL COMMENT 'Numeric bank id; joins From Bank and To Bank in the transaction file',
+    bank_id                            BIGINT                NOT NULL COMMENT 'Numeric bank id; joins From Bank and To Bank in the transaction file',
     account_number                     STRING                NOT NULL COMMENT 'Account number; joins the two Account columns in the transaction file',
     entity_id                          STRING                NOT NULL COMMENT 'Id of the entity that owns the account; one entity holds about 3 accounts on average',
     entity_name                        STRING                NOT NULL COMMENT 'Entity name, of the form <legal type> #<n>, e.g. Corporation #82502',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
     ingest_date                        DATE                  NOT NULL COMMENT 'Ingest date',
     CONSTRAINT pk_accounts PRIMARY KEY (variant, bank_id, account_number)
 )
 USING DELTA
-PARTITIONED BY (ingest_date)
 COMMENT '<rate>-<size>_accounts.csv. HI-Large holds 2,126,855 accounts, 670,231 entities and 122,333 banks under 80,180 distinct names. GRAIN: one raw account';
 
 CREATE TABLE IF NOT EXISTS aml_ibm.bronze.entity_name_seed (
@@ -170,8 +207,12 @@ CREATE TABLE IF NOT EXISTS aml_ibm.bronze.entity_name_seed (
     entity_id                          STRING                NOT NULL COMMENT 'The IBM entity whose name is replaced',
     entity_name                        STRING                NOT NULL COMMENT 'The planted name, after alteration',
     planted_entity_id                  STRING                NOT NULL COMMENT 'Id of the planted OpenSanctions entity',
-    planted_snapshot_date              DATE                  NOT NULL COMMENT 'The OpenSanctions snapshot the name was taken from (S0)',
+    planted_snapshot_date              STRING                NOT NULL COMMENT 'The OpenSanctions snapshot the name was taken from (S0)',
     perturbation_type                  STRING                NOT NULL COMMENT 'How the name was altered: EXACT, TYPO, TOKEN_SWAP, INITIAL, TRANSLITERATION, ALIAS',
+    source_file                        STRING                NOT NULL COMMENT 'Path to the source file',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    ingest_date                        DATE                  NOT NULL COMMENT 'The business day of the drop that the row came from; not a partition (a static set is one file of one day)',
     CONSTRAINT pk_entity_name_seed PRIMARY KEY (variant, entity_id)
 )
 USING DELTA
@@ -990,7 +1031,7 @@ COMMENT 'Data quality results from the GX gate and the project-specific checks; 
 
 -- CHECK constraints: Databricks accepts them only via ALTER TABLE, not inside CREATE TABLE.
 ALTER TABLE aml_amlgentex.bronze.customer_name_seed ADD CONSTRAINT ck_customer_name_seed_1 CHECK (perturbation_type IS NULL OR perturbation_type IN ('EXACT','TYPO','TOKEN_SWAP','INITIAL','TRANSLITERATION','ALIAS'));
-ALTER TABLE aml_ibm.bronze.patterns ADD CONSTRAINT ck_patterns_1 CHECK (pattern_type IN ('BIPARTITE','CYCLE','FAN_IN','FAN_OUT','GATHER_SCATTER','SCATTER_GATHER','RANDOM','STACK'));
+ALTER TABLE aml_ibm.bronze.patterns ADD CONSTRAINT ck_patterns_1 CHECK (pattern_type IN ('BIPARTITE','CYCLE','FAN-IN','FAN-OUT','GATHER-SCATTER','SCATTER-GATHER','RANDOM','STACK'));
 ALTER TABLE aml_ibm.bronze.entity_name_seed ADD CONSTRAINT ck_entity_name_seed_1 CHECK (perturbation_type IN ('EXACT','TYPO','TOKEN_SWAP','INITIAL','TRANSLITERATION','ALIAS'));
 ALTER TABLE aml_${src}.silver.transaction ADD CONSTRAINT ck_transaction_1 CHECK (amount > 0);
 ALTER TABLE aml_${src}.silver.transaction ADD CONSTRAINT ck_transaction_2 CHECK (amount_base > 0);

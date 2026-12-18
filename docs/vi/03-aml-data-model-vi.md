@@ -123,7 +123,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `accounts` | Một tài khoản thô | variant, bank\_id, account\_number | ingest\_date | IBM |
 | `entity_name_seed` | Một thực thể IBM bị thay tên bằng tên cấm vận đã cấy | variant, entity\_id | không | IBM |
 
-**Những gì lần nạp đầu của các tập tĩnh đã thay đổi (17/12/2026).** Mười bảng bronze do `contracts/bronze/*.odcs.yaml` định nghĩa, và contract là thứ duy nhất người ta sửa. Với tám tập tĩnh, chỗ nào từ điển cột của tài liệu này (cùng hai file Excel và SQL, vẫn ghi thiết kế cũ) khác với file mà bộ sinh dữ liệu tạo ra thì file và contract là đúng. Bronze giữ nguyên những gì nguồn gửi:
+**Những gì lần nạp đầu của các tập tĩnh đã thay đổi (17/12/2026).** Mười bảng bronze do `contracts/bronze/*.odcs.yaml` định nghĩa, và contract là thứ duy nhất người ta sửa. Với tám tập tĩnh, từ điển cột của tài liệu này được viết trước khi có bộ sinh dữ liệu và đã khác với file mà bộ sinh tạo ra; chỗ nào khác thì file và contract là đúng. Hai file Excel và hai file SQL đã được đưa về khớp với contract ngày 18/12/2026 (mười bảng bronze, sinh từ contract; các tầng khác không đụng tới). Bronze giữ nguyên những gì nguồn gửi:
 
 - **Kiểu dữ liệu theo file.** Các id là int64 thì là `BIGINT`, không phải `INT` (`account_id`, `age`, `model_id`, `phase`, `random_seed`, `total_steps`, `n_accounts`). Ngày viết dạng chữ giữ nguyên `STRING` (`planted_snapshot_date`, và `start_date` của `run_config`). `bank_id` của IBM là `BIGINT`, không phải `STRING`; còn `From Bank` của `trans` là chuỗi có số 0 đứng đầu (`001`), nên silver phải chuẩn hóa hai bên trước khi nối.
 - **Tên khác và cột thêm.** `run_config` có `start_date` (không phải `base_date`) và thêm `n_accounts`, `amlgentex_commit`. `patterns` có `row_number` (không phải `line_no`), `pattern_detail` (không phải `max_param`) và các cột tiền tệ, định dạng, nhãn của một giao dịch. Từ điển ghi hai khối khác nhau cho `accounts` của IBM; bảng thật có `variant`, `bank_name`, `bank_id`, `account_number`, `entity_id`, `entity_name`.
@@ -627,7 +627,7 @@ Bốn file được sinh từ cùng một định nghĩa model, nên luôn khớ
 
 | File | Nội dung | Dùng để |
 | --- | --- | --- |
-| `AML_data_model_VI.xlsx` | 5 sheet: Đọc trước, Catalog & schema, Bảng & grain (61 bảng), Từ điển cột (493 dòng, phủ đủ mọi cột của cả 61 bảng), Schema nguồn (54 cột gốc) | Tra cứu, chia sẻ, bổ sung mô tả |
+| `AML_data_model_VI.xlsx` | 5 sheet: Đọc trước, Catalog & schema, Bảng & grain (61 bảng), Từ điển cột (531 dòng, phủ đủ mọi cột của cả 61 bảng), Schema nguồn (54 cột gốc) | Tra cứu, chia sẻ, bổ sung mô tả |
 | `AML_data_model_EN.xlsx` | Bản tiếng Anh, cùng 4 sheet và cùng nội dung; hai file sinh ra từ một nguồn duy nhất nên không lệch nhau | Chia sẻ với người không đọc tiếng Việt |
 | `aml_erd_postgres.sql` | 55 bảng dạng PostgreSQL, kèm `PRIMARY KEY`, `FOREIGN KEY`, `COMMENT ON TABLE` và `COMMENT ON COLUMN` | Import để sinh ERD |
 | `aml_unity_catalog_ddl.sql` | Cùng 55 bảng dạng Databricks SQL: `USING DELTA`, `PARTITIONED BY`, `COMMENT`, PK/FK thông tin, `CHECK` qua `ALTER TABLE` | Tạo bảng thật trên Unity Catalog |
