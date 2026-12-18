@@ -136,7 +136,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `entity_name_seed` | One IBM entity whose name was replaced by a planted sanctions name | variant, entity_id | (none) | IBM | UC2 |
 
 
-**What the first load of the static sets changed (17 Dec 2026).** The ten bronze tables are defined by `contracts/bronze/*.odcs.yaml`, and the contract is the only thing people edit. For the eight static sets, where the column dictionary of this document (and the Excel and SQL files, which still show the older design) differs from the files that the generator produced, the files and the contracts are right. Bronze keeps what the source sends:
+**What the first load of the static sets changed (17 Dec 2026).** The ten bronze tables are defined by `contracts/bronze/*.odcs.yaml`, and the contract is the only thing people edit. For the eight static sets, the column dictionary of this document was written before the generator existed and differed from the files that it produced; where it did, the files and the contracts are right. The two Excel files and the two SQL files were brought in line with the contracts on 18 Dec 2026 (the ten bronze tables, generated from the contracts; the other layers were not touched). Bronze keeps what the source sends:
 
 - **Types are those of the files.** Ids that are int64 are `BIGINT`, not `INT` (`account_id`, `age`, `model_id`, `phase`, `random_seed`, `total_steps`, `n_accounts`). A date written as text stays `STRING` (`planted_snapshot_date`, and `start_date` of `run_config`). The IBM `bank_id` is `BIGINT`, not `STRING`; the `From Bank` of `trans` is text with leading zeros (`001`), so silver has to normalise the two before it joins them.
 - **Other names and extra columns.** `run_config` has `start_date` (not `base_date`) and also `n_accounts` and `amlgentex_commit`. `patterns` has `row_number` (not `line_no`), `pattern_detail` (not `max_param`) and the currency, format and label columns of a transaction. The dictionary showed two different blocks for the IBM `accounts`; the table has `variant`, `bank_name`, `bank_id`, `account_number`, `entity_id`, `entity_name`.
@@ -357,7 +357,7 @@ One caveat that matters for rule R4: the 31 countries present are almost all maj
 
 ## Column dictionary
 
-The full dictionary — 493 columns with type, nullability, key and constraint, description, and the matching raw column in each source — lives in the companion Excel file, sheet **Column dictionary** (every column of all 61 tables). Keeping it in one place means the document and the spreadsheet cannot drift apart.
+The full dictionary — 531 columns with type, nullability, key and constraint, description, and the matching raw column in each source — lives in the companion Excel file, sheet **Column dictionary** (every column of all 61 tables). Keeping it in one place means the document and the spreadsheet cannot drift apart.
 
 ## Operational stores on Postgres (outside the lakehouse)
 
@@ -382,7 +382,7 @@ A caveat on the cross-catalog foreign keys. The five label tables reference `sil
 
 | File | What it holds | Use it for |
 | --- | --- | --- |
-| `AML_data_model_EN.xlsx` | 5 sheets: Read me first, Catalog & schema, Tables & grain (61 rows), Column dictionary (493 rows), Source schema (54 rows) | Lookup, sharing, adding descriptions |
+| `AML_data_model_EN.xlsx` | 5 sheets: Read me first, Catalog & schema, Tables & grain (61 rows), Column dictionary (531 rows), Source schema (54 rows) | Lookup, sharing, adding descriptions |
 | `aml_erd_postgres.sql` | 55 tables as PostgreSQL, with `PRIMARY KEY`, `FOREIGN KEY`, `COMMENT ON TABLE` and `COMMENT ON COLUMN` | Import to generate an ERD |
 | `aml_unity_catalog_ddl.sql` | The same 55 tables as Databricks SQL: `USING DELTA`, `PARTITIONED BY`, `COMMENT`, informational PK/FK, `CHECK` via `ALTER TABLE` | Creating the real tables on Unity Catalog |
 
