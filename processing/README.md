@@ -5,6 +5,8 @@ Bronze to silver Spark jobs (doc 03, doc 08 s3). A uv workspace member: `src/aml
 | Module | What it does |
 | --- | --- |
 | `silver_static.py` | Plain DataFrame functions: bronze to `account`, `account_ext` and (IBM) `bank`. No table is read or written here |
+| `silver_transaction.py` | Plain DataFrame functions: one day of bronze transactions to `transaction`, `transaction_ext` and `txn_label` (labels) |
+| `transaction_job.py` | The job `bronze_to_silver_transaction.py <source> <business_date> --run-id <id> [--variants ...]`: one frame with the `txn_id`, three tables, a gate on each, and only then the day of each is replaced |
 | `static_job.py` | The job `bronze_to_silver_static.py <source> <business_date> --run-id <id>`: reads the bronze tables, builds the silver tables, opens the quality gate on each, and only when every gate is open replaces the tables |
 
 The DAG is `dags/silver_static_datasets.py` (by hand, one Spark job for each source, identity `svc-pipeline`). The tables come from the contracts in
@@ -17,4 +19,16 @@ Decisions that the code carries:
 - `first_seen_date` and `last_seen_date` start as the day of the account file; the transaction job (not written yet) moves them.
 - Silver holds no label: `is_sar` of the AMLGentex accounts and the planted-name columns of the two seed tables are left in bronze. Where a planted
   name exists for an IBM entity, it replaces the name of the file in `account_ext.entity_name`; the type of the entity is read from the file's name.
-- Labels (`aml_labels`) and `transaction` are not written yet.
+- `txn_id` is the first 32 characters of the SHA-256 of every column the file gives except the label, plus the number of the line among identical
+  lines (HI-Small has nine identical pairs). The label columns only put identical lines in a fixed order.
+- A negative AMLGentex account id is a party outside the system (-2 where an income or the opening balance comes from, -1 where money is spent): the
+  account key is NULL and the line is `is_external`. The `flow_kind` of the extension table says which. The AMLGentex type `INITALBALANCE` (spelt so in the
+  source) is the payment type `OPENING_BALANCE`.
+- IBM `From Bank` is text with leading zeros; the key and the bank columns use the number (`010` is `10`), as `bank_id` of the accounts.
+- `amount_base` = `amount` (the amount paid) times the rate of its currency in the month of the day (`reference/fx_rate.csv`). AMLGentex has one currency,
+  named `US Dollar` as IBM names it.
+- Labels never enter `transaction`. IBM `is_laundering` is transitive: a line that the patterns file lists has its case and the typology of the case,
+  the others have the typology `UNKNOWN`. A case id is the shard (AMLGentex) or the variant (IBM), a bar and the number.
+- The gate also checks that every account key of a transaction exists in `account` (`keys_in_parent`), and that the three tables have the rows of the
+  bronze day. A run replaces the day of the three tables, so for IBM it must name every variant the table holds for that day.
+- `account.first_seen_date` and `last_seen_date` are not moved by the transactions yet.

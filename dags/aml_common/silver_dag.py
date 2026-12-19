@@ -2,6 +2,9 @@
 
 `build_silver_static_dag` makes the DAG of the silver tables that come from the static bronze sets (`account`, `account_ext`, `bank`): one Spark
 job for each source, run by hand (no schedule), one at a time (the pool `spark` has one slot). Re-running replaces the tables with the same rows.
+
+`build_silver_transaction_dag` makes the DAG of one source's transactions: for each day D one Spark job replaces day D of `transaction`,
+`transaction_ext` and `txn_label`. As the bronze DAGs, it runs `catchup` over the days one at a time, and it is paused when it first appears.
 """
 from datetime import datetime
 
@@ -47,4 +50,42 @@ def build_silver_static_dag(*, dag_id: str, description: str, sources: list[str]
                 pool="spark",
                 executor_config=SPARK_POD,
             )
+    return dag
+
+
+def transaction_task_id(source: str) -> str:
+    return f"silver_transaction_{source}"
+
+
+def transaction_job_name(source: str) -> str:
+    """The name of the SparkApplication without its date: `silver-transaction-ibm`."""
+    return f"silver-transaction-{source}"
+
+
+def transaction_arguments(source: str, variants: list[str] | None = None) -> list[str]:
+    """The day is `ds`; the run id is the DAG run, which is different for every run (the quality results are replaced by table, day and run id)."""
+    return [source, "{{ ds }}", "--run-id", "{{ run_id }}", *(["--variants", ",".join(variants)] if variants else [])]
+
+
+def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, first_day: str, last_day: str, variants: list[str] | None = None,
+                                 tags: list[str] | None = None) -> DAG:
+    """`variants` (IBM only) are all the variants that the tables hold: a run replaces the whole day, so it must name every one of them."""
+    with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
+             catchup=True, max_active_runs=1, tags=tags or ["silver", source, IDENTITY]) as dag:
+        SparkKubernetesOperator(
+            task_id=transaction_task_id(source),
+            namespace=NAMESPACE,
+            template_spec=spark_application(
+                name=transaction_job_name(source) + "-{{ ds_nodash }}",
+                identity=IDENTITY,
+                main_file="local:///opt/aml/bronze_to_silver_transaction.py",
+                arguments=transaction_arguments(source, variants),
+                catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # bronze and silver, the labels, and the quality results of the gate
+                driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
+            ),
+            random_name_suffix=False,
+            get_logs=True,
+            pool="spark",
+            executor_config=SPARK_POD,
+        )
     return dag
