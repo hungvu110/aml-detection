@@ -748,6 +748,591 @@
   ]
  },
  {
+  "catalog": "aml_amlgentex",
+  "schema": "silver",
+  "name": "account",
+  "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",
+  "location": "s3://aml-lake/silver/account/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "<src>|<partition>|<bank>|<account_id>, where partition is the shard for AMLGentex and the variant for IBM"
+   },
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard holding the account, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards"
+   },
+   {
+    "name": "source_partition",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_partition\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sub-universe the account belongs to: the generator shard for AMLGentex, the dataset variant for IBM. Never join two rows whose values differ"
+   },
+   {
+    "name": "bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Bank code"
+   },
+   {
+    "name": "account_id_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account id as it appears in the source file"
+   },
+   {
+    "name": "customer_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"customer_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Customer id; one customer may hold several accounts. Both sources carry it: CUSTOMER_ID in AMLGentex, Entity ID in IBM. Unique only inside one source_partition"
+   },
+   {
+    "name": "first_seen_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_seen_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day it appears"
+   },
+   {
+    "name": "last_seen_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_seen_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The most recent day with a transaction"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "silver",
+  "name": "account_ext",
+  "comment": "EXTENSION TABLE, AMLGentex only. Customer KYC data. GRAIN: one account (1-1 with account)",
+  "location": "s3://aml-lake/silver/account_ext/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The 1-1 join key"
+   },
+   {
+    "name": "age",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 1,
+    "nullable": true,
+    "type_json": "{\"name\": \"age\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Customer age"
+   },
+   {
+    "name": "salary",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 2,
+    "nullable": true,
+    "type_json": "{\"name\": \"salary\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Declared income"
+   },
+   {
+    "name": "init_balance",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"init_balance\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Opening balance"
+   },
+   {
+    "name": "city",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"city\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "A synthetic city; not a country, so it cannot be used for rule R4"
+   },
+   {
+    "name": "customer_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"customer_name\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The generated name, used by UC2"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "silver",
+  "name": "transaction",
+  "comment": "The central table. Holds no balance, no KYC and no label. GRAIN: one transaction",
+  "location": "s3://aml-lake/silver/transaction/amlgentex",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Hash of the columns that identify the transaction"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day, the partition key"
+   },
+   {
+    "name": "txn_ts",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_ts\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Transaction time"
+   },
+   {
+    "name": "ts_granularity",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"ts_granularity\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "DAY or MINUTE"
+   },
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard of the transaction, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards"
+   },
+   {
+    "name": "source_partition",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_partition\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sub-universe the row belongs to: the generator shard for AMLGentex, the dataset variant for IBM such as HI-Large. Never join two rows whose values differ"
+   },
+   {
+    "name": "from_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_account_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The sending account; NULL when outside the system"
+   },
+   {
+    "name": "to_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_account_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The receiving account; NULL when outside the system"
+   },
+   {
+    "name": "from_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_bank\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The sending bank"
+   },
+   {
+    "name": "to_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_bank\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The receiving bank"
+   },
+   {
+    "name": "is_external",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_external\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "One side is outside the system"
+   },
+   {
+    "name": "is_cross_bank",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_cross_bank\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The two sides belong to different banks"
+   },
+   {
+    "name": "is_self_transfer",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_self_transfer\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Both sides are the same account. Always true for IBM payment format Reinvestment, and true for about 2 percent of the other formats. The graph edge table drops these rows"
+   },
+   {
+    "name": "amount",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "The amount in the original currency of the transaction"
+   },
+   {
+    "name": "currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"currency\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Base currency"
+   },
+   {
+    "name": "amount_base",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount_base\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "The amount converted into one currency; every rule threshold is applied to this column"
+   },
+   {
+    "name": "payment_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The normalised category"
+   },
+   {
+    "name": "payment_type_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 17,
+    "nullable": true,
+    "type_json": "{\"name\": \"payment_type_raw\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The original value before normalisation"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 20,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 21,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "silver",
+  "name": "transaction_ext",
+  "comment": "EXTENSION TABLE, AMLGentex only. Balance columns and account age. GRAIN: one transaction (1-1 with transaction)",
+  "location": "s3://aml-lake/silver/transaction_ext/amlgentex",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The 1-1 join key"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Repeated so the join stays inside one partition"
+   },
+   {
+    "name": "from_balance_before",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 2,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_balance_before\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Balance of the sender before the transaction"
+   },
+   {
+    "name": "from_balance_after",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_balance_after\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Balance of the sender after the transaction"
+   },
+   {
+    "name": "to_balance_before",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_balance_before\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Balance of the receiver before; use it only for features of the receiving account itself"
+   },
+   {
+    "name": "to_balance_after",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_balance_after\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Balance of the receiver after; never use it as a feature for the sender"
+   },
+   {
+    "name": "from_days_in_bank",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_days_in_bank\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Age of the sending account"
+   },
+   {
+    "name": "to_days_in_bank",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_days_in_bank\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Age of the receiving account"
+   },
+   {
+    "name": "from_phone_changes",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 8,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_phone_changes\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "How many times the sender changed phone number"
+   },
+   {
+    "name": "to_phone_changes",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 9,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_phone_changes\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "How many times the receiver changed phone number"
+   },
+   {
+    "name": "flow_kind",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"flow_kind\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "TRANSFER, CASH, INCOME, SPENDING, OPENING_BALANCE"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
   "catalog": "aml_analysis",
   "schema": "dq",
   "name": "dq_result",
@@ -1440,6 +2025,1096 @@
     "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
     "partition_index": 0,
     "comment": "Ingest date"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "silver",
+  "name": "account",
+  "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",
+  "location": "s3://aml-lake/silver/account/ibm",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "<src>|<partition>|<bank>|<account_id>, where partition is the shard for AMLGentex and the variant for IBM"
+   },
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard holding the account, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards"
+   },
+   {
+    "name": "source_partition",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_partition\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sub-universe the account belongs to: the generator shard for AMLGentex, the dataset variant for IBM. Never join two rows whose values differ"
+   },
+   {
+    "name": "bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Bank code"
+   },
+   {
+    "name": "account_id_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_id_raw\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account id as it appears in the source file"
+   },
+   {
+    "name": "customer_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"customer_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Customer id; one customer may hold several accounts. Both sources carry it: CUSTOMER_ID in AMLGentex, Entity ID in IBM. Unique only inside one source_partition"
+   },
+   {
+    "name": "first_seen_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_seen_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day it appears"
+   },
+   {
+    "name": "last_seen_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_seen_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The most recent day with a transaction"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "silver",
+  "name": "account_ext",
+  "comment": "EXTENSION TABLE, IBM only. The entity that owns the account, read from HI-Large_accounts.csv. GRAIN: one account (1-1 with account)",
+  "location": "s3://aml-lake/silver/account_ext/ibm",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The 1-1 join key"
+   },
+   {
+    "name": "entity_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Entity name as it appears in the file, e.g. Corporation #82502"
+   },
+   {
+    "name": "entity_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Parsed from the entity name. The file uses six: CORPORATION, PARTNERSHIP, SOLE_PROPRIETORSHIP, INDIVIDUAL, DIRECT and COUNTRY. INDIVIDUAL is the only natural person"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "silver",
+  "name": "bank",
+  "comment": "IBM only. The bank dimension read from the accounts file: 122,333 banks in HI-Large under 80,180 distinct names, so a name does not identify a bank. GRAIN: one bank",
+  "location": "s3://aml-lake/silver/bank/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Which IBM variant the bank belongs to, such as HI-Large"
+   },
+   {
+    "name": "bank_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Numeric bank id, the value from_bank and to_bank carry"
+   },
+   {
+    "name": "bank_name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Bank name, e.g. Portugal Bank #500, Savings Bank of Seattle or Crytpo Bank #228"
+   },
+   {
+    "name": "bank_country",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"bank_country\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The jurisdiction. NULL when none could be established"
+   },
+   {
+    "name": "bank_country_source",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_country_source\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "How bank_country was obtained. EXPLICIT: the name names the country, 59.9 percent of accounts. INFERRED_US: a US naming style such as Savings Bank of Seattle or Acme Federal Bank, 37.8 percent. NONE: neither"
+   },
+   {
+    "name": "bank_category",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"bank_category\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "BANK, or CRYPTO_EXCHANGE for the 220,335 accounts whose bank is named Crytpo Bank. Note the spelling Crytpo, which is how the source file writes it"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "silver",
+  "name": "transaction",
+  "comment": "The central table. Holds no balance, no KYC and no label. GRAIN: one transaction",
+  "location": "s3://aml-lake/silver/transaction/ibm",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Hash of the columns that identify the transaction"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day, the partition key"
+   },
+   {
+    "name": "txn_ts",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_ts\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Transaction time"
+   },
+   {
+    "name": "ts_granularity",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"ts_granularity\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "DAY or MINUTE"
+   },
+   {
+    "name": "shard_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"shard_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The shard of the transaction, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards"
+   },
+   {
+    "name": "source_partition",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_partition\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sub-universe the row belongs to: the generator shard for AMLGentex, the dataset variant for IBM such as HI-Large. Never join two rows whose values differ"
+   },
+   {
+    "name": "from_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_account_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The sending account; NULL when outside the system"
+   },
+   {
+    "name": "to_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_account_key\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The receiving account; NULL when outside the system"
+   },
+   {
+    "name": "from_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": true,
+    "type_json": "{\"name\": \"from_bank\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The sending bank"
+   },
+   {
+    "name": "to_bank",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": true,
+    "type_json": "{\"name\": \"to_bank\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The receiving bank"
+   },
+   {
+    "name": "is_external",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_external\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "One side is outside the system"
+   },
+   {
+    "name": "is_cross_bank",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_cross_bank\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The two sides belong to different banks"
+   },
+   {
+    "name": "is_self_transfer",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_self_transfer\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Both sides are the same account. Always true for IBM payment format Reinvestment, and true for about 2 percent of the other formats. The graph edge table drops these rows"
+   },
+   {
+    "name": "amount",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "The amount in the original currency of the transaction"
+   },
+   {
+    "name": "currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"currency\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Base currency"
+   },
+   {
+    "name": "amount_base",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"amount_base\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "The amount converted into one currency; every rule threshold is applied to this column"
+   },
+   {
+    "name": "payment_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"payment_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The normalised category"
+   },
+   {
+    "name": "payment_type_raw",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 17,
+    "nullable": true,
+    "type_json": "{\"name\": \"payment_type_raw\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The original value before normalisation"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 20,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 21,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "silver",
+  "name": "transaction_ext",
+  "comment": "EXTENSION TABLE, IBM only. Currency-exchange columns. GRAIN: one transaction (1-1 with transaction)",
+  "location": "s3://aml-lake/silver/transaction_ext/ibm",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The 1-1 join key"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Repeated so the join stays inside one partition"
+   },
+   {
+    "name": "amount_received",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 2,
+    "nullable": true,
+    "type_json": "{\"name\": \"amount_received\", \"type\": \"decimal(18,4)\", \"nullable\": true, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "The amount the receiving side actually received"
+   },
+   {
+    "name": "receiving_currency",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"receiving_currency\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Currency on the receiving side"
+   },
+   {
+    "name": "is_fx",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_fx\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sending currency differs from the receiving currency"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_labels",
+  "schema": "amlgentex",
+  "name": "laundering_pattern",
+  "comment": "Case-level ground truth, used to measure the recall of UC4. GRAIN: one account inside one laundering case",
+  "location": "s3://aml-labels/laundering_pattern/amlgentex",
+  "columns": [
+   {
+    "name": "pattern_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Laundering case id"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "A participating account"
+   },
+   {
+    "name": "pattern_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "fan_in, fan_out, cycle, scatter_gather..."
+   },
+   {
+    "name": "is_main",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_main\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The ringleader of the case; NULL for IBM"
+   },
+   {
+    "name": "phase",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"phase\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Laundering phase; NULL for IBM"
+   },
+   {
+    "name": "first_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day of the case"
+   },
+   {
+    "name": "last_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The last day of the case"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_labels",
+  "schema": "amlgentex",
+  "name": "normal_pattern",
+  "comment": "LEGITIMATE behaviour labels, AMLGentex only. Lets UC6 break false alerts down by kind of normal behaviour. GRAIN: one account inside one legitimate pattern",
+  "location": "s3://aml-labels/normal_pattern/amlgentex",
+  "columns": [
+   {
+    "name": "pattern_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Legitimate pattern id"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "A participating account"
+   },
+   {
+    "name": "pattern_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "single, fan_out payroll, periodical..."
+   },
+   {
+    "name": "is_main",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_main\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Ringleader"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_labels",
+  "schema": "amlgentex",
+  "name": "txn_label",
+  "comment": "The raw transaction-level label. Only the UC5 simulator and UC6 may read this schema. GRAIN: one transaction and its label",
+  "location": "s3://aml-labels/txn_label/amlgentex",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Join key to the transaction"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day"
+   },
+   {
+    "name": "is_sar",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_sar\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The transaction belongs to a laundering case"
+   },
+   {
+    "name": "typology",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"typology\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The laundering typology; UNKNOWN when IBM cannot attach the row to any case"
+   },
+   {
+    "name": "pattern_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Laundering case id"
+   },
+   {
+    "name": "label_semantics",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"label_semantics\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "IN_PATTERN (AMLGentex) or TRANSITIVE (IBM)"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_labels",
+  "schema": "ibm",
+  "name": "laundering_pattern",
+  "comment": "Case-level ground truth, used to measure the recall of UC4. GRAIN: one account inside one laundering case",
+  "location": "s3://aml-labels/laundering_pattern/ibm",
+  "columns": [
+   {
+    "name": "pattern_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Laundering case id"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "A participating account"
+   },
+   {
+    "name": "pattern_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"pattern_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "fan_in, fan_out, cycle, scatter_gather..."
+   },
+   {
+    "name": "is_main",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"is_main\", \"type\": \"boolean\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The ringleader of the case; NULL for IBM"
+   },
+   {
+    "name": "phase",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"phase\", \"type\": \"integer\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Laundering phase; NULL for IBM"
+   },
+   {
+    "name": "first_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day of the case"
+   },
+   {
+    "name": "last_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The last day of the case"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_labels",
+  "schema": "ibm",
+  "name": "txn_label",
+  "comment": "The raw transaction-level label. Only the UC5 simulator and UC6 may read this schema. GRAIN: one transaction and its label",
+  "location": "s3://aml-labels/txn_label/ibm",
+  "columns": [
+   {
+    "name": "txn_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Join key to the transaction"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day"
+   },
+   {
+    "name": "is_sar",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_sar\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The transaction belongs to a laundering case"
+   },
+   {
+    "name": "typology",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": true,
+    "type_json": "{\"name\": \"typology\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "The laundering typology; UNKNOWN when IBM cannot attach the row to any case"
+   },
+   {
+    "name": "pattern_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": true,
+    "type_json": "{\"name\": \"pattern_id\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Laundering case id"
+   },
+   {
+    "name": "label_semantics",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"label_semantics\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "IN_PATTERN (AMLGentex) or TRANSITIVE (IBM)"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM_HI_LARGE"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
    }
   ]
  }

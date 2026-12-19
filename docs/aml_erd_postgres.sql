@@ -332,7 +332,7 @@ COMMENT ON COLUMN bronze_ibm.entity_name_seed.ingest_date IS 'The business day o
 
 CREATE TABLE silver.account (
     account_key                        text             NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     source_partition                   text             NOT NULL,
     bank                               text             NOT NULL,
     account_id_raw                     text             NOT NULL,
@@ -343,7 +343,7 @@ CREATE TABLE silver.account (
 );
 COMMENT ON TABLE silver.account IS 'The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account';
 COMMENT ON COLUMN silver.account.account_key IS '<src>|<partition>|<bank>|<account_id>, where partition is the shard for AMLGentex and the variant for IBM';
-COMMENT ON COLUMN silver.account.shard_id IS 'The shard holding the account';
+COMMENT ON COLUMN silver.account.shard_id IS 'The shard holding the account, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards';
 COMMENT ON COLUMN silver.account.source_partition IS 'The sub-universe the account belongs to: the generator shard for AMLGentex, the dataset variant for IBM. Never join two rows whose values differ';
 COMMENT ON COLUMN silver.account.bank IS 'Bank code';
 COMMENT ON COLUMN silver.account.account_id_raw IS 'The account id as it appears in the source file';
@@ -356,7 +356,7 @@ CREATE TABLE silver.transaction (
     business_date                      date             NOT NULL,
     txn_ts                             timestamp        NOT NULL,
     ts_granularity                     text             NOT NULL,
-    shard_id                           integer          NOT NULL,
+    shard_id                           varchar(16)      NOT NULL,
     source_partition                   text             NOT NULL,
     from_account_key                   text            ,
     to_account_key                     text            ,
@@ -377,7 +377,7 @@ COMMENT ON COLUMN silver.transaction.txn_id IS 'Hash of the columns that identif
 COMMENT ON COLUMN silver.transaction.business_date IS 'Business day, the partition key';
 COMMENT ON COLUMN silver.transaction.txn_ts IS 'Transaction time';
 COMMENT ON COLUMN silver.transaction.ts_granularity IS 'DAY or MINUTE';
-COMMENT ON COLUMN silver.transaction.shard_id IS 'Shard';
+COMMENT ON COLUMN silver.transaction.shard_id IS 'The shard of the transaction, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards';
 COMMENT ON COLUMN silver.transaction.source_partition IS 'The sub-universe the row belongs to: the generator shard for AMLGentex, the dataset variant for IBM such as HI-Large. Never join two rows whose values differ';
 COMMENT ON COLUMN silver.transaction.from_account_key IS 'The sending account; NULL when outside the system';
 COMMENT ON COLUMN silver.transaction.to_account_key IS 'The receiving account; NULL when outside the system';

@@ -1,0 +1,66 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: amlgentex.normal_pattern
+name: amlgentex_normal_pattern
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'LEGITIMATE behaviour labels, AMLGentex only. Lets UC6 break false alerts down by kind of normal behaviour. GRAIN: one account inside
+    one legitimate pattern'
+customProperties:
+- property: catalogs
+  value:
+  - aml_labels
+- property: kind
+  value: label
+schema:
+- name: normal_pattern
+  physicalName: normal_pattern
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: pattern_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Legitimate pattern id
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: A participating account
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: pattern_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: single, fan_out payroll, periodical...
+  - name: is_main
+    logicalType: boolean
+    physicalType: boolean
+    required: false
+    description: Ringleader
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

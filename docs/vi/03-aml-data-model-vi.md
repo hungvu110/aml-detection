@@ -55,12 +55,12 @@ Nếu bản Unity Catalog OSS bạn dùng khó tạo nhiều catalog, phương �
 
 | Khoá | Cách tạo | Ví dụ |
 | --- | --- | --- |
-| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM không có shard thì dùng `0` | `amlgentex\|s17\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
+| `account_key` | `<src>\|<partition>\|<bank>\|<account_id>`; partition là shard với AMLGentex và variant với IBM; bank là số, bỏ số 0 ở đầu | `amlgentex\|s17\|bank_b\|4521`, `ibm\|HI-Large\|10\|8000EBD30` |
 | `txn_id` | Hash SHA-256 (rút 32 ký tự) của các cột định danh giao dịch trong file gốc, vì cả hai nguồn không có mã giao dịch | — |
 | `alert_id`, `case_id` | UUID sinh khi ghi | — |
 | Khoá thời gian | `business_date` (DATE) là ngày nghiệp vụ, dùng cho partition và cửa sổ | `2026-03-04` |
 
-`shard_id` trong các bảng bronze của AMLGentex là **STRING**, chứa tên mà bộ sinh đặt cho shard (`s00`, `s01`, ...), giữ nguyên như trong file (chốt 15/12/2026: bronze giữ nguyên những gì nguồn gửi). **Còn mở:** kiểu của `shard_id` ở silver (`transaction`, `account`), nơi tài liệu này và hai file Excel vẫn ghi INT và dùng `0` cho IBM; quyết định khi viết contract của silver.
+`shard_id` trong các bảng bronze của AMLGentex là **STRING**, chứa tên mà bộ sinh đặt cho shard (`s00`, `s01`, ...), giữ nguyên như trong file (chốt 15/12/2026: bronze giữ nguyên những gì nguồn gửi). Ở silver (`transaction`, `account`) `shard_id` cũng là **STRING**: tên shard do nguồn đặt, và `'0'` với IBM vì IBM không có shard (chốt 19/12/2026; contract nằm trong `contracts/silver/`).
 
 ### Partition và kiểu dữ liệu
 
@@ -319,7 +319,7 @@ Ba bảng lõi (`transaction`, `account`, `account_edge_daily`) có schema giố
 | `business_date` | DATE | NOT NULL | base\_date + step | Ngày của Timestamp |
 | `txn_ts` | TIMESTAMP | NOT NULL | business\_date 00:00 | Timestamp |
 | `ts_granularity` | STRING | `DAY` hoặc `MINUTE` | `DAY` | `MINUTE` |
-| `shard_id` | INT | NOT NULL | shard | 0 |
+| `shard_id` | STRING | NOT NULL | shard (`s00`, ...) | `0` |
 | `source_partition` | STRING | NOT NULL | shard dạng chuỗi | variant, ví dụ `HI-Large` |
 | `from_account_key` | STRING | NULL khi bên gửi nằm ngoài hệ thống | nameOrig, bankOrig | From Bank, from\_account\_raw |
 | `to_account_key` | STRING | NULL khi bên nhận nằm ngoài hệ thống | nameDest, bankDest | To Bank, to\_account\_raw |
@@ -344,7 +344,7 @@ Mỗi dòng là một tài khoản trong hệ thống. Cập nhật hằng ngày
 | Cột | Kiểu | AMLGentex | IBM |
 | --- | --- | --- | --- |
 | `account_key` | STRING, khoá chính | từ ACCOUNT\_ID | từ bank + số tài khoản |
-| `shard_id`, `bank`, `account_id_raw` | INT, STRING, STRING |  |  |
+| `shard_id`, `bank`, `account_id_raw` | STRING, STRING, STRING |  |  |
 | `source_partition` | STRING, NOT NULL | shard dạng chuỗi | variant, ví dụ `HI-Large` |
 | `customer_key` | STRING, nullable | CUSTOMER\_ID | Entity ID; 670.231 thực thể ở HI-Large. Chỉ duy nhất trong phạm vi một `source_partition` |
 | `first_seen_date`, `last_seen_date` | DATE | Ngày giao dịch đầu và cuối | Như bên trái |

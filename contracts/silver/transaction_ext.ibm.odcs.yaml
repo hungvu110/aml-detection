@@ -1,0 +1,70 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.transaction_ext
+name: silver_transaction_ext
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'EXTENSION TABLE, IBM only. Currency-exchange columns. GRAIN: one transaction (1-1 with transaction)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: extension
+schema:
+- name: transaction_ext
+  physicalName: transaction_ext
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: txn_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The 1-1 join key
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Repeated so the join stays inside one partition
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: amount_received
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: The amount the receiving side actually received
+  - name: receiving_currency
+    logicalType: string
+    physicalType: string
+    required: false
+    description: Currency on the receiving side
+  - name: is_fx
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: The sending currency differs from the receiving currency
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

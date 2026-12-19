@@ -1,0 +1,100 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.transaction_ext
+name: silver_transaction_ext
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'EXTENSION TABLE, AMLGentex only. Balance columns and account age. GRAIN: one transaction (1-1 with transaction)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: extension
+schema:
+- name: transaction_ext
+  physicalName: transaction_ext
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: txn_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The 1-1 join key
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Repeated so the join stays inside one partition
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: from_balance_before
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Balance of the sender before the transaction
+  - name: from_balance_after
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Balance of the sender after the transaction
+  - name: to_balance_before
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Balance of the receiver before; use it only for features of the receiving account itself
+  - name: to_balance_after
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Balance of the receiver after; never use it as a feature for the sender
+  - name: from_days_in_bank
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Age of the sending account
+  - name: to_days_in_bank
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Age of the receiving account
+  - name: from_phone_changes
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: How many times the sender changed phone number
+  - name: to_phone_changes
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: How many times the receiver changed phone number
+  - name: flow_kind
+    logicalType: string
+    physicalType: string
+    required: true
+    description: TRANSFER, CASH, INCOME, SPENDING, OPENING_BALANCE
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

@@ -1,0 +1,138 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.transaction
+name: silver_transaction
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'The central table. Holds no balance, no KYC and no label. GRAIN: one transaction'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: transaction
+  physicalName: transaction
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: txn_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Hash of the columns that identify the transaction
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Business day, the partition key
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: txn_ts
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: Transaction time
+  - name: ts_granularity
+    logicalType: string
+    physicalType: string
+    required: true
+    description: DAY or MINUTE
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The shard of the transaction, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards
+  - name: source_partition
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The sub-universe the row belongs to: the generator shard for AMLGentex, the dataset variant for IBM such as HI-Large. Never
+      join two rows whose values differ'
+  - name: from_account_key
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The sending account; NULL when outside the system
+  - name: to_account_key
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The receiving account; NULL when outside the system
+  - name: from_bank
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The sending bank
+  - name: to_bank
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The receiving bank
+  - name: is_external
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: One side is outside the system
+  - name: is_cross_bank
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: The two sides belong to different banks
+  - name: is_self_transfer
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Both sides are the same account. Always true for IBM payment format Reinvestment, and true for about 2 percent of the other formats.
+      The graph edge table drops these rows
+  - name: amount
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: The amount in the original currency of the transaction
+  - name: currency
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Base currency
+  - name: amount_base
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: The amount converted into one currency; every rule threshold is applied to this column
+  - name: payment_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The normalised category
+  - name: payment_type_raw
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The original value before normalisation
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

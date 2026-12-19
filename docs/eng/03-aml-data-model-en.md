@@ -63,14 +63,14 @@ If the Unity Catalog OSS build you run makes several catalogs awkward, the fallb
 
 | Key | How it is built | Example |
 | --- | --- | --- |
-| `account_key` | `<src>\|<shard>\|<bank>\|<account_id>`; IBM has no shard, so it uses `0` | `amlgentex\|s17\|bank_b\|4521`, `ibm\|0\|B0012\|8000A1C2` |
+| `account_key` | `<src>\|<partition>\|<bank>\|<account_id>`; the partition is the shard for AMLGentex and the variant for IBM; the bank is the number without leading zeros | `amlgentex\|s17\|bank_b\|4521`, `ibm\|HI-Large\|10\|8000EBD30` |
 | `txn_id` | SHA-256 hash (truncated to 32 characters) of the columns that identify a transaction in the source file, because neither source has a transaction id | — |
 | `alert_id`, `case_id` | A UUID generated at write time | — |
 | Time key | `business_date` (DATE) is the business day, used for partitioning and for every window | `2026-03-04` |
 
-The shard has to be part of `account_key` because each AMLGentex shard numbers its accounts from 0 again. Leave it out and two unrelated accounts collide.
+The shard has to be part of `account_key` because each AMLGentex shard numbers its accounts from 0 again. Leave it out and two unrelated accounts collide. For IBM the variant takes the place of the shard: HI-Small, HI-Large and LI-Large are different universes that share bank ids and account numbers, and the three live in one catalog, so a key without the variant would collide (decided 19 Dec 2026).
 
-`shard_id` in the bronze tables of AMLGentex is a **STRING** that holds the name the generator gives the shard (`s00`, `s01`, ...), kept as the file has it (decided 15 Dec 2026: bronze keeps what the source sends). **Still open:** the type of `shard_id` in silver (`transaction`, `account`), which this document and the Excel files still show as INT with `0` for IBM; decide it when the silver contracts are written.
+`shard_id` in the bronze tables of AMLGentex is a **STRING** that holds the name the generator gives the shard (`s00`, `s01`, ...), kept as the file has it (decided 15 Dec 2026: bronze keeps what the source sends). In silver (`transaction`, `account`) `shard_id` is also a **STRING**: the name the source gives the shard, and `'0'` for IBM, which has no shards (decided 19 Dec 2026; the contracts are in `contracts/silver/`).
 
 ### Partitioning and data types
 

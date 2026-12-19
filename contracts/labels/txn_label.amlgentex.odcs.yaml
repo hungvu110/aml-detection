@@ -1,0 +1,75 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: amlgentex.txn_label
+name: amlgentex_txn_label
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'The raw transaction-level label. Only the UC5 simulator and UC6 may read this schema. GRAIN: one transaction and its label'
+customProperties:
+- property: catalogs
+  value:
+  - aml_labels
+- property: kind
+  value: label
+schema:
+- name: txn_label
+  physicalName: txn_label
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: txn_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Join key to the transaction
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Business day
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: is_sar
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: The transaction belongs to a laundering case
+  - name: typology
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The laundering typology; UNKNOWN when IBM cannot attach the row to any case
+  - name: pattern_id
+    logicalType: string
+    physicalType: string
+    required: false
+    description: Laundering case id
+  - name: label_semantics
+    logicalType: string
+    physicalType: string
+    required: true
+    description: IN_PATTERN (AMLGentex) or TRANSITIVE (IBM)
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
