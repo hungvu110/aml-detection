@@ -14,7 +14,7 @@ SPARK_TYPES = {"string": "StringType", "int": "IntegerType", "bigint": "LongType
                "date": "DateType", "timestamp": "TimestampType"}
 DECIMAL = re.compile(r"^decimal\(\d+,\s*\d+\)$")
 COUNT_BAD_ROWS = re.compile(r"^SELECT COUNT\(\*\) FROM \{object\} WHERE (?P<condition>.+)$", re.IGNORECASE | re.DOTALL)
-AML_CHECKS = {"row_count_vs_manifest"}
+AML_CHECKS = {"row_count_vs_manifest", "row_count_vs_source"}  # the second: a silver table has as many rows as the bronze rows it is built from
 
 
 class ContractError(ValueError):

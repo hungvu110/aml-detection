@@ -72,17 +72,29 @@ def _manifest_check(check: Check, rows: int, manifest_rows: int | None) -> Resul
     return Result(check, ok, str(rows), str(manifest_rows))
 
 
-def run_checks(df, checks: list[Check], *, manifest_rows: int | None = None) -> list[Result]:
-    """One Result for each check, in order. `df` should be persisted by the caller: every check reads it."""
+def _source_check(check: Check, rows: int, source_rows: int | None) -> Result:
+    if source_rows is None:
+        raise ValueError("the check row_count_vs_source needs the row count of the source (source_rows=...)")
+    ok = abs(rows - source_rows) <= check.params.get("tolerance", 0)
+    return Result(check, ok, str(rows), str(source_rows))
+
+
+def run_checks(df, checks: list[Check], *, manifest_rows: int | None = None, source_rows: int | None = None) -> list[Result]:
+    """One Result for each check, in order. `df` should be persisted by the caller: every check reads it.
+
+    `manifest_rows` is for a bronze table (rows of the manifest), `source_rows` for a silver table (rows of the bronze data it is built from)."""
     context = _context()
     batch = context.data_sources.add_spark("gate").add_dataframe_asset("day").add_batch_definition_whole_dataframe("whole").get_batch(
         batch_parameters={"dataframe": df})
     results = []
     for check in checks:
         if check.engine == "aml":
-            if check.kind != "row_count_vs_manifest":
+            if check.kind == "row_count_vs_manifest":
+                results.append(_manifest_check(check, df.count(), manifest_rows))
+            elif check.kind == "row_count_vs_source":
+                results.append(_source_check(check, df.count(), source_rows))
+            else:
                 raise ValueError(f"unknown aml check {check.kind!r}")
-            results.append(_manifest_check(check, df.count(), manifest_rows))
         else:
             results.append(_from_gx(check, batch.validate(_expectation(check))))
     return results

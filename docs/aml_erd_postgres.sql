@@ -1109,7 +1109,7 @@ CREATE TABLE shared.source_registry (
     PRIMARY KEY (source_system)
 );
 COMMENT ON TABLE shared.source_registry IS 'Source declarations; the tbl() helper and the compatibility check both read this table. GRAIN: one data source';
-COMMENT ON COLUMN shared.source_registry.source_system IS 'AMLGENTEX or IBM_HI_LARGE';
+COMMENT ON COLUMN shared.source_registry.source_system IS 'AMLGENTEX or IBM';
 COMMENT ON COLUMN shared.source_registry.catalog_prefix IS 'amlgentex or ibm';
 COMMENT ON COLUMN shared.source_registry.ts_granularity IS 'DAY or MINUTE';
 COMMENT ON COLUMN shared.source_registry.has_balance IS 'Whether the source has account balances';
@@ -1298,7 +1298,7 @@ COMMENT ON COLUMN dq.dq_result.table_name IS 'Full name of the checked table, ca
 COMMENT ON COLUMN dq.dq_result.business_date IS 'The business day that was checked';
 COMMENT ON COLUMN dq.dq_result.run_id IS 'Id of the Airflow run that ran the check';
 COMMENT ON COLUMN dq.dq_result.rule_id IS 'Id of the quality rule in the ODCS contract';
-COMMENT ON COLUMN dq.dq_result.source_system IS 'AMLGENTEX or IBM_HI_LARGE; NULL for shared tables';
+COMMENT ON COLUMN dq.dq_result.source_system IS 'AMLGENTEX or IBM; NULL for shared tables';
 COMMENT ON COLUMN dq.dq_result.contract_id IS 'Id of the ODCS contract';
 COMMENT ON COLUMN dq.dq_result.contract_version IS 'The contract version that was used';
 COMMENT ON COLUMN dq.dq_result.check_type IS 'schema, completeness, uniqueness, validity, referential, reconciliation, volume, freshness or label_leak';

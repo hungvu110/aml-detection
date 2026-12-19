@@ -52,7 +52,17 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: AMLGENTEX or IBM_HI_LARGE
+    description: IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: run_id
     logicalType: string
     physicalType: string
