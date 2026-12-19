@@ -123,7 +123,13 @@ test_svc_pipeline_reads_and_writes_silver if {
 	ask("svc-pipeline@aml.local", "MODIFY", table("aml_amlgentex", "silver", "account_ext"))
 }
 
-# Labels stay out of reach of the identity until the label job exists and asks for them.
-test_svc_pipeline_cannot_read_labels_yet if not ask("svc-pipeline@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
+# The label job (silver `txn_label` and the like) replaces label tables, and Unity Catalog asks SELECT to find them; only svc-pipeline and the readers of
+# doc 06 have any right on aml_labels, and the identities that build features have none.
+test_svc_pipeline_reads_and_writes_the_label_tables if {
+	ask("svc-pipeline@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
+	ask("svc-pipeline@aml.local", "MODIFY", table("aml_labels", "amlgentex", "txn_label"))
+}
+
+test_svc_detect_still_cannot_read_the_label_tables if not ask("svc-detect@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
 
 test_svc_detect_still_cannot_write_the_quality_results if not ask("svc-detect@aml.local", "MODIFY", table("aml_analysis", "dq", "dq_result"))

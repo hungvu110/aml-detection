@@ -86,6 +86,21 @@ def test_the_source_check_without_a_source_count_fails_loudly(frame):
         one(frame, check("row_count_vs_source", engine="aml", tolerance=0))
 
 
+def test_every_key_must_exist_in_the_parent_table_and_a_null_is_not_a_key(spark):
+    child = spark.createDataFrame([("a", "b"), ("a", None), (None, "z")], "x string, y string")
+    parent = spark.createDataFrame([("a",), ("b",)], "k string")
+    c = check("keys_in_parent", engine="aml", columns=["x", "y"], parent="account", parent_column="k")
+    assert run_checks(child.where("y != 'z' or y is null").where("x is not null"), [c], parents={"account": parent})[0].success
+    failed = run_checks(child, [c], parents={"account": parent})[0]
+    assert not failed.success and failed.unexpected_count == 1
+
+
+def test_the_parent_check_without_the_parent_fails_loudly(spark):
+    c = check("keys_in_parent", engine="aml", columns=["x"], parent="account", parent_column="k")
+    with pytest.raises(ValueError, match="parent"):
+        run_checks(spark.createDataFrame([("a",)], "x string"), [c])
+
+
 def test_a_blocking_failure_blocks_and_a_warning_does_not(frame):
     results = run_checks(frame, [check("in_set", level="warn", column="fmt", values=["ACH"]), check("row_count_between", min=1, max=9)])
     assert [r.success for r in results] == [False, True] and not blocked(results)

@@ -232,6 +232,7 @@
    ],
    "schema": "*",
    "privileges": [
+    "SELECT",
     "MODIFY"
    ]
   },

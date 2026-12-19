@@ -44,6 +44,17 @@ schema:
     physicalType: string
     required: true
     description: DAY or MINUTE
+    quality:
+    - id: ts_granularity_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - DAY
+        - MINUTE
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: shard_id
     logicalType: string
     physicalType: string
@@ -96,6 +107,14 @@ schema:
     physicalType: decimal(18,4)
     required: true
     description: The amount in the original currency of the transaction
+    quality:
+    - id: amount_non_negative
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: currency
     logicalType: string
     physicalType: string
@@ -106,11 +125,37 @@ schema:
     physicalType: decimal(18,4)
     required: true
     description: The amount converted into one currency; every rule threshold is applied to this column
+    quality:
+    - id: amount_base_non_negative
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 0
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: payment_type
     logicalType: string
     physicalType: string
     required: true
     description: The normalised category
+    quality:
+    - id: payment_type_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - TRANSFER
+        - CASH
+        - OPENING_BALANCE
+        - ACH
+        - CHEQUE
+        - CREDIT_CARD
+        - WIRE
+        - REINVESTMENT
+        - BITCOIN
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: payment_type_raw
     logicalType: string
     physicalType: string
@@ -147,3 +192,33 @@ schema:
     physicalType: string
     required: true
     description: Version of the table definition in code
+  quality:
+  - id: rows_match_source
+    type: custom
+    engine: aml
+    implementation: 'check: row_count_vs_source
+
+      tolerance: 0
+
+      '
+    severity: error
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [from_account_key, to_account_key]
+
+      parent: account
+
+      parent_column: account_key
+
+      '
+    severity: error
+  - id: business_date_is_the_day_of_txn_ts
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE business_date != CAST(txn_ts AS DATE)
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

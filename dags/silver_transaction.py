@@ -1,0 +1,24 @@
+"""Bronze to silver for the transactions, one day at a time (doc 03): `transaction` and `transaction_ext` of the source, and `txn_label` of `aml_labels`.
+
+AMLGentex: every day of 2025. IBM: the days of HI-Small only for now (the two large variants come with the next change, and the DAG then names
+all three, because a run replaces the whole day). How it works: `aml_common/silver_dag.py`.
+"""
+# Airflow reads only the files that hold both the word "airflow" and the word "dag" (DAG_DISCOVERY_SAFE_MODE). The DAGs are built in
+# aml_common/silver_dag.py, so this comment keeps the file in sight: without it Airflow would not find them.
+from aml_common import landing
+from aml_common.silver_dag import build_silver_transaction_dag
+
+_first, _last = landing.AMLGENTEX_TX_LOG_DAYS
+silver_transaction_amlgentex = build_silver_transaction_dag(
+    dag_id="silver_transaction_amlgentex",
+    description="AMLGentex transactions: bronze to silver and labels, one day at a time",
+    source="amlgentex", first_day=_first, last_day=_last,
+)
+
+_variants = ["HI-Small"]
+_first, _last = landing.IBM_VARIANTS["HI-Small"]
+silver_transaction_ibm = build_silver_transaction_dag(
+    dag_id="silver_transaction_ibm",
+    description="IBM transactions (HI-Small): bronze to silver and labels, one day at a time",
+    source="ibm", first_day=_first, last_day=_last, variants=_variants,
+)
