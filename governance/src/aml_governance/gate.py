@@ -79,10 +79,25 @@ def _source_check(check: Check, rows: int, source_rows: int | None) -> Result:
     return Result(check, ok, str(rows), str(source_rows))
 
 
-def run_checks(df, checks: list[Check], *, manifest_rows: int | None = None, source_rows: int | None = None) -> list[Result]:
+def _parent_check(check: Check, df, parents: dict | None) -> Result:
+    """Every key of the listed columns (NULL is not a key) exists in the column of the parent table: the rows that do not are counted."""
+    from pyspark.sql import functions as F
+
+    p = check.params
+    if not parents or p["parent"] not in parents:
+        raise ValueError(f"the check keys_in_parent needs the parent table {p['parent']!r} (parents=...)")
+    keys = parents[p["parent"]].select(F.col(p["parent_column"]).alias("_parent_key")).distinct()
+    missing = 0
+    for column in p["columns"]:
+        missing += df.where(F.col(column).isNotNull()).join(keys, F.col(column) == F.col("_parent_key"), "left_anti").count()
+    return Result(check, missing == 0, f"{missing} keys not in {p['parent']}", "0 keys missing", missing)
+
+
+def run_checks(df, checks: list[Check], *, manifest_rows: int | None = None, source_rows: int | None = None, parents: dict | None = None) -> list[Result]:
     """One Result for each check, in order. `df` should be persisted by the caller: every check reads it.
 
-    `manifest_rows` is for a bronze table (rows of the manifest), `source_rows` for a silver table (rows of the bronze data it is built from)."""
+    `manifest_rows` is for a bronze table (rows of the manifest), `source_rows` for a silver table (rows of the bronze data it is built from),
+    `parents` ({name: DataFrame}) for the checks that look a key up in another table."""
     context = _context()
     batch = context.data_sources.add_spark("gate").add_dataframe_asset("day").add_batch_definition_whole_dataframe("whole").get_batch(
         batch_parameters={"dataframe": df})
@@ -93,6 +108,8 @@ def run_checks(df, checks: list[Check], *, manifest_rows: int | None = None, sou
                 results.append(_manifest_check(check, df.count(), manifest_rows))
             elif check.kind == "row_count_vs_source":
                 results.append(_source_check(check, df.count(), source_rows))
+            elif check.kind == "keys_in_parent":
+                results.append(_parent_check(check, df, parents))
             else:
                 raise ValueError(f"unknown aml check {check.kind!r}")
         else:
