@@ -55,7 +55,17 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: AMLGENTEX or IBM_HI_LARGE
+    description: AMLGENTEX
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: run_id
     logicalType: string
     physicalType: string
@@ -71,3 +81,13 @@ schema:
     physicalType: string
     required: true
     description: Version of the table definition in code
+  quality:
+  - id: rows_match_source
+    type: custom
+    engine: aml
+    implementation: 'check: row_count_vs_source
+
+      tolerance: 0
+
+      '
+    severity: error

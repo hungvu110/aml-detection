@@ -1,11 +1,11 @@
 # Workspace root only: no code and no package here. Each component has its own pyproject.toml,
 # src/, tests/ and (if deployed) Dockerfile. All components share this uv.lock.
 [tool.uv.workspace]
-members = ["libs/common", "datagen", "serving", "ingestion", "governance"]
+members = ["libs/common", "datagen", "serving", "ingestion", "governance", "processing"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=5"]
 
 [tool.pytest.ini_options]
-testpaths = ["libs", "datagen", "serving", "ingestion", "governance"]
+testpaths = ["libs", "datagen", "serving", "ingestion", "governance", "processing"]
 addopts = "--import-mode=importlib"

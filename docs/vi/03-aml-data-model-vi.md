@@ -73,7 +73,7 @@ Nếu bản Unity Catalog OSS bạn dùng khó tạo nhiều catalog, phương �
 
 | Cột | Kiểu | Ý nghĩa |
 | --- | --- | --- |
-| `source_system` | STRING | `AMLGENTEX` hoặc `IBM_HI_LARGE`; dư thừa trong phương án B nhưng giúp view hợp nguồn và kiểm tra |
+| `source_system` | STRING | `AMLGENTEX` hoặc `IBM`; dư thừa trong phương án B nhưng giúp view hợp nguồn và kiểm tra |
 | `run_id` | STRING | Mã lần chạy Airflow đã ghi dòng này |
 | `loaded_at` | TIMESTAMP | Thời điểm ghi |
 | `schema_version` | STRING | Phiên bản định nghĩa bảng trong code |

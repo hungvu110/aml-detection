@@ -74,6 +74,18 @@ def test_the_manifest_check_without_a_manifest_fails_loudly(frame):
         one(frame, check("row_count_vs_manifest", engine="aml", tolerance=0))
 
 
+def test_a_silver_table_is_reconciled_with_the_rows_of_its_bronze_source(frame):
+    c = check("row_count_vs_source", engine="aml", tolerance=0)
+    assert one(frame, c, source_rows=3).success
+    miss = one(frame, c, source_rows=5)
+    assert not miss.success and miss.observed == "3" and miss.expected == "5"
+
+
+def test_the_source_check_without_a_source_count_fails_loudly(frame):
+    with pytest.raises(ValueError, match="source"):
+        one(frame, check("row_count_vs_source", engine="aml", tolerance=0))
+
+
 def test_a_blocking_failure_blocks_and_a_warning_does_not(frame):
     results = run_checks(frame, [check("in_set", level="warn", column="fmt", values=["ACH"]), check("row_count_between", min=1, max=9)])
     assert [r.success for r in results] == [False, True] and not blocked(results)

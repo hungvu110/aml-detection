@@ -34,6 +34,7 @@ members = [
     "aml-datagen",
     "aml-governance",
     "aml-ingestion",
+    "aml-processing",
     "aml-serving",
 ]
 
@@ -151,6 +152,38 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aml-governance", editable = "governance" },
+    { name = "delta-spark", marker = "extra == 'dev'", specifier = "==3.2.1" },
+    { name = "great-expectations", marker = "extra == 'dev'", specifier = "==1.25.0" },
+    { name = "pyarrow", marker = "extra == 'dev'", specifier = ">=15" },
+    { name = "pyspark", marker = "extra == 'dev'", specifier = ">=3.5.3,<3.6" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6" },
+]
+provides-extras = ["dev"]
+
+[[package]]
+name = "aml-processing"
+version = "0.1.0"
+source = { editable = "processing" }
+dependencies = [
+    { name = "aml-governance" },
+    { name = "aml-ingestion" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "delta-spark" },
+    { name = "great-expectations" },
+    { name = "pyarrow" },
+    { name = "pyspark" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aml-governance", editable = "governance" },
+    { name = "aml-ingestion", editable = "ingestion" },
     { name = "delta-spark", marker = "extra == 'dev'", specifier = "==3.2.1" },
     { name = "great-expectations", marker = "extra == 'dev'", specifier = "==1.25.0" },
     { name = "pyarrow", marker = "extra == 'dev'", specifier = ">=15" },

@@ -83,7 +83,7 @@ The shard has to be part of `account_key` because each AMLGentex shard numbers i
 
 | Column | Type | What it means |
 | --- | --- | --- |
-| `source_system` | STRING | `AMLGENTEX` or `IBM_HI_LARGE`; redundant once the sources are split into catalogs, but the union views and the compatibility check still need it |
+| `source_system` | STRING | `AMLGENTEX` or `IBM`; redundant once the sources are split into catalogs, but the union views and the compatibility check still need it |
 | `run_id` | STRING | Id of the Airflow run that wrote this row |
 | `loaded_at` | TIMESTAMP | When the row was written |
 | `schema_version` | STRING | Version of the table definition in code |

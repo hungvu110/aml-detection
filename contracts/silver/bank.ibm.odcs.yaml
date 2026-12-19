@@ -50,17 +50,50 @@ schema:
     required: true
     description: 'How bank_country was obtained. EXPLICIT: the name names the country, 59.9 percent of accounts. INFERRED_US: a US naming style
       such as Savings Bank of Seattle or Acme Federal Bank, 37.8 percent. NONE: neither'
+    quality:
+    - id: bank_country_source_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - EXPLICIT
+        - INFERRED_US
+        - NONE
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: bank_category
     logicalType: string
     physicalType: string
     required: true
     description: BANK, or CRYPTO_EXCHANGE for the 220,335 accounts whose bank is named Crytpo Bank. Note the spelling Crytpo, which is how the
       source file writes it
+    quality:
+    - id: bank_category_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - BANK
+        - CRYPTO_EXCHANGE
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: source_system
     logicalType: string
     physicalType: string
     required: true
-    description: AMLGENTEX or IBM_HI_LARGE
+    description: IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: run_id
     logicalType: string
     physicalType: string
@@ -76,3 +109,13 @@ schema:
     physicalType: string
     required: true
     description: Version of the table definition in code
+  quality:
+  - id: rows_match_source
+    type: custom
+    engine: aml
+    implementation: 'check: row_count_vs_source
+
+      tolerance: 0
+
+      '
+    severity: error
