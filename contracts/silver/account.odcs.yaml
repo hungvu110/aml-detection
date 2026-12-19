@@ -1,0 +1,86 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.account
+name: silver_account
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: account
+  physicalName: account
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: <src>|<partition>|<bank>|<account_id>, where partition is the shard for AMLGentex and the variant for IBM
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: shard_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The shard holding the account, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards
+  - name: source_partition
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The sub-universe the account belongs to: the generator shard for AMLGentex, the dataset variant for IBM. Never join two rows
+      whose values differ'
+  - name: bank
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Bank code
+  - name: account_id_raw
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The account id as it appears in the source file
+  - name: customer_key
+    logicalType: string
+    physicalType: string
+    required: false
+    description: 'Customer id; one customer may hold several accounts. Both sources carry it: CUSTOMER_ID in AMLGentex, Entity ID in IBM. Unique
+      only inside one source_partition'
+  - name: first_seen_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The first day it appears
+  - name: last_seen_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The most recent day with a transaction
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

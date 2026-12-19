@@ -1,0 +1,80 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: amlgentex.laundering_pattern
+name: amlgentex_laundering_pattern
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'Case-level ground truth, used to measure the recall of UC4. GRAIN: one account inside one laundering case'
+customProperties:
+- property: catalogs
+  value:
+  - aml_labels
+- property: kind
+  value: label
+schema:
+- name: laundering_pattern
+  physicalName: laundering_pattern
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: pattern_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Laundering case id
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: A participating account
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: pattern_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: fan_in, fan_out, cycle, scatter_gather...
+  - name: is_main
+    logicalType: boolean
+    physicalType: boolean
+    required: false
+    description: The ringleader of the case; NULL for IBM
+  - name: phase
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Laundering phase; NULL for IBM
+  - name: first_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The first day of the case
+  - name: last_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The last day of the case
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

@@ -1,0 +1,78 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.bank
+name: silver_bank
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'IBM only. The bank dimension read from the accounts file: 122,333 banks in HI-Large under 80,180 distinct names, so a name does not
+    identify a bank. GRAIN: one bank'
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: extension
+schema:
+- name: bank
+  physicalName: bank
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Which IBM variant the bank belongs to, such as HI-Large
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: bank_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Numeric bank id, the value from_bank and to_bank carry
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: bank_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Bank name, e.g. Portugal Bank #500, Savings Bank of Seattle or Crytpo Bank #228'
+  - name: bank_country
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The jurisdiction. NULL when none could be established
+  - name: bank_country_source
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'How bank_country was obtained. EXPLICIT: the name names the country, 59.9 percent of accounts. INFERRED_US: a US naming style
+      such as Savings Bank of Seattle or Acme Federal Bank, 37.8 percent. NONE: neither'
+  - name: bank_category
+    logicalType: string
+    physicalType: string
+    required: true
+    description: BANK, or CRYPTO_EXCHANGE for the 220,335 accounts whose bank is named Crytpo Bank. Note the spelling Crytpo, which is how the
+      source file writes it
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

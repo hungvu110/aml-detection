@@ -1,0 +1,59 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.account_ext
+name: silver_account_ext
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'EXTENSION TABLE, IBM only. The entity that owns the account, read from HI-Large_accounts.csv. GRAIN: one account (1-1 with account)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: extension
+schema:
+- name: account_ext
+  physicalName: account_ext
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The 1-1 join key
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: entity_name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Entity name as it appears in the file, e.g. Corporation #82502'
+  - name: entity_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Parsed from the entity name. The file uses six: CORPORATION, PARTNERSHIP, SOLE_PROPRIETORSHIP, INDIVIDUAL, DIRECT and COUNTRY.
+      INDIVIDUAL is the only natural person'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code

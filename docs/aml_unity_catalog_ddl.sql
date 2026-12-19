@@ -220,7 +220,7 @@ COMMENT 'Generated once with a fixed seed: about 500 entities per source get a n
 
 CREATE TABLE IF NOT EXISTS aml_${src}.silver.account (
     account_key                        STRING                NOT NULL COMMENT '<src>|<partition>|<bank>|<account_id>, where partition is the shard for AMLGentex and the variant for IBM',
-    shard_id                           INT                   NOT NULL COMMENT 'The shard holding the account',
+    shard_id                           STRING                NOT NULL COMMENT 'The shard holding the account, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards',
     source_partition                   STRING                NOT NULL COMMENT 'The sub-universe the account belongs to: the generator shard for AMLGentex, the dataset variant for IBM. Never join two rows whose values differ',
     bank                               STRING                NOT NULL COMMENT 'Bank code',
     account_id_raw                     STRING                NOT NULL COMMENT 'The account id as it appears in the source file',
@@ -241,7 +241,7 @@ CREATE TABLE IF NOT EXISTS aml_${src}.silver.transaction (
     business_date                      DATE                  NOT NULL COMMENT 'Business day, the partition key',
     txn_ts                             TIMESTAMP             NOT NULL COMMENT 'Transaction time',
     ts_granularity                     STRING                NOT NULL COMMENT 'DAY or MINUTE',
-    shard_id                           INT                   NOT NULL COMMENT 'Shard',
+    shard_id                           STRING                NOT NULL COMMENT 'The shard of the transaction, as the source names it (s00, s01, ... for AMLGentex); 0 for IBM, which has no shards',
     source_partition                   STRING                NOT NULL COMMENT 'The sub-universe the row belongs to: the generator shard for AMLGentex, the dataset variant for IBM such as HI-Large. Never join two rows whose values differ',
     from_account_key                   STRING                COMMENT 'The sending account; NULL when outside the system',
     to_account_key                     STRING                COMMENT 'The receiving account; NULL when outside the system',

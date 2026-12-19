@@ -1,0 +1,73 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.account_ext
+name: silver_account_ext
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'EXTENSION TABLE, AMLGentex only. Customer KYC data. GRAIN: one account (1-1 with account)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: extension
+schema:
+- name: account_ext
+  physicalName: account_ext
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The 1-1 join key
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: age
+    logicalType: integer
+    physicalType: int
+    required: false
+    description: Customer age
+  - name: salary
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Declared income
+  - name: init_balance
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: false
+    description: Opening balance
+  - name: city
+    logicalType: string
+    physicalType: string
+    required: false
+    description: A synthetic city; not a country, so it cannot be used for rule R4
+  - name: customer_name
+    logicalType: string
+    physicalType: string
+    required: false
+    description: The generated name, used by UC2
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM_HI_LARGE
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
