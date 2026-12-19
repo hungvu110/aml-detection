@@ -210,6 +210,7 @@
    ],
    "schema": "silver",
    "privileges": [
+    "SELECT",
     "MODIFY"
    ]
   },

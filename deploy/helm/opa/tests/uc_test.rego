@@ -117,4 +117,13 @@ test_svc_pipeline_cannot_write_the_other_schemas_of_the_analysis_catalog if {
 	not ask("svc-pipeline@aml.local", "MODIFY", table("aml_analysis", "evaluation", "cross_domain_eval"))
 }
 
+# The silver job reads bronze and replaces silver tables; Unity Catalog asks SELECT to find a table, even to write it (seen on 19 Dec 2026: 403 on getTable).
+test_svc_pipeline_reads_and_writes_silver if {
+	ask("svc-pipeline@aml.local", "SELECT", table("aml_ibm", "silver", "account"))
+	ask("svc-pipeline@aml.local", "MODIFY", table("aml_amlgentex", "silver", "account_ext"))
+}
+
+# Labels stay out of reach of the identity until the label job exists and asks for them.
+test_svc_pipeline_cannot_read_labels_yet if not ask("svc-pipeline@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
+
 test_svc_detect_still_cannot_write_the_quality_results if not ask("svc-detect@aml.local", "MODIFY", table("aml_analysis", "dq", "dq_result"))
