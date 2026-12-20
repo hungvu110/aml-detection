@@ -3,6 +3,9 @@
 `build_silver_static_dag` makes the DAG of the silver tables that come from the static bronze sets (`account`, `account_ext`, `bank`): one Spark
 job for each source, run by hand (no schedule), one at a time (the pool `spark` has one slot). Re-running replaces the tables with the same rows.
 
+`build_labels_static_dag` is the same for the label tables of the static sets (`screening_truth`, `normal_pattern`, `laundering_pattern`): it runs after the
+silver static DAG, because the labels are checked against `silver.account`.
+
 `build_silver_transaction_dag` makes the DAG of one source's transactions: for each day D one Spark job replaces day D of `transaction`,
 `transaction_ext` and `txn_label`. As the bronze DAGs, it runs `catchup` over the days one at a time, and it is paused when it first appears.
 """
@@ -29,20 +32,33 @@ def static_arguments(source: str, business_date: str, task_id: str) -> list[str]
     return [source, business_date, "--run-id", "{{ run_id }}:" + task_id]
 
 
-def build_silver_static_dag(*, dag_id: str, description: str, sources: list[str], tags: list[str] | None = None) -> DAG:
+def labels_task_id(source: str) -> str:
+    return f"labels_static_{source}"
+
+
+def labels_job_name(source: str) -> str:
+    """The name of the SparkApplication without its date: `labels-static-ibm`."""
+    return f"labels-static-{source}"
+
+
+def build_silver_static_dag(*, dag_id: str, description: str, sources: list[str], tags: list[str] | None = None, task_id_of=static_task_id,
+                            job_name_of=static_job_name, main_file: str = "local:///opt/aml/bronze_to_silver_static.py",
+                            labels: bool = False) -> DAG:
+    """One Spark job for each source. `labels` is for the job of the label tables, which also writes in `aml_labels`."""
     with DAG(dag_id=dag_id, description=description, schedule=None, start_date=datetime(2026, 1, 1), catchup=False, max_active_runs=1,
              tags=tags or ["silver", "static", IDENTITY]) as dag:
         for source in sources:
-            task_id = static_task_id(source)
+            task_id = task_id_of(source)
             SparkKubernetesOperator(
                 task_id=task_id,
                 namespace=NAMESPACE,
                 template_spec=spark_application(
-                    name=static_job_name(source) + "-{{ dag_run.run_after | ds_nodash }}",
+                    name=job_name_of(source) + "-{{ dag_run.run_after | ds_nodash }}",
                     identity=IDENTITY,
-                    main_file="local:///opt/aml/bronze_to_silver_static.py",
+                    main_file=main_file,
                     arguments=static_arguments(source, "{{ dag_run.run_after | ds }}", task_id),
-                    catalogs=(f"aml_{source}", "aml_analysis"),  # the bronze and silver tables, and the quality results of the gate
+                    # the bronze and silver tables, the labels when the job writes them, and the quality results of the gate
+                    catalogs=(f"aml_{source}", *(["aml_labels"] if labels else []), "aml_analysis"),
                     driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
                 ),
                 random_name_suffix=False,

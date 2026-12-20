@@ -93,6 +93,8 @@ schema:
 
       parent: account
 
+      parent_column: account_key
+
       '
     severity: error
   - id: is_sar_day_only_true

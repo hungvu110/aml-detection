@@ -26,7 +26,7 @@ class Output:
     table: str                              # the name in Unity Catalog, such as aml_ibm.silver.account
     contract_file: str
     build: Callable[[dict[str, DataFrame]], DataFrame]
-    source_rows: Callable[[dict[str, DataFrame]], int]   # the rows that the table must have, counted on its bronze source
+    source_rows: Callable[[dict[str, DataFrame]], int] | None = None   # the rows that the table must have, counted on its bronze source (if a rule needs it)
 
 
 def _outputs(source: str) -> tuple[dict[str, str], list[Output]]:
@@ -58,17 +58,20 @@ def write_table(df: DataFrame, table: str) -> None:
     df.writeTo(table).overwrite(F.col("source_system").isin(*S.SOURCE_SYSTEM.values()))
 
 
-def run(spark, source: str, business_date: str, run_id: str, read=None, write=write_table, record=write_dq, log: Log | None = None) -> int:
+def run(spark, source: str, business_date: str, run_id: str, read=None, write=write_table, record=write_dq, log: Log | None = None,
+        plan=_outputs, parents=None, what: str = "bronze to silver") -> int:
+    """`plan(source)` gives (the bronze tables to read, the outputs). `parents(source)` ({name: table}) are the tables that a `keys_in_parent` rule
+    looks the keys up in. `what` is the name of the job in the log."""
     log = log or Log(spark, name="aml.processing")
     started = time.monotonic()
     read = read or spark.table
     spark.conf.set("spark.sql.session.timeZone", "UTC")
-    reads, outputs = _outputs(source)
+    reads, outputs = plan(source)
     day = datetime.strptime(business_date, "%Y-%m-%d").date()
     loaded_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     log.section("1/5 job")
-    log.info("bronze to silver started", source=source, business_date=business_date, run_id=run_id, tables=",".join(o.table for o in outputs))
+    log.info(f"{what} started", source=source, business_date=business_date, run_id=run_id, tables=",".join(o.table for o in outputs))
 
     log.section("2/5 read bronze")
     bronze = {name: read(table) for name, table in reads.items()}
@@ -81,23 +84,24 @@ def run(spark, source: str, business_date: str, run_id: str, read=None, write=wr
         contract = contract_rules.load(os.path.join(contracts_dir(), output.contract_file))
         columns = [p["name"] for p in contract["schema"][0]["properties"]]
         df = S.with_control(output.build(bronze), source=source, run_id=run_id, loaded_at=loaded_at, schema_version=str(contract["version"]))
-        built.append((output, contract, df.select(*columns).persist(), output.source_rows(bronze)))
+        built.append((output, contract, df.select(*columns).persist(), output.source_rows(bronze) if output.source_rows else None))
         log.info("silver table built", table=output.table, contract=contract["id"], version=contract["version"], columns=len(columns))
 
     try:
-        return _gate_and_write(built, source, day, run_id, write, record, log, started)
+        parent_frames = {name: read(table) for name, table in (parents(source) if parents else {}).items()}
+        return _gate_and_write(built, source, day, run_id, write, record, log, started, parent_frames, what)
     finally:
         for _, _, df, _ in built:
             df.unpersist()
 
 
-def _gate_and_write(built, source, day, run_id, write, record, log, started) -> int:
+def _gate_and_write(built, source, day, run_id, write, record, log, started, parents, what) -> int:
     log.section("4/5 quality gate")
     checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
     graded = []
     for output, contract, df, source_rows in built:
         checks = contract_rules.checks_of(contract)
-        results = quality.run_checks(df, checks, source_rows=source_rows)
+        results = quality.run_checks(df, checks, source_rows=source_rows, parents=parents)
         graded.append((output, results))
         for result in results:
             if not result.success:
@@ -127,7 +131,7 @@ def _gate_and_write(built, source, day, run_id, write, record, log, started) -> 
         raise
     recorded(published=True)
     log.section("result: finished")
-    log.info("bronze to silver finished", tables=len(built), seconds=round(time.monotonic() - started, 1))
+    log.info(f"{what} finished", tables=len(built), seconds=round(time.monotonic() - started, 1))
     return 0
 
 

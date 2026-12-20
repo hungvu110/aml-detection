@@ -39,6 +39,21 @@ schema:
     physicalType: string
     required: true
     description: single, fan_out payroll, periodical...
+    quality:
+    - id: pattern_type_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - fan_in
+        - fan_out
+        - forward
+        - mutual
+        - periodical
+        - single
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: is_main
     logicalType: boolean
     physicalType: boolean
@@ -74,3 +89,17 @@ schema:
     physicalType: string
     required: true
     description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [account_key]
+
+      parent: account
+
+      parent_column: account_key
+
+      '
+    severity: error

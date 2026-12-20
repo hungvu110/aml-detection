@@ -14,7 +14,8 @@ DAGS = Path(__file__).resolve().parents[1]
 def plain_functions():
     """silver_dag.py imports Airflow, which the unit tests do not have: read the three plain functions from the source."""
     tree = ast.parse((DAGS / "aml_common" / "silver_dag.py").read_text())
-    wanted = {"static_task_id", "static_job_name", "static_arguments", "transaction_task_id", "transaction_job_name", "transaction_arguments"}
+    wanted = {"static_task_id", "static_job_name", "static_arguments", "transaction_task_id", "transaction_job_name", "transaction_arguments",
+              "labels_task_id", "labels_job_name"}
     namespace = {}
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in wanted:
@@ -57,8 +58,16 @@ class SilverDagTest(unittest.TestCase):
         self.assertEqual(min(first for first, _ in spans), "2022-08-01")
         self.assertEqual(max(last for _, last in spans), "2023-01-12")
 
+    def test_the_label_job_has_its_own_names_and_fits_a_kubernetes_name(self):
+        f = plain_functions()
+        self.assertEqual(f["labels_task_id"]("ibm"), "labels_static_ibm")
+        name = f["labels_job_name"]("amlgentex") + "-20261220"
+        self.assertEqual(name, "labels-static-amlgentex-20261220")
+        self.assertLessEqual(len(name), 63)
+        self.assertNotIn("_", name)
+
     def test_the_dag_file_stays_in_sight_of_airflow(self):
-        for name in ("silver_static_datasets.py", "silver_transaction.py"):
+        for name in ("silver_static_datasets.py", "silver_transaction.py", "labels_static_datasets.py"):
             text = (DAGS / name).read_text().lower()
             self.assertTrue("airflow" in text and "dag" in text, name)  # DAG_DISCOVERY_SAFE_MODE
 
