@@ -68,8 +68,9 @@ def transaction_arguments(source: str, variants: list[str] | None = None) -> lis
 
 
 def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, first_day: str, last_day: str, variants: list[str] | None = None,
-                                 tags: list[str] | None = None) -> DAG:
-    """`variants` (IBM only) are all the variants that the tables hold: a run replaces the whole day, so it must name every one of them."""
+                                 tags: list[str] | None = None, driver_memory: str = "2g", executor_memory: str = "3g") -> DAG:
+    """`variants` (IBM only) are all the variants that the tables hold: a run replaces the whole day, so it must name every one of them.
+    The memory of the driver and of the executors can be raised for a source whose days are large."""
     with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
              catchup=True, max_active_runs=1, tags=tags or ["silver", source, IDENTITY]) as dag:
         SparkKubernetesOperator(
@@ -81,7 +82,7 @@ def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, 
                 main_file="local:///opt/aml/bronze_to_silver_transaction.py",
                 arguments=transaction_arguments(source, variants),
                 catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # bronze and silver, the labels, and the quality results of the gate
-                driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
+                driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,
             get_logs=True,
