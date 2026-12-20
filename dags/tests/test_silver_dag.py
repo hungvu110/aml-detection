@@ -15,7 +15,7 @@ def plain_functions():
     """silver_dag.py imports Airflow, which the unit tests do not have: read the three plain functions from the source."""
     tree = ast.parse((DAGS / "aml_common" / "silver_dag.py").read_text())
     wanted = {"static_task_id", "static_job_name", "static_arguments", "transaction_task_id", "transaction_job_name", "transaction_arguments",
-              "labels_task_id", "labels_job_name"}
+              "labels_task_id", "labels_job_name", "daily_task_id", "daily_job_name", "daily_arguments"}
     namespace = {}
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in wanted:
@@ -70,6 +70,14 @@ class SilverDagTest(unittest.TestCase):
         for name in ("silver_static_datasets.py", "silver_transaction.py", "labels_static_datasets.py"):
             text = (DAGS / name).read_text().lower()
             self.assertTrue("airflow" in text and "dag" in text, name)  # DAG_DISCOVERY_SAFE_MODE
+
+
+    def test_a_daily_job_has_a_kubernetes_name_and_the_day_and_run_of_the_dag(self):
+        f = plain_functions()
+        self.assertEqual(f["daily_job_name"]("ibm"), "silver-daily-ibm")
+        self.assertEqual(f["daily_task_id"]("amlgentex"), "silver_daily_amlgentex")
+        self.assertLess(len(f["daily_job_name"]("amlgentex") + "-20250101"), 40)
+        self.assertEqual(f["daily_arguments"]("ibm"), ["ibm", "{{ ds }}", "--run-id", "{{ run_id }}"])
 
 
 if __name__ == "__main__":
