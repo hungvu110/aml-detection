@@ -71,11 +71,16 @@ def amlgentex_normal_pattern(normal_models: DataFrame, accounts: DataFrame) -> D
 
 # --- laundering_pattern ---------------------------------------------------------------------------------------------------------------------
 
-def amlgentex_laundering_pattern(alert_models: DataFrame, accounts: DataFrame, tx_log: DataFrame) -> DataFrame:
+def amlgentex_laundering_pattern(alert_models: DataFrame, accounts: DataFrame, tx_log: DataFrame, normal_models: DataFrame) -> DataFrame:
     """One account inside one laundering case. The days of the case are the first and the last day of its labelled transactions in `tx_log`:
-    a case without one has no day (NULL), which the gate blocks."""
+    a case without one has no day (NULL), which the gate blocks. `tx_log.pattern_id` numbers the normal models first and the laundering cases
+    after them, so the `model_id` of a case is its `pattern_id` less the number of normal models of the shard (checked on the data: every
+    labelled transaction of a case lies between the accounts of that case)."""
+    n_normal = normal_models.groupBy("shard_id").agg(F.countDistinct("model_id").alias("n_normal"))
     days = (tx_log.where((F.col("is_sar") == 1) & F.col("pattern_id").isNotNull())
-            .groupBy("shard_id", F.col("pattern_id").alias("model_id"))
+            .join(n_normal, "shard_id")
+            .withColumn("model_id", F.col("pattern_id") - F.col("n_normal"))
+            .groupBy("shard_id", "model_id")
             .agg(F.min("ingest_date").alias("first_date"), F.max("ingest_date").alias("last_date")))
     joined = _with_bank(alert_models, accounts).join(days, ["shard_id", "model_id"], "left")
     return joined.select(

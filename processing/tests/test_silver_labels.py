@@ -46,9 +46,10 @@ def test_an_amlgentex_case_has_the_days_of_its_labelled_transactions(spark):
     alerts = spark.createDataFrame([("s00", 7, "scatter_gather", 1, True, "TRANSFER", 2), ("s00", 7, "scatter_gather", 2, False, "TRANSFER", 1),
                                     ("s00", 8, "cycle", 1, True, "TRANSFER", 0)],
                                    "shard_id string, model_id long, type string, account_id long, is_main boolean, source_type string, phase long")
-    tx_log = spark.createDataFrame([("s00", 1, 7, dt.date(2025, 1, 5)), ("s00", 1, 7, dt.date(2025, 1, 9)), ("s00", 0, 8, dt.date(2025, 1, 3)),
+    normal = spark.createDataFrame([("s00", i) for i in range(1, 11)], "shard_id string, model_id long")  # ten normal models: the cases follow them
+    tx_log = spark.createDataFrame([("s00", 1, 17, dt.date(2025, 1, 5)), ("s00", 1, 17, dt.date(2025, 1, 9)), ("s00", 0, 18, dt.date(2025, 1, 3)),
                                     ("s00", 1, None, dt.date(2025, 1, 4))], "shard_id string, is_sar int, pattern_id long, ingest_date date")
-    rows = {(r["pattern_id"], r["account_key"]): r for r in L.amlgentex_laundering_pattern(alerts, agx_accounts(spark), tx_log).collect()}
+    rows = {(r["pattern_id"], r["account_key"]): r for r in L.amlgentex_laundering_pattern(alerts, agx_accounts(spark), tx_log, normal).collect()}
     first = rows[("s00|7", "amlgentex|s00|bank_a|1")]
     assert (first["pattern_type"], first["is_main"], first["phase"], first["first_date"], first["last_date"]) == ("scatter_gather", True, 2, dt.date(2025, 1, 5), dt.date(2025, 1, 9))
     assert rows[("s00|7", "amlgentex|s00|bank_b|2")]["first_date"] == dt.date(2025, 1, 5)

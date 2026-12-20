@@ -19,7 +19,7 @@ def amlgentex_bronze(spark, silver_keys=("amlgentex|s00|bank_a|1", "amlgentex|s0
             [("s00", 7, "fan_out", 1, True, "TRANSFER", 0), ("s00", 7, "fan_out", 2, False, "TRANSFER", 1)],
             "shard_id string, model_id long, type string, account_id long, is_main boolean, source_type string, phase long"),
         "aml_amlgentex.bronze.normal_models": spark.createDataFrame([("s00", 1, "single", 1, True)], "shard_id string, model_id long, type string, account_id long, is_main boolean"),
-        "aml_amlgentex.bronze.tx_log": spark.createDataFrame([("s00", 1, 7, dt.date(2025, 1, 5)), ("s00", 1, 7, dt.date(2025, 1, 6))],
+        "aml_amlgentex.bronze.tx_log": spark.createDataFrame([("s00", 1, 8, dt.date(2025, 1, 5)), ("s00", 1, 8, dt.date(2025, 1, 6))],
                                                              "shard_id string, is_sar int, pattern_id long, ingest_date date"),
         "aml_amlgentex.silver.account": silver_account(spark, silver_keys),
     }
