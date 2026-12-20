@@ -16,6 +16,7 @@ DECIMAL = re.compile(r"^decimal\(\d+,\s*\d+\)$")
 ARRAY = re.compile(r"^array<\w+>$")
 COUNT_BAD_ROWS = re.compile(r"^SELECT COUNT\(\*\) FROM \{object\} WHERE (?P<condition>.+)$", re.IGNORECASE | re.DOTALL)
 AML_CHECKS = {"row_count_vs_manifest", "row_count_vs_source", "keys_in_parent"}
+REQUIRED_PARAMS = {"keys_in_parent": ("columns", "parent", "parent_column")}  # what a check cannot run without: the contract is refused instead
 # row_count_vs_source: a silver table has as many rows as the bronze rows it is built from. keys_in_parent: every key of the columns exists in a column of another table
 
 
@@ -74,6 +75,9 @@ def _custom_rule(rule: dict) -> tuple[str, str, str, dict]:
     name = body.pop("check", None)
     if name not in AML_CHECKS:
         raise ContractError(f"rule {rule.get('id')}: unknown aml check {name!r}; known: {sorted(AML_CHECKS)}")
+    missing = [key for key in REQUIRED_PARAMS.get(name, ()) if key not in body]
+    if missing:
+        raise ContractError(f"rule {rule.get('id')}: the check {name} needs {missing}")
     return name, "aml", "reconciliation", {k: v for k, v in body.items()}
 
 

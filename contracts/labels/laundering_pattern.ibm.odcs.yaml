@@ -38,6 +38,23 @@ schema:
     physicalType: string
     required: true
     description: fan_in, fan_out, cycle, scatter_gather...
+    quality:
+    - id: pattern_type_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - bipartite
+        - cycle
+        - fan_in
+        - fan_out
+        - gather_scatter
+        - random
+        - scatter_gather
+        - stack
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
   - name: is_main
     logicalType: boolean
     physicalType: boolean
@@ -88,3 +105,24 @@ schema:
     physicalType: string
     required: true
     description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [account_key]
+
+      parent: account
+
+      parent_column: account_key
+
+      '
+    severity: error
+  - id: first_date_not_after_last_date
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE first_date > last_date
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

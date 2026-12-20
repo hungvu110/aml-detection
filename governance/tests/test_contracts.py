@@ -124,3 +124,11 @@ def test_the_bronze_contracts_reconcile_with_the_manifest_and_check_the_labels()
         ids = {c.rule_id: c for c in checks_of(load(root / name))}
         assert ids["rows_match_manifest"].level == "block" and ids["rows_match_manifest"].engine == "aml"
         assert ids[flag].kind == "in_set" and ids[flag].level == "block"
+
+
+def test_a_keys_in_parent_rule_without_its_parent_column_is_refused():
+    rule = {"id": "keys", "type": "custom", "engine": "aml", "implementation": "check: keys_in_parent\ncolumns: [a]\nparent: account\n", "severity": "error"}
+    spec = contract([{"name": "a", "physicalType": "string"}])
+    spec["schema"][0]["quality"] = [rule]
+    with pytest.raises(ContractError, match="parent_column"):
+        checks_of(spec)

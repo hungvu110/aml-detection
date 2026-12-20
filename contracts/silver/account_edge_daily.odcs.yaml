@@ -119,6 +119,8 @@ schema:
 
       parent: account
 
+      parent_column: account_key
+
       '
     severity: error
   - id: first_ts_not_after_last_ts

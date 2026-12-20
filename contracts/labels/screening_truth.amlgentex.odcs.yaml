@@ -82,6 +82,8 @@ schema:
 
       parent: account
 
+      parent_column: account_key
+
       '
     severity: error
   - id: perturbation_type_not_empty
