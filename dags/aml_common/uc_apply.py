@@ -19,8 +19,12 @@ class SchemaConflict(RuntimeError):
     """What exists is not what the contract says."""
 
 
-def _spark_type(column: dict) -> str:
-    return {"int": "integer", "bigint": "long"}.get(column["type_text"], column["type_text"])
+def _spark_type(column: dict):
+    """The type as the Delta schema JSON spells it: a name, or for `array<x>` the dict of an array (its element may hold nulls)."""
+    text = column["type_text"]
+    if text.startswith("array<"):
+        return {"type": "array", "elementType": _spark_type({"type_text": text[6:-1]}), "containsNull": True}
+    return {"int": "integer", "bigint": "long"}.get(text, text)
 
 
 def _shape(columns: list[dict]) -> list[tuple]:
@@ -126,10 +130,15 @@ class DeltaStore:
 
     def create(self, table: dict) -> None:
         from deltalake import DeltaTable, Field, Schema
-        from deltalake.schema import PrimitiveType
+        from deltalake.schema import ArrayType, PrimitiveType
+
+        def delta_type(spark):
+            if isinstance(spark, dict):
+                return ArrayType(delta_type(spark["elementType"]), contains_null=spark["containsNull"])
+            return PrimitiveType(spark)
 
         columns = sorted(table["columns"], key=lambda c: c["position"])
-        schema = Schema([Field(c["name"], PrimitiveType(_spark_type(c)), nullable=c["nullable"]) for c in columns])
+        schema = Schema([Field(c["name"], delta_type(_spark_type(c)), nullable=c["nullable"]) for c in columns])
         partitions = [c["name"] for c in sorted(columns, key=lambda c: c.get("partition_index", 0)) if "partition_index" in c]
         DeltaTable.create(table["location"], schema=schema, partition_by=partitions or None, storage_options=self.options)
 

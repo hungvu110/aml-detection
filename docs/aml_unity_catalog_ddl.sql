@@ -269,7 +269,7 @@ CREATE TABLE IF NOT EXISTS aml_${src}.silver.account_edge_daily (
     business_date                      DATE                  NOT NULL COMMENT 'Business day',
     src_account_key                    STRING                NOT NULL COMMENT 'The sending account',
     dst_account_key                    STRING                NOT NULL COMMENT 'The receiving account',
-    n_tx                               INT                   NOT NULL COMMENT 'Transactions that day',
+    n_tx                               INT                   NOT NULL COMMENT 'Transactions of the pair that day (at least one)',
     amount_base_sum                    DECIMAL(18,4)         NOT NULL COMMENT 'Total converted amount',
     first_ts                           TIMESTAMP             NOT NULL COMMENT 'The first transaction',
     last_ts                            TIMESTAMP             NOT NULL COMMENT 'The last transaction; used to check time order when searching for cycles',
@@ -282,7 +282,7 @@ CREATE TABLE IF NOT EXISTS aml_${src}.silver.account_edge_daily (
 )
 USING DELTA
 PARTITIONED BY (business_date)
-COMMENT 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. GRAIN: one pair of accounts on one day';
+COMMENT 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. A transfer from an account to itself (IBM Reinvestment) is kept; a transfer with an end outside the system has no edge. GRAIN: one pair of accounts on one day';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.silver.transaction_ext (
     txn_id                             STRING                NOT NULL COMMENT 'The 1-1 join key',
@@ -418,9 +418,9 @@ COMMENT 'LEGITIMATE behaviour labels, AMLGentex only. Lets UC6 break false alert
 CREATE TABLE IF NOT EXISTS aml_labels.${src}.account_label_daily (
     account_key                        STRING                NOT NULL COMMENT 'Account',
     business_date                      DATE                  NOT NULL COMMENT 'Business day',
-    is_sar_day                         BOOLEAN               NOT NULL COMMENT 'Took part in at least one labelled transaction that day',
+    is_sar_day                         BOOLEAN               NOT NULL COMMENT 'Took part in at least one labelled transaction that day, as sender or receiver; the table holds only such days, so every row is true',
     typologies                         ARRAY<STRING>         COMMENT 'The typologies that appeared that day',
-    n_sar_tx                           INT                   NOT NULL COMMENT 'Labelled transactions that day',
+    n_sar_tx                           INT                   NOT NULL COMMENT 'Labelled transactions of the account that day, a transfer to itself counted once',
     source_system                      STRING                NOT NULL COMMENT 'AMLGENTEX or IBM',
     run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
     loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
@@ -429,7 +429,7 @@ CREATE TABLE IF NOT EXISTS aml_labels.${src}.account_label_daily (
 )
 USING DELTA
 PARTITIONED BY (business_date)
-COMMENT 'The label at the grain the account-day model needs. GRAIN: one account on one day';
+COMMENT 'The label at the grain the account-day model needs. Only the days on which the account took part in a labelled transaction have a row; a day without a row is a day without a label. GRAIN: one account on one day';
 
 CREATE TABLE IF NOT EXISTS aml_labels.${src}.screening_truth (
     account_key                        STRING                NOT NULL COMMENT 'Account',
@@ -443,7 +443,7 @@ CREATE TABLE IF NOT EXISTS aml_labels.${src}.screening_truth (
     CONSTRAINT pk_screening_truth PRIMARY KEY (account_key)
 )
 USING DELTA
-COMMENT 'Answer key for UC2, one per source. GRAIN: one account with a planted sanctions name';
+COMMENT 'Answer key for UC2, one per source. For IBM the planting is by entity, so every account of a planted entity has a row. GRAIN: one account with a planted sanctions name';
 
 CREATE TABLE IF NOT EXISTS aml_${src}.features.account_daily_agg (
     account_key                        STRING                NOT NULL COMMENT 'Account',

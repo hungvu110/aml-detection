@@ -1,0 +1,118 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: amlgentex.account_label_daily
+name: amlgentex_account_label_daily
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'The label at the grain the account-day model needs. Only the days on which the account took part in a labelled transaction (as sender
+    or receiver) have a row, so a day without a row is a day without a label. GRAIN: one account on one day'
+customProperties:
+- property: catalogs
+  value:
+  - aml_labels
+- property: kind
+  value: label
+schema:
+- name: account_label_daily
+  physicalName: account_label_daily
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Account
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Business day
+    primaryKey: true
+    primaryKeyPosition: 2
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: is_sar_day
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Took part in at least one labelled transaction that day
+  - name: typologies
+    logicalType: array
+    physicalType: array<string>
+    required: false
+    description: The typologies that appeared that day
+    items:
+      logicalType: string
+  - name: n_sar_tx
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Labelled transactions of the account that day, a transfer to itself counted once
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [account_key]
+
+      parent: account
+
+      '
+    severity: error
+  - id: is_sar_day_only_true
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE NOT is_sar_day
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: a_labelled_day_has_a_typology
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE typologies IS NULL OR size(typologies) = 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: n_sar_tx_positive
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_sar_tx < 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

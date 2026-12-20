@@ -13,6 +13,7 @@ import yaml
 SPARK_TYPES = {"string": "StringType", "int": "IntegerType", "bigint": "LongType", "double": "DoubleType", "boolean": "BooleanType",
                "date": "DateType", "timestamp": "TimestampType"}
 DECIMAL = re.compile(r"^decimal\(\d+,\s*\d+\)$")
+ARRAY = re.compile(r"^array<\w+>$")
 COUNT_BAD_ROWS = re.compile(r"^SELECT COUNT\(\*\) FROM \{object\} WHERE (?P<condition>.+)$", re.IGNORECASE | re.DOTALL)
 AML_CHECKS = {"row_count_vs_manifest", "row_count_vs_source", "keys_in_parent"}
 # row_count_vs_source: a silver table has as many rows as the bronze rows it is built from. keys_in_parent: every key of the columns exists in a column of another table
@@ -47,6 +48,8 @@ def _spark_type(column: str, physical: str) -> str:
     physical = str(physical or "").lower()
     if DECIMAL.match(physical):
         return "DecimalType"
+    if ARRAY.match(physical):
+        return "ArrayType"  # GX compares the class of the column type, whatever the element is
     if physical not in SPARK_TYPES:
         raise ContractError(f"column {column}: unknown physicalType {physical!r}")
     return SPARK_TYPES[physical]

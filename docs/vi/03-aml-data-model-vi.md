@@ -206,6 +206,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 - `account_counterparty_daily` có grain **cặp tài khoản × chiều × ngày**, còn `account_daily_agg` có grain **tài khoản × ngày**. Bảng đầu lớn hơn nhiều và chỉ dùng để đếm số đối tác khác nhau.
 - `alert_raw` có grain **alert**, không phải giao dịch. Một alert tham chiếu nhiều giao dịch qua mảng `txn_ids`.
 - `rule_performance` có thêm cột `level` trong khoá vì cùng một rule được đo ở hai cấp: giao dịch và tài khoản. Thiếu cột này thì hai con số khác nhau sẽ đè lên nhau.
+- Bảng nào có dòng ở ngày nào: `account_label_daily` là bảng thưa, một tài khoản chỉ có dòng ở ngày nó tham gia giao dịch bị gắn nhãn (ở bên gửi hoặc bên nhận), nên mô hình coi thiếu dòng là không có nhãn. `account_edge_daily` giữ giao dịch tự chuyển (Reinvestment của IBM) và không có cạnh cho giao dịch có một đầu nằm ngoài hệ thống. Với IBM, `screening_truth` có dòng cho mọi tài khoản của thực thể bị cấy tên, vì việc cấy tên tính theo thực thể.
 
 ## Schema dữ liệu nguồn
 

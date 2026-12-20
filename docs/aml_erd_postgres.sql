@@ -403,11 +403,11 @@ CREATE TABLE silver.account_edge_daily (
     is_cross_bank                      boolean          NOT NULL,
     PRIMARY KEY (business_date, src_account_key, dst_account_key)
 );
-COMMENT ON TABLE silver.account_edge_daily IS 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. GRAIN: one pair of accounts on one day. PARTITION: business_date';
+COMMENT ON TABLE silver.account_edge_daily IS 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. A transfer from an account to itself (IBM Reinvestment) is kept; a transfer with an end outside the system has no edge. GRAIN: one pair of accounts on one day. PARTITION: business_date';
 COMMENT ON COLUMN silver.account_edge_daily.business_date IS 'Business day';
 COMMENT ON COLUMN silver.account_edge_daily.src_account_key IS 'The sending account';
 COMMENT ON COLUMN silver.account_edge_daily.dst_account_key IS 'The receiving account';
-COMMENT ON COLUMN silver.account_edge_daily.n_tx IS 'Transactions that day';
+COMMENT ON COLUMN silver.account_edge_daily.n_tx IS 'Transactions of the pair that day (at least one)';
 COMMENT ON COLUMN silver.account_edge_daily.amount_base_sum IS 'Total converted amount';
 COMMENT ON COLUMN silver.account_edge_daily.first_ts IS 'The first transaction';
 COMMENT ON COLUMN silver.account_edge_daily.last_ts IS 'The last transaction; used to check time order when searching for cycles';
@@ -557,12 +557,12 @@ CREATE TABLE labels.account_label_daily (
     n_sar_tx                           integer          NOT NULL,
     PRIMARY KEY (account_key, business_date)
 );
-COMMENT ON TABLE labels.account_label_daily IS 'The label at the grain the account-day model needs. GRAIN: one account on one day. PARTITION: business_date';
+COMMENT ON TABLE labels.account_label_daily IS 'The label at the grain the account-day model needs. Only the days on which the account took part in a labelled transaction have a row; a day without a row is a day without a label. GRAIN: one account on one day. PARTITION: business_date';
 COMMENT ON COLUMN labels.account_label_daily.account_key IS 'Account';
 COMMENT ON COLUMN labels.account_label_daily.business_date IS 'Business day';
-COMMENT ON COLUMN labels.account_label_daily.is_sar_day IS 'Took part in at least one labelled transaction that day';
+COMMENT ON COLUMN labels.account_label_daily.is_sar_day IS 'Took part in at least one labelled transaction that day, as sender or receiver; the table holds only such days, so every row is true';
 COMMENT ON COLUMN labels.account_label_daily.typologies IS 'The typologies that appeared that day';
-COMMENT ON COLUMN labels.account_label_daily.n_sar_tx IS 'Labelled transactions that day';
+COMMENT ON COLUMN labels.account_label_daily.n_sar_tx IS 'Labelled transactions of the account that day, a transfer to itself counted once';
 
 CREATE TABLE labels.screening_truth (
     account_key                        text             NOT NULL,
@@ -571,7 +571,7 @@ CREATE TABLE labels.screening_truth (
     perturbation_type                  text             NOT NULL,
     PRIMARY KEY (account_key)
 );
-COMMENT ON TABLE labels.screening_truth IS 'Answer key for UC2, one per source. GRAIN: one account with a planted sanctions name';
+COMMENT ON TABLE labels.screening_truth IS 'Answer key for UC2, one per source. For IBM the planting is by entity, so every account of a planted entity has a row. GRAIN: one account with a planted sanctions name';
 COMMENT ON COLUMN labels.screening_truth.account_key IS 'Account';
 COMMENT ON COLUMN labels.screening_truth.planted_entity_id IS 'Id of the planted OpenSanctions entity';
 COMMENT ON COLUMN labels.screening_truth.planted_snapshot_date IS 'The OpenSanctions snapshot the name was taken from (S0); screening is scored against this snapshot';

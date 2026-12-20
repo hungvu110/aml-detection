@@ -1,0 +1,100 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: amlgentex.screening_truth
+name: amlgentex_screening_truth
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'Answer key for UC2: every account whose customer carries a planted sanctions-list name. GRAIN: one account with a planted sanctions
+    name'
+customProperties:
+- property: catalogs
+  value:
+  - aml_labels
+- property: kind
+  value: label
+schema:
+- name: screening_truth
+  physicalName: screening_truth
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Account
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: planted_entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the planted OpenSanctions entity
+  - name: planted_snapshot_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The OpenSanctions snapshot the name was taken from (S0); screening is scored against this snapshot
+  - name: perturbation_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: How the planted name was altered, so UC6 can measure recall per alteration type
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [account_key]
+
+      parent: account
+
+      '
+    severity: error
+  - id: perturbation_type_not_empty
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE TRIM(perturbation_type) = ''
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: planted_entity_id_not_empty
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE TRIM(planted_entity_id) = ''
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

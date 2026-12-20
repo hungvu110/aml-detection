@@ -52,6 +52,12 @@ class TablesTest(unittest.TestCase):
         self.assertEqual(columns[2]["partition_index"], 0)
         self.assertNotIn("partition_index", columns[0])
 
+    def test_an_array_column_has_the_array_type_and_its_element(self):
+        spec = contract(schema=[{"name": "t", "properties": [{"name": "typologies", "physicalType": "array<string>"}]}])
+        column = tables_of(spec)[0]["columns"][0]
+        self.assertEqual((column["type_name"], column["type_text"]), ("ARRAY", "array<string>"))
+        self.assertEqual(json.loads(column["type_json"])["type"], {"type": "array", "elementType": "string", "containsNull": True})
+
     def test_mistakes_in_a_contract_are_refused(self):
         twice = {"name": "a", "physicalType": "int"}
         for bad in ([{"name": "a", "physicalType": "varchar2"}], [twice, twice], []):
