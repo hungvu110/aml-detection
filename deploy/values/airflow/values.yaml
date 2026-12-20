@@ -53,7 +53,7 @@ airflow:
   env:
     # The image of the Spark jobs of the DAGs (deploy/images/spark); written by the workflow spark-image after each build.
     - name: AML_SPARK_IMAGE
-      value: ghcr.io/hungvu110/aml-spark:sha-fd65d5f
+      value: ghcr.io/hungvu110/aml-spark:sha-f03897d
     - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
       value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
     # Keycloak's certificate is signed by the local CA (ConfigMap airflow-trust, deploy/k8s/airflow/trust.yaml).
