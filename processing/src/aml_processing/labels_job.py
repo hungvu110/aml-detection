@@ -29,7 +29,7 @@ def _plan(source: str) -> tuple[dict[str, str], list[Output]]:
             Output(label("screening_truth"), "labels/screening_truth.amlgentex.odcs.yaml", lambda b: L.amlgentex_screening_truth(b["accounts"], b["names"])),
             Output(label("normal_pattern"), "labels/normal_pattern.amlgentex.odcs.yaml", lambda b: L.amlgentex_normal_pattern(b["normal_models"], b["accounts"])),
             Output(label("laundering_pattern"), "labels/laundering_pattern.amlgentex.odcs.yaml",
-                   lambda b: L.amlgentex_laundering_pattern(b["alert_models"], b["accounts"], b["tx_log"])),
+                   lambda b: L.amlgentex_laundering_pattern(b["alert_models"], b["accounts"], b["tx_log"], b["normal_models"])),
         ]
     if source == S.IBM:
         reads = {"accounts": bronze("accounts"), "planted": bronze("entity_name_seed"), "patterns": bronze("patterns")}
