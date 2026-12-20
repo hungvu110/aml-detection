@@ -21,6 +21,7 @@ TYPES = {
     "boolean": ("BOOLEAN", "boolean"), "date": ("DATE", "date"), "timestamp": ("TIMESTAMP", "timestamp"),
 }
 DECIMAL = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
+ARRAY = re.compile(r"^array<(\w+)>$")
 SOURCE_CATALOGS = ("aml_amlgentex", "aml_ibm")
 
 
@@ -46,8 +47,11 @@ def location(catalog: str, schema: str, table: str) -> str:
 def _column(position: int, prop: dict) -> dict:
     name, physical = prop["name"], str(prop.get("physicalType", "")).lower()
     decimal = DECIMAL.match(physical)
+    array = ARRAY.match(physical)
     if decimal:
         type_name, spark = "DECIMAL", f"decimal({decimal[1]},{decimal[2]})"
+    elif array and array[1] in TYPES:
+        type_name, spark = "ARRAY", {"type": "array", "elementType": TYPES[array[1]][1], "containsNull": True}
     elif physical in TYPES:
         type_name, spark = TYPES[physical]
     else:

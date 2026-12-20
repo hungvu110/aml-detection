@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aml_common.uc_apply import SchemaConflict, apply  # noqa: E402
+from aml_common.uc_apply import SchemaConflict, _spark_type, apply  # noqa: E402
 
 COLUMNS = [{"name": "id", "type_name": "INT", "type_text": "int", "type_json": "{}", "position": 0, "nullable": False},
            {"name": "d", "type_name": "DATE", "type_text": "date", "type_json": "{}", "position": 1, "nullable": True, "partition_index": 0}]
@@ -73,6 +73,15 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual((delta.created, len(catalog.created)), ([], 1))
         with self.assertRaises(SchemaConflict):
             apply([TABLE], FakeCatalog(), FakeDelta({TABLE["location"]: same[:1]}))
+
+    def test_an_array_column_is_compared_the_way_delta_spells_it(self):
+        column = {"name": "typologies", "type_name": "ARRAY", "type_text": "array<string>", "position": 0, "nullable": True}
+        spelled = {"type": "array", "elementType": "string", "containsNull": True}
+        self.assertEqual(_spark_type(column), spelled)
+        table = {**TABLE, "columns": [column]}
+        catalog, delta = FakeCatalog(), FakeDelta({TABLE["location"]: [("typologies", spelled, True)]})
+        apply([table], catalog, delta)
+        self.assertEqual((delta.created, len(catalog.created)), ([], 1))
 
 
 if __name__ == "__main__":

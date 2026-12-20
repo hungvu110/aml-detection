@@ -241,6 +241,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 - **`silver.transaction` versus `features.account_daily_agg`.** One row of the first is one transaction; one row of the second is one account on one day. Join them and you double-count: an account with twelve transactions that day appears twelve times.
 - **`gold.alert_raw` versus `gold.aml_case`.** An alert is one rule matching one account on one day. A case is a network of accounts, usually built from several alerts. Precision measured per alert and precision measured per case are different numbers, and `gold.rule_performance` carries a `level` column so the two never overwrite each other.
 - **`aml_labels.txn_label` versus `aml_labels.account_label_daily`.** The first is the raw label at transaction level. The second is the same information rolled up to the grain the account-day model actually trains on. Models join the second; measurement at transaction level uses the first.
+- **Which days and which pairs have a row.** `account_label_daily` is sparse: an account has a row only on a day when it took part in a labelled transaction, as sender or receiver, so a model treats a missing row as no label. `account_edge_daily` keeps a transfer from an account to itself (IBM Reinvestment) and has no edge for a transfer with an end outside the system. For IBM, `screening_truth` has a row for every account of a planted entity, because the planting is by entity.
 
 ## Source file schemas
 

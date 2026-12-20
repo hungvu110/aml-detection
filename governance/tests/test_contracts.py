@@ -25,6 +25,11 @@ def test_each_column_must_have_its_declared_type():
     assert checks["type_d"].params["type"] == "DateType"
 
 
+def test_an_array_column_is_checked_as_an_array_whatever_its_element():
+    checks = by_id(checks_of(contract([{"name": "typologies", "physicalType": "array<string>"}])))
+    assert checks["type_typologies"].params == {"column": "typologies", "type": "ArrayType"}
+
+
 def test_required_means_not_null_and_unique_means_unique():
     checks = by_id(checks_of(contract([{"name": "id", "physicalType": "string", "required": True, "unique": True}, {"name": "note", "physicalType": "string"}])))
     assert checks["required_id"].kind == "not_null" and checks["required_id"].check_type == "completeness"

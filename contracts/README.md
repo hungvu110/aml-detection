@@ -2,7 +2,7 @@
 
 ODCS v3 data contracts, one YAML per table (doc 08 s8.2): `<schema>/<table>.<source>.odcs.yaml`, or `<schema>/<table>.odcs.yaml` for a
 table that both sources share.
-The ten bronze tables have a contract each (rules for the quality gate included), and so have the silver tables (`silver/`) and the label tables (`labels/`, one contract per source, because `aml_labels` has one schema per source). Quality rules of silver and labels are not written yet. The contract is the only thing people edit.
+The ten bronze tables have a contract each (rules for the quality gate included), and so have the silver tables (`silver/`) and the label tables (`labels/`, one contract per source, because `aml_labels` has one schema per source). The quality rules of a silver or label table are written when the job that loads it is. The contract is the only thing people edit.
 
 ```
 1. edit a contract                     contracts/<schema>/...

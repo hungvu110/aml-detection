@@ -1,0 +1,137 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: silver.account_edge_daily
+name: silver_account_edge_daily
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. A transfer from an account to itself
+    (IBM Reinvestment) is kept, one with an end outside the system (an AMLGentex outside party) has no edge. GRAIN: one pair of accounts on one
+    day'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: account_edge_daily
+  physicalName: account_edge_daily
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Business day
+    primaryKey: true
+    primaryKeyPosition: 1
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: src_account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The sending account
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: dst_account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The receiving account
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: n_tx
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Transactions of the pair that day (at least one)
+    quality:
+    - id: n_tx_positive
+      type: sql
+      query: SELECT COUNT(*) FROM {object} WHERE {property} < 1
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: amount_base_sum
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total converted amount
+  - name: first_ts
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: The first transaction
+  - name: last_ts
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: The last transaction; used to check time order when searching for cycles
+  - name: is_cross_bank
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Whether this pair spans two different banks
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+      columns: [src_account_key, dst_account_key]
+
+      parent: account
+
+      '
+    severity: error
+  - id: first_ts_not_after_last_ts
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE first_ts > last_ts
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: day_holds_the_times
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE CAST(first_ts AS DATE) != business_date OR CAST(last_ts AS DATE) != business_date
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
