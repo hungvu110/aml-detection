@@ -10,6 +10,8 @@ Bronze to silver Spark jobs (doc 03, doc 08 s3). A uv workspace member: `src/aml
 | `static_job.py` | The job `bronze_to_silver_static.py <source> <business_date> --run-id <id>`: reads the bronze tables, builds the silver tables, opens the quality gate on each, and only when every gate is open replaces the tables |
 | `silver_labels.py` | Plain DataFrame functions: the label tables of the static sets, `screening_truth`, `normal_pattern` and `laundering_pattern` (in `aml_labels`, never in silver) |
 | `labels_job.py` | The job `bronze_to_labels_static.py <source> <business_date> --run-id <id>`: the flow of `static_job` with the label tables; their keys must exist in `silver.account`. DAG `dags/labels_static_datasets.py`, by hand, after `silver_static_datasets` |
+| `silver_daily.py` | Plain DataFrame functions: one day of silver `transaction` and `txn_label` to `account_edge_daily` (silver) and `account_label_daily` (in `aml_labels`) |
+| `daily_job.py` | The job `silver_to_daily.py <source> <business_date> --run-id <id>`: reads the day of silver, builds the two tables, a gate on each (their keys must exist in `silver.account`), and only then the day of each is replaced. DAGs `dags/daily_account.py` (`silver_daily_<source>`), one a day, each waits for the transaction DAG of the same day |
 
 The DAG is `dags/silver_static_datasets.py` (by hand, one Spark job for each source, identity `svc-pipeline`). The tables come from the contracts in
 `contracts/silver/`; the job never creates one. The checks of the gate are the rules of those contracts, and every run writes its results to

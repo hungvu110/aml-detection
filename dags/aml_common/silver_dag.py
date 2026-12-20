@@ -8,10 +8,15 @@ silver static DAG, because the labels are checked against `silver.account`.
 
 `build_silver_transaction_dag` makes the DAG of one source's transactions: for each day D one Spark job replaces day D of `transaction`,
 `transaction_ext` and `txn_label`. As the bronze DAGs, it runs `catchup` over the days one at a time, and it is paused when it first appears.
+
+`build_daily_account_dag` makes the DAG of the two daily account tables of one source (`account_edge_daily`, `account_label_daily`): for each day D one
+Spark job replaces day D of both, reading the silver `transaction` and `txn_label` of that day. It waits (a sensor that frees its worker) until the
+transaction DAG of the source has finished day D, so it can run over the same days at the same time.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKubernetesOperator
+from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG
 
 from aml_common.bronze_dag import IDENTITY, NAMESPACE, SPARK_POD
@@ -105,4 +110,48 @@ def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, 
             pool="spark",
             executor_config=SPARK_POD,
         )
+    return dag
+
+
+def daily_task_id(source: str) -> str:
+    return f"silver_daily_{source}"
+
+
+def daily_job_name(source: str) -> str:
+    """The name of the SparkApplication without its date: `silver-daily-ibm`."""
+    return f"silver-daily-{source}"
+
+
+def daily_arguments(source: str) -> list[str]:
+    return [source, "{{ ds }}", "--run-id", "{{ run_id }}"]
+
+
+def build_daily_account_dag(*, dag_id: str, description: str, source: str, first_day: str, last_day: str, tags: list[str] | None = None,
+                            driver_memory: str = "2g", executor_memory: str = "3g") -> DAG:
+    """The same days as the transaction DAG of the source (`silver_transaction_<source>`), one at a time, paused when it first appears."""
+    with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
+             catchup=True, max_active_runs=1, tags=tags or ["silver", "labels", source, IDENTITY]) as dag:
+        wait = ExternalTaskSensor(
+            task_id="wait_for_transaction",
+            external_dag_id=f"silver_transaction_{source}",
+            external_task_id=transaction_task_id(source),
+            mode="reschedule", poke_interval=300, timeout=int(timedelta(days=7).total_seconds()),
+        )
+        job = SparkKubernetesOperator(
+            task_id=daily_task_id(source),
+            namespace=NAMESPACE,
+            template_spec=spark_application(
+                name=daily_job_name(source) + "-{{ ds_nodash }}",
+                identity=IDENTITY,
+                main_file="local:///opt/aml/silver_to_daily.py",
+                arguments=daily_arguments(source),
+                catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # silver, the labels, and the quality results of the gate
+                driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
+            ),
+            random_name_suffix=False,
+            get_logs=True,
+            pool="spark",
+            executor_config=SPARK_POD,
+        )
+        wait >> job
     return dag
