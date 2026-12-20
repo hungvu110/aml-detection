@@ -59,19 +59,24 @@ def test_the_rates_file_of_the_repository_has_all_fifteen_currencies_for_the_who
     assert all(r["usd_per_unit"] > 0 for r in rows)
 
 
+NORMAL_MODELS = "shard_id string, model_id bigint"
+
+
 def test_the_label_of_an_amlgentex_line_goes_to_the_label_table_only(spark):
-    base = T.amlgentex_base(agx(spark, [tx(sar=1, pattern=28246, model=4), tx(sar=0, pattern=77, model=12), tx()]))
-    models = spark.createDataFrame([("s00", 28246, "fan_in", 1, True), ("s00", 28246, "fan_in", 2, False)], "shard_id string, model_id bigint, type string, account_id bigint, is_main boolean")
-    labels = {r["is_sar"]: r for r in T.amlgentex_txn_label(base, models).collect() if True}
-    assert (labels[True]["typology"], labels[True]["pattern_id"], labels[True]["label_semantics"]) == ("fan_in", "s00|28246", "IN_PATTERN")
-    assert all(r["typology"] is None and r["pattern_id"] is None for r in T.amlgentex_txn_label(base, models).where("not is_sar").collect())
+    base = T.amlgentex_base(agx(spark, [tx(sar=1, pattern=12, model=4), tx(sar=0, pattern=77, model=12), tx()]))
+    models = spark.createDataFrame([("s00", 7, "fan_in", 1, True), ("s00", 7, "fan_in", 2, False)], "shard_id string, model_id bigint, type string, account_id bigint, is_main boolean")
+    normal = spark.createDataFrame([("s00", i) for i in range(1, 6)], NORMAL_MODELS)  # five normal models: the case with model id 7 is pattern 12
+    labels = {r["is_sar"]: r for r in T.amlgentex_txn_label(base, models, normal).collect()}
+    assert (labels[True]["typology"], labels[True]["pattern_id"], labels[True]["label_semantics"]) == ("fan_in", "s00|7", "IN_PATTERN")
+    assert all(r["typology"] is None and r["pattern_id"] is None for r in T.amlgentex_txn_label(base, models, normal).where("not is_sar").collect())
     assert not {"is_sar", "pattern_id", "typology"} & set(T.amlgentex_transaction(base, rates(spark)).columns)
 
 
 def test_a_sar_line_without_a_laundering_model_has_the_typology_unknown(spark):
     base = T.amlgentex_base(agx(spark, [tx(sar=1, pattern=999, model=4)]))
     models = spark.createDataFrame([], "shard_id string, model_id bigint, type string")
-    assert T.amlgentex_txn_label(base, models).first()["typology"] == "UNKNOWN"
+    normal = spark.createDataFrame([("s00", 1)], NORMAL_MODELS)
+    assert T.amlgentex_txn_label(base, models, normal).first()["typology"] == "UNKNOWN"
 
 
 # --- IBM ----------------------------------------------------------------------------------------------------------------------------------
