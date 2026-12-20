@@ -33,7 +33,7 @@ class Output:
 def bronze_tables(source: str) -> dict[str, str]:
     catalog = f"aml_{source}"
     if source == S.AMLGENTEX:
-        return {"transactions": f"{catalog}.bronze.tx_log", "alert_models": f"{catalog}.bronze.alert_models"}
+        return {"transactions": f"{catalog}.bronze.tx_log", "alert_models": f"{catalog}.bronze.alert_models", "normal_models": f"{catalog}.bronze.normal_models"}
     if source == S.IBM:
         return {"transactions": f"{catalog}.bronze.trans", "patterns": f"{catalog}.bronze.patterns"}
     raise SystemExit(f"unknown source {source!r}")
@@ -44,19 +44,19 @@ def silver_tables(source: str) -> dict[str, str]:
             "txn_label": f"aml_labels.{source}.txn_label", "account": f"aml_{source}.silver.account"}
 
 
-def read_day(bronze: dict[str, DataFrame], source: str, day: str, variants: list[str]) -> tuple[DataFrame, DataFrame]:
-    """(the lines of the day, the table that the labels need)."""
+def read_day(bronze: dict[str, DataFrame], source: str, day: str, variants: list[str]) -> tuple[DataFrame, object]:
+    """(the lines of the day, what the labels need: the pattern lines for IBM, the (alert models, normal models) for AMLGentex)."""
     lines = bronze["transactions"].where(F.col("ingest_date") == F.lit(day).cast("date"))
     if source == S.IBM:
         return lines.where(F.col("variant").isin(variants)), bronze["patterns"].where(F.col("variant").isin(variants))
-    return lines, bronze["alert_models"]
+    return lines, (bronze["alert_models"], bronze["normal_models"])
 
 
-def build(source: str, lines: DataFrame, lookup: DataFrame, rates: DataFrame) -> dict[str, DataFrame]:
+def build(source: str, lines: DataFrame, lookup, rates: DataFrame) -> dict[str, DataFrame]:
     if source == S.AMLGENTEX:
         base = T.amlgentex_base(lines).persist()
         return {"base": base, "transaction": T.amlgentex_transaction(base, rates), "transaction_ext": T.amlgentex_transaction_ext(base),
-                "txn_label": T.amlgentex_txn_label(base, lookup)}
+                "txn_label": T.amlgentex_txn_label(base, *lookup)}
     base = T.ibm_base(lines, lookup).persist()
     return {"base": base, "transaction": T.ibm_transaction(base, rates), "transaction_ext": T.ibm_transaction_ext(base), "txn_label": T.ibm_txn_label(base)}
 

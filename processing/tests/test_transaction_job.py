@@ -11,10 +11,11 @@ IBM_DAY = "2022-09-01"
 
 
 def amlgentex_tables(spark, rows=None, accounts=(1, 2)):
-    tx_log = spark.createDataFrame(rows or [tx(), tx(orig=-2, bank_o="source"), tx(sar=1, pattern=28246, model=4), tx(type="INITALBALANCE", orig=-2, bank_o="source")], TX)
-    models = spark.createDataFrame([("s00", 28246, "fan_in", 1, True)], "shard_id string, model_id bigint, type string, account_id bigint, is_main boolean")
+    tx_log = spark.createDataFrame(rows or [tx(), tx(orig=-2, bank_o="source"), tx(sar=1, pattern=6, model=4), tx(type="INITALBALANCE", orig=-2, bank_o="source")], TX)
+    models = spark.createDataFrame([("s00", 1, "fan_in", 1, True)], "shard_id string, model_id bigint, type string, account_id bigint, is_main boolean")
+    normal = spark.createDataFrame([("s00", i) for i in range(1, 6)], "shard_id string, model_id bigint")  # five normal models: the case with model id 1 is pattern 6
     account = spark.createDataFrame([(f"amlgentex|s00|bank_a|{a}",) for a in accounts], "account_key string")
-    return {"aml_amlgentex.bronze.tx_log": tx_log, "aml_amlgentex.bronze.alert_models": models, "aml_amlgentex.silver.account": account}
+    return {"aml_amlgentex.bronze.tx_log": tx_log, "aml_amlgentex.bronze.alert_models": models, "aml_amlgentex.bronze.normal_models": normal, "aml_amlgentex.silver.account": account}
 
 
 def ibm_tables(spark, rows=None):

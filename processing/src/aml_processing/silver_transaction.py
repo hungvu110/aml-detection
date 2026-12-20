@@ -122,15 +122,19 @@ def amlgentex_transaction_ext(base: DataFrame) -> DataFrame:
         kind.alias("flow_kind"))
 
 
-def amlgentex_txn_label(base: DataFrame, alert_models: DataFrame) -> DataFrame:
-    """A case id is the shard and the pattern id; the typology is the type of the laundering model of that id."""
-    models = (alert_models.groupBy(F.col("shard_id").alias("m_shard"), F.col("model_id").alias("m_id")).agg(F.min("type").alias("typology")))
-    joined = base.join(F.broadcast(models), (base["shard_id"] == models["m_shard"]) & (base["pattern_id"] == models["m_id"]), "left")
+def amlgentex_txn_label(base: DataFrame, alert_models: DataFrame, normal_models: DataFrame) -> DataFrame:
+    """A case id is the shard and the id of the laundering model; the typology is the type of that model. `tx_log.pattern_id` numbers the normal
+    models first and the laundering cases after them, so the id of the case is the pattern id less the number of normal models of the shard."""
+    n_normal = normal_models.groupBy(F.col("shard_id").alias("n_shard")).agg(F.countDistinct("model_id").alias("n_normal"))
+    models = alert_models.groupBy(F.col("shard_id").alias("m_shard"), F.col("model_id").alias("m_id")).agg(F.min("type").alias("typology"))
+    numbered = (base.join(F.broadcast(n_normal), base["shard_id"] == n_normal["n_shard"], "left")
+                .withColumn("case_id", F.col("pattern_id") - F.col("n_normal")))
+    joined = numbered.join(F.broadcast(models), (numbered["shard_id"] == models["m_shard"]) & (numbered["case_id"] == models["m_id"]), "left")
     sar = F.col("is_sar") == 1
     return joined.select(
         "txn_id", F.col("ingest_date").alias("business_date"), sar.alias("is_sar"),
         F.when(sar, F.coalesce(F.col("typology"), F.lit(UNKNOWN))).alias("typology"),
-        F.when(sar, F.concat_ws("|", "shard_id", F.col("pattern_id").cast("string"))).alias("pattern_id"),
+        F.when(sar & F.col("case_id").isNotNull(), F.concat_ws("|", "shard_id", F.col("case_id").cast("string"))).alias("pattern_id"),
         F.lit("IN_PATTERN").alias("label_semantics"))
 
 
