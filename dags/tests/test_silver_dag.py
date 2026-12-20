@@ -6,6 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from aml_common import landing  # noqa: E402
+
 DAGS = Path(__file__).resolve().parents[1]
 
 
@@ -44,6 +46,16 @@ class SilverDagTest(unittest.TestCase):
         self.assertEqual(f["transaction_arguments"]("amlgentex"), ["amlgentex", "{{ ds }}", "--run-id", "{{ run_id }}"])
         self.assertEqual(f["transaction_arguments"]("ibm", ["HI-Small", "HI-Large"]),
                          ["ibm", "{{ ds }}", "--run-id", "{{ run_id }}", "--variants", "HI-Small,HI-Large"])
+
+    def test_the_ibm_dag_names_every_variant_and_spans_all_their_days(self):
+        # A run replaces the whole day of the tables, so a variant that the DAG forgot would be erased from its days. airflow is not installed
+        # here, so the DAG file is read as text and the values it takes from `landing` are checked.
+        text = (DAGS / "silver_transaction.py").read_text()
+        self.assertIn("list(landing.IBM_VARIANTS)", text)
+        self.assertIn("variants=_variants", text)
+        spans = landing.IBM_VARIANTS.values()
+        self.assertEqual(min(first for first, _ in spans), "2022-08-01")
+        self.assertEqual(max(last for _, last in spans), "2023-01-12")
 
     def test_the_dag_file_stays_in_sight_of_airflow(self):
         for name in ("silver_static_datasets.py", "silver_transaction.py"):
