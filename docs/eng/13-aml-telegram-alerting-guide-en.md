@@ -149,19 +149,25 @@ alertmanager:
   templateFiles:
     aml.tmpl: |-
       {{ define "aml.telegram.message" -}}
-      {{ if eq .Status "firing" }}{{ if eq (index .Alerts 0).Labels.severity "critical" }}🔴{{ else }}🟠{{ end }}{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b> ({{ .Alerts.Firing | len }} firing)
-      {{ range .Alerts }}
-      <b>{{ .Labels.alertname }}</b> [{{ .Labels.severity }}]
+      {{ if .Alerts.Firing -}}
+      {{ $sev := (index .Alerts.Firing 0).Labels.severity -}}
+      {{ if eq $sev "critical" }}🔴 <b>CRITICAL</b>{{ else if eq $sev "warning" }}🟠 <b>WARNING</b>{{ else }}🔵 <b>{{ $sev | toUpper }}</b>{{ end }}{{ if gt (len .Alerts.Firing) 1 }} · {{ len .Alerts.Firing }} alerts{{ end }}
+      {{ range .Alerts.Firing }}
+      <b>{{ .Labels.alertname }}</b>
       {{ .Annotations.summary }}
-      {{ if .Annotations.description }}{{ .Annotations.description }}{{ end }}
-      {{ if .Annotations.runbook }}Runbook: {{ .Annotations.runbook }}{{ end }}
-      {{ end }}
+      {{ if .Annotations.description }}{{ .Annotations.description }}
+      {{ end }}{{ if .Annotations.action }}👉 {{ .Annotations.action }}
+      {{ end }}{{ end }}{{ end }}
+      {{- if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+      {{ end }}✅ <b>RESOLVED</b>{{ if gt (len .Alerts.Resolved) 1 }} · {{ len .Alerts.Resolved }} alerts{{ end }}
+      {{ range .Alerts.Resolved }}• {{ .Labels.alertname }}: {{ .Annotations.summary }}
+      {{ end }}{{ end }}
       {{- end }}
 ```
 
 Notes:
 
-- Every alert rule of document 12 needs the label `severity` (`critical` or `warning`) and the annotations `summary`, and for the important ones `description` and `runbook`. Keep the text short: Telegram cuts a message at 4096 characters.
+- Every alert rule of document 12 needs the label `severity` (`critical` or `warning`) and the annotations `summary` (what happened), `description` (the detail) and `action` (one sentence: what to do). The annotation `runbook` stays on the Alertmanager page and is **not** in the message: a link to a file cannot be opened from Telegram. Keep the text short: Telegram cuts a message at 4096 characters.
 - With `parse_mode: HTML`, Alertmanager escapes the template output; do not write a raw `<` or `&` in a hand-made message.
 - **Topics (group only):** add `message_thread_id: <number>` to a receiver to write to one topic (one topic for critical, one for warnings).
 - **Fallback if `chat_id_file` is not in your Alertmanager:** keep `bot_token_file`, and write the chat id as `chat_id: -1001234567890` in the values. A chat id alone cannot send anything, but it does name your chat, so prefer the file. If even `bot_token_file` is missing (before 0.26), put the **whole** Alertmanager configuration in a Secret and point `alertmanager.alertmanagerSpec.configSecret` at it, and keep the token only there.
@@ -187,8 +193,9 @@ spec:
           for: 5m
           labels: {severity: critical}
           annotations:
-            summary: "VM disk under 18% free"
-            description: "{{ $value | humanizePercentage }} free. The kubelet evicts pods under 15%."
+            summary: "VM disk almost full: {{ $value | humanizePercentage }} free"
+            description: "Pods are evicted below 15% free."
+            action: "Pause the IBM DAG and free disk space."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
 ```
 
@@ -262,16 +269,23 @@ alertmanager:
 
 ## 7. What the messages look like
 
-```
-🔴 FIRING (1 firing)
+The title is the severity (`CRITICAL` with sound, `WARNING` silent), not the state of the alert. Each alert has its name, what happened, the detail and one line of what to do. No links.
 
-VmDiskLow [critical]
-VM disk under 18% free
-17.4% free. The kubelet evicts pods under 15%.
-Runbook: docs/eng/12-aml-monitoring-plan-en.md section 12, R1
+```
+🔴 CRITICAL
+
+VmDiskLow
+VM disk almost full: 17.4% free
+Pods are evicted below 15% free.
+👉 Pause the IBM DAG and free disk space.
 ```
 
-When it resolves: `✅ RESOLVED (0 firing)` with the same alert name.
+When several alerts of one severity arrive together the title says how many (`🟠 WARNING · 3 alerts`). When an alert ends:
+
+```
+✅ RESOLVED
+• VmDiskLow: VM disk almost full: 17.4% free
+```
 
 ## 8. Troubleshooting
 

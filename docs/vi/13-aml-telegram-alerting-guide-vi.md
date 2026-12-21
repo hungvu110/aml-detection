@@ -149,19 +149,25 @@ alertmanager:
   templateFiles:
     aml.tmpl: |-
       {{ define "aml.telegram.message" -}}
-      {{ if eq .Status "firing" }}{{ if eq (index .Alerts 0).Labels.severity "critical" }}🔴{{ else }}🟠{{ end }}{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b> ({{ .Alerts.Firing | len }} firing)
-      {{ range .Alerts }}
-      <b>{{ .Labels.alertname }}</b> [{{ .Labels.severity }}]
+      {{ if .Alerts.Firing -}}
+      {{ $sev := (index .Alerts.Firing 0).Labels.severity -}}
+      {{ if eq $sev "critical" }}🔴 <b>CRITICAL</b>{{ else if eq $sev "warning" }}🟠 <b>WARNING</b>{{ else }}🔵 <b>{{ $sev | toUpper }}</b>{{ end }}{{ if gt (len .Alerts.Firing) 1 }} · {{ len .Alerts.Firing }} alerts{{ end }}
+      {{ range .Alerts.Firing }}
+      <b>{{ .Labels.alertname }}</b>
       {{ .Annotations.summary }}
-      {{ if .Annotations.description }}{{ .Annotations.description }}{{ end }}
-      {{ if .Annotations.runbook }}Runbook: {{ .Annotations.runbook }}{{ end }}
-      {{ end }}
+      {{ if .Annotations.description }}{{ .Annotations.description }}
+      {{ end }}{{ if .Annotations.action }}👉 {{ .Annotations.action }}
+      {{ end }}{{ end }}{{ end }}
+      {{- if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+      {{ end }}✅ <b>RESOLVED</b>{{ if gt (len .Alerts.Resolved) 1 }} · {{ len .Alerts.Resolved }} alerts{{ end }}
+      {{ range .Alerts.Resolved }}• {{ .Labels.alertname }}: {{ .Annotations.summary }}
+      {{ end }}{{ end }}
       {{- end }}
 ```
 
 Ghi chú:
 
-- Mọi quy tắc cảnh báo của tài liệu 12 cần nhãn `severity` (`critical` hoặc `warning`) và chú thích `summary`, và với các cái quan trọng thì thêm `description` và `runbook`. Giữ văn bản ngắn: Telegram cắt tin nhắn ở 4096 ký tự.
+- Mọi quy tắc cảnh báo của tài liệu 12 cần nhãn `severity` (`critical` hoặc `warning`) và các chú thích `summary` (chuyện gì xảy ra), `description` (chi tiết) và `action` (một câu: cần làm gì). Chú thích `runbook` chỉ nằm ở trang Alertmanager và **không** có trong tin nhắn: link tới tệp không bấm được từ Telegram. Giữ văn bản ngắn: Telegram cắt tin nhắn ở 4096 ký tự.
 - Với `parse_mode: HTML`, Alertmanager thoát ký tự cho đầu ra của template; đừng viết `<` hay `&` thô trong một tin viết tay.
 - **Topic (chỉ nhóm):** thêm `message_thread_id: <số>` vào một receiver để nhắn vào một topic (một topic cho critical, một cho warning).
 - **Phương án dự phòng nếu Alertmanager của bạn không có `chat_id_file`:** giữ `bot_token_file`, và viết chat id là `chat_id: -1001234567890` trong values. Riêng chat id không gửi được gì, nhưng nó nêu tên chat của bạn, nên ưu tiên dùng tệp. Nếu đến `bot_token_file` cũng thiếu (trước 0.26), đặt **toàn bộ** cấu hình Alertmanager vào một Secret và trỏ `alertmanager.alertmanagerSpec.configSecret` vào đó, và giữ token chỉ ở đó.
@@ -187,8 +193,9 @@ spec:
           for: 5m
           labels: {severity: critical}
           annotations:
-            summary: "VM disk under 18% free"
-            description: "{{ $value | humanizePercentage }} free. The kubelet evicts pods under 15%."
+            summary: "VM disk almost full: {{ $value | humanizePercentage }} free"
+            description: "Pods are evicted below 15% free."
+            action: "Pause the IBM DAG and free disk space."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
 ```
 
@@ -262,16 +269,23 @@ alertmanager:
 
 ## 7. Tin nhắn trông thế nào
 
-```
-🔴 FIRING (1 firing)
+Tiêu đề là mức nghiêm trọng (`CRITICAL` có âm báo, `WARNING` im lặng), không phải trạng thái của cảnh báo. Mỗi cảnh báo có tên, chuyện gì xảy ra, chi tiết và một dòng cần làm gì. Không có link.
 
-VmDiskLow [critical]
-VM disk under 18% free
-17.4% free. The kubelet evicts pods under 15%.
-Runbook: docs/eng/12-aml-monitoring-plan-en.md section 12, R1
+```
+🔴 CRITICAL
+
+VmDiskLow
+VM disk almost full: 17.4% free
+Pods are evicted below 15% free.
+👉 Pause the IBM DAG and free disk space.
 ```
 
-Khi hết: `✅ RESOLVED (0 firing)` với cùng tên cảnh báo.
+Khi nhiều cảnh báo cùng mức đến một lúc thì tiêu đề ghi số lượng (`🟠 WARNING · 3 alerts`). Khi một cảnh báo kết thúc:
+
+```
+✅ RESOLVED
+• VmDiskLow: VM disk almost full: 17.4% free
+```
 
 ## 8. Xử lý sự cố
 
