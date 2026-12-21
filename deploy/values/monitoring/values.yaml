@@ -171,6 +171,7 @@ alertmanager:
 # Reached at https://grafana.platform.localhost (Traefik, the wildcard Secret aml-local-tls made by deploy/scripts/create-tls.sh in this namespace),
 # or with `kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80`. The Keycloak login comes in phase 3 (docs/eng/12).
 grafana:
+  defaultDashboardsEnabled: false        # the chart's 23 dashboards are off; the useful ones are copied into deploy/k8s/monitoring (docs/eng/12 section 8)
   ingress:
     enabled: true
     ingressClassName: traefik
@@ -197,6 +198,10 @@ grafana:
     requests: {cpu: 50m, memory: 192Mi}
     limits: {memory: 512Mi}
   sidecar:
+    dashboards:
+      folderAnnotation: grafana_folder   # a ConfigMap says its folder in this annotation: System, Pipeline, Services, Monitoring
+      provider:
+        foldersFromFilesStructure: true
     resources:                       # two sidecars (dashboards, datasources); 64 Mi was OOMKilled on the first sync (21 Dec 2026)
       requests: {cpu: 10m, memory: 64Mi}
       limits: {memory: 192Mi}

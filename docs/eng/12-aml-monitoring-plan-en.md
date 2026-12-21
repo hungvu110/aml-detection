@@ -196,14 +196,23 @@ Trends of run time and data volume per day; image age; certificate expiry; the `
 
 ## 8. Dashboards (Grafana, provisioned from Git)
 
-| # | Dashboard | Panels |
-|---|---|---|
-| 1 | **Platform and disks** | VM disk free % and bytes with the 15% line; laptop disk; node memory; pods by state per namespace; Evicted count |
-| 2 | **Pipeline progress** | for each silver DAG: runs by state, days done of the total, last success, estimated finish; task failures; pool `spark` slot |
-| 3 | **Spark jobs** | driver run time by day, running now, failed, OOM, executor memory |
-| 4 | **Storage** | MinIO free capacity, bytes per bucket, growth per day, forecast to the eviction line |
-| 5 | **Services** | Airflow scheduler heartbeat, Unity Catalog, Keycloak, Postgres, OPA latency, Argo CD health |
-| 6 | **Monitoring health** | targets up, Alertmanager notifications and failures, firing alerts, alert history |
+The dashboards live in four folders: **System**, **Pipeline**, **Services** and **Monitoring** (the annotation `grafana_folder` of each ConfigMap in `deploy/k8s/monitoring`). The chart's own 23 dashboards are switched off (`grafana.defaultDashboardsEnabled: false`) and were reviewed on 22 Dec 2026: 5 are kept (copied unchanged into the repository), 6 are merged into one dashboard of ours, 12 are removed.
+
+| Folder | Dashboard | Source | Status |
+|---|---|---|---|
+| System | **AML: System overview**: disk with the eviction lines, DiskPressure, evictions, node CPU, memory and network, CPU and memory by namespace, top pods, restarts | ours (`dashboard-system-overview.yaml`) | built; replaces "AML: platform and disks" |
+| System | Node Exporter / Nodes | chart, kept | detail of one node (disks, I/O, memory) |
+| System | Kubernetes / Compute Resources / Namespace (Pods) | chart, kept | drill-down by namespace |
+| System | Kubernetes / Compute Resources / Pod | chart, kept | drill-down by pod (a Spark driver, for instance) |
+| Pipeline | AML: Airflow and pipeline progress: runs by state, task failures, scheduler heartbeat, the pool `spark`, DAG run time | ours | phase 3 |
+| Pipeline | AML: Spark jobs: applications started, failed and running, run time | ours | phase 3 |
+| Services | AML: Storage (MinIO): capacity, drives, traffic, requests | ours | phase 3 |
+| Services | AML: Platform services: Argo CD health, OPA decisions and latency, Traefik requests and errors, availability of Keycloak, Postgres and Unity Catalog | ours | phase 3 |
+| Monitoring | Prometheus / Overview, Alertmanager / Overview | chart, kept | health of the monitoring itself |
+
+**Merged** into "AML: System overview": Compute Resources / Cluster, Nodes Overview, Node (Pods), Node Exporter / USE Method / Cluster and / Node (their panels are in it).
+
+**Removed:** Node Exporter / AIX and MacOS (other operating systems); Compute Resources / Multi-Cluster (one cluster); Namespace (Workloads) and Workload (the same view as Pods for this lab); Kubernetes / Kubelet; Kubernetes / Persistent Volumes (hostpath volumes do not report their real size); the five Kubernetes / Networking dashboards (little value on one node; the network is a panel of the system dashboard); Grafana Overview.
 
 ## 9. Phases
 
