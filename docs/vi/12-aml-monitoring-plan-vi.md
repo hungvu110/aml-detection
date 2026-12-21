@@ -88,6 +88,20 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Tiến độ DAG ("số ngày đã xong", "chậm bao nhiêu ngày") | **pipeline exporter**: một dịch vụ Python nhỏ đọc REST API của Airflow và xuất `aml_dag_*` (mục 6.4) | mã mới | thiết kế ở 6.4 |
 | Đĩa máy tính và `Docker.raw` | `node_exporter` cài trên máy chủ (cần `sudo`) với một textfile cho kích thước `Docker.raw`; Prometheus lấy qua địa chỉ host của máy ảo | mới | `C`: địa chỉ |
 
+### 5.1 Hiện trạng ngày 22/12/2026 (đã mở endpoint, đã đọc tên metric)
+
+| Ứng dụng | Cách thu | Tên metric | Bỏ qua, và lý do |
+|---|---|---|---|
+| Spark Operator | PodMonitor trên cổng `metrics` (8080); không đổi ứng dụng | `spark_application_count`, `_running_count`, `_submit_count`, `_success_count`, `_failure_count`, `_success_execution_time_seconds`, `_start_latency_seconds_histogram` (bộ đếm chỉ có nhãn `app_type`: không cho biết job nào) | |
+| MinIO | ServiceMonitor với token Bearer ký bằng khoá root (Secret `minio-metrics-token`, hiệu lực 365 ngày, tạo bằng tay), hai endpoint `/cluster` và `/bucket`; không khởi động lại | `minio_cluster_health_status`, `minio_cluster_drive_online_total` / `offline_total`, `minio_cluster_nodes_online_total` / `offline_total`, `minio_cluster_capacity_usable_*`, `minio_cluster_usage_*`, `minio_s3_requests_*`, `minio_s3_traffic_*`, `minio_bucket_usage_*` | |
+| Argo CD | PodMonitor trên các cổng `metrics` của controller (8082), server (8083) và repo server (8084) | `argocd_app_info` (nhãn `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
+| Traefik | PodMonitor trên cổng `metrics` (9100), vốn đã mở | `traefik_service_requests_total` (nhãn `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
+| Airflow | statsd-exporter, bật bằng `statsd.enabled` (khởi động lại scheduler, api-server, dag-processor và triggerer, nên tạm dừng các DAG) | đọc sau khi khởi động lại; cảnh báo và dashboard Airflow đến ở pull request kế tiếp | |
+| OPA | không | | `/metrics` trả 401 (cả cổng chẩn đoán): Prometheus cần một quyền trong chính sách OPA, là thay đổi phân quyền mà chủ dự án phải duyệt (tài liệu 06) |
+| Keycloak | không | | `metrics-enabled` là tuỳ chọn lúc build image: khởi động lại khi đang tải chính là điều đã làm hỏng job trước đây (R5); tính sẵn sàng lấy từ kube-state-metrics |
+| Postgres | không | | chưa có exporter: cần một role có `pg_monitor`; tính sẵn sàng lấy từ kube-state-metrics |
+| Unity Catalog | không | | máy chủ không có endpoint metric; tính sẵn sàng lấy từ kube-state-metrics |
+
 ## 6. Metric, theo thứ tự quan trọng
 
 Thứ tự này là thứ tự đáng xây. Metric là **P1** nếu mất nó tốn hàng giờ công, **P2** nếu nó ngăn hoặc giải thích một sự kiện P1, **P3** nếu chỉ giúp tinh chỉnh.
@@ -181,6 +195,23 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | W10 | DagImportErrors | số lỗi nạp DAG của Airflow > 0 | 5m | Một DAG đã merge mà không phân tích được |
 | W11 | OpaDenySpike | tốc độ từ chối của OPA gấp 5 lần giờ trước | 10m | Một thay đổi chính sách hoặc một cuộc tấn công |
 
+### 7.5 Cảnh báo cho các ứng dụng (đã dựng ngày 22/12/2026, `deploy/k8s/monitoring/rules-apps.yaml`)
+
+| Cảnh báo | Mức | Khi nào | Vì sao |
+|---|---|---|---|
+| SparkJobFailed | critical | pod driver ở pha Failed, hoặc Spark Operator đếm được một ứng dụng lỗi | một ngày lỗi làm DAG của nó dừng |
+| SparkJobSlow (W04) | warning | một driver chạy quá 15 phút | một ngày thường mất 2,5 đến 4 phút |
+| SparkOperatorDown | critical | deployment của controller không sẵn sàng trong 3 phút | không job nào khởi động |
+| MinioUnhealthy | critical | `minio_cluster_health_status` dưới 1 trong 5 phút | dữ liệu có thể không đọc được |
+| MinioDriveOffline / MinioNodeOffline | warning | một ổ hoặc một node ngoại tuyến 5 phút | mất một vẫn giữ được quorum |
+| MinioCapacityLow | warning | dung lượng trống khả dụng dưới 20% trong 15 phút | trước khi đĩa máy ảo quyết định |
+| MinioS3Errors | warning | lỗi S3 phía máy chủ trên 0,1 mỗi giây trong 10 phút | job đọc và ghi phải thử lại |
+| ArgoAppUnhealthy | warning | một ứng dụng Degraded, Missing hoặc Suspended trong 15 phút | |
+| ArgoAppOutOfSync | warning | một ứng dụng không Synced trong 30 phút | |
+| IngressServerErrors | warning | từ 5 câu trả lời lỗi 5xx của một dịch vụ trong 10 phút | do Traefik thấy |
+
+Các cảnh báo về Airflow (A05, A06, A10 và nhịp của scheduler) đến khi đã biết tên metric của nó.
+
 ### 7.3 Info (dashboard, không có tin nhắn)
 
 Xu hướng thời gian chạy và lượng dữ liệu mỗi ngày; tuổi image; hạn chứng chỉ; cảnh báo `Watchdog` luôn bật (nó chứng minh chuỗi hoạt động; Alertmanager gửi nó đi đâu cũng không, hoặc mỗi ngày một lần lúc 09:00 như tin "còn sống" nếu chủ dự án muốn).
@@ -204,10 +235,10 @@ Các dashboard nằm trong bốn thư mục: **System**, **Pipeline**, **Service
 | System | Node Exporter / Nodes | của chart, giữ | chi tiết một node (đĩa, I/O, bộ nhớ) |
 | System | Kubernetes / Compute Resources / Namespace (Pods) | của chart, giữ | đào sâu theo namespace |
 | System | Kubernetes / Compute Resources / Pod | của chart, giữ | đào sâu theo pod (ví dụ một driver Spark) |
-| Pipeline | AML: Airflow and pipeline progress: run theo trạng thái, task lỗi, heartbeat scheduler, pool `spark`, thời gian chạy DAG | của dự án | phase 3 |
-| Pipeline | AML: Spark jobs: số ứng dụng đã bắt đầu, lỗi, đang chạy, thời gian chạy | của dự án | phase 3 |
-| Services | AML: Storage (MinIO): dung lượng, ổ đĩa, lưu lượng, số yêu cầu | của dự án | phase 3 |
-| Services | AML: Platform services: sức khoẻ Argo CD, quyết định và độ trễ của OPA, yêu cầu và lỗi của Traefik, tính sẵn sàng của Keycloak, Postgres và Unity Catalog | của dự án | phase 3 |
+| Pipeline | AML: Airflow and pipeline progress: run theo trạng thái, task lỗi, heartbeat scheduler, pool `spark`, thời gian chạy DAG | của dự án | pull request kế tiếp, khi đã đọc tên metric statsd |
+| Pipeline | **AML: Spark jobs**: số ứng dụng đã bắt đầu, thành công và lỗi, thời gian chạy và thời gian khởi động, bộ nhớ của driver và executor | của dự án (`dashboard-spark-jobs.yaml`) | đã dựng 22/12 |
+| Services | **AML: Storage (MinIO)**: sức khoẻ, ổ và node, dung lượng, dữ liệu và số object theo bucket, yêu cầu, lỗi và lưu lượng S3 | của dự án (`dashboard-minio.yaml`) | đã dựng 22/12 |
+| Services | **AML: Platform services**: sức khoẻ và đồng bộ Argo CD, yêu cầu, lỗi và độ trễ của Traefik, số bản sao sẵn sàng của mọi deployment | của dự án (`dashboard-platform-services.yaml`) | đã dựng 22/12; OPA, Keycloak, Postgres và Unity Catalog không có metric (5.1) |
 | Monitoring | Prometheus / Overview, Alertmanager / Overview | của chart, giữ | sức khoẻ của chính hệ thống giám sát |
 
 **Đã gộp** vào "AML: System overview": Compute Resources / Cluster, Nodes Overview, Node (Pods), Node Exporter / USE Method / Cluster và / Node (các panel của chúng đã có trong đó).

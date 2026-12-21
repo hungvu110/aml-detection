@@ -7,10 +7,12 @@ airflow:
   # Written by the workflow airflow-image after each build.
   defaultAirflowTag: sha-72f9c2f
   executor: KubernetesExecutor # doc 08 s2: one pod per task, under the ServiceAccount of the identity of the DAG
-  # The shared PostgreSQL of the platform holds the metadata (database `airflow`); no Redis, no statsd.
+  # The shared PostgreSQL of the platform holds the metadata (database `airflow`); no Redis.
   postgresql: {enabled: false}
   redis: {enabled: false}
-  statsd: {enabled: false}
+  # statsd-exporter: Airflow sends its metrics to it and Prometheus scrapes it (ServiceMonitor airflow-statsd in deploy/k8s/monitoring,
+  # docs/eng/12). Turning it on restarts the scheduler, the api-server, the dag-processor and the triggerer: do it with the DAGs paused.
+  statsd: {enabled: true}
   data:
     metadataSecretName: airflow-metadata # Secrets made by deploy/scripts/create-secrets.sh
   fernetKeySecretName: airflow-fernet-key

@@ -1,0 +1,104 @@
+# What Prometheus scrapes besides the stack itself (docs/eng/12 section 5). All carry the label release=monitoring, which the Prometheus of the chart selects.
+# The endpoints below were opened and their metric names read on 22 Dec 2026. Not here:
+#   OPA      its /metrics (also on the diagnostic port 8282) answers 401 because of the authorisation policy: Prometheus needs a grant in
+#            that policy, which is an access-right change (docs/eng/06). Its availability comes from kube-state-metrics.
+#   Keycloak metrics-enabled is a build option of the image (a restart under load); availability comes from kube-state-metrics.
+#   Postgres no exporter yet (it needs a role with pg_monitor).
+#   Unity Catalog has no metrics endpoint.
+---
+# Airflow: the statsd-exporter that the chart adds when `statsd` is on (deploy/values/airflow/values.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: airflow-statsd
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [aml]
+  selector:
+    matchLabels: {component: statsd, release: airflow}
+  endpoints:
+    - port: statsd-scrape
+      interval: 30s
+---
+# MinIO: the cluster and the bucket endpoints, with a Bearer token signed with the root key (Secret minio-metrics-token in this namespace,
+# made by hand, valid 365 days; it is not in Git). The service has three pods and every one answers with the cluster view: query with max().
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: minio
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [aml]
+  selector:
+    matchLabels: {app: minio, monitoring: "true"}
+  endpoints:
+    - port: http
+      path: /minio/v2/metrics/cluster
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials: {name: minio-metrics-token, key: token}
+    - port: http
+      path: /minio/v2/metrics/bucket
+      interval: 5m
+      authorization:
+        type: Bearer
+        credentials: {name: minio-metrics-token, key: token}
+---
+# Spark Operator: the controller serves /metrics on its port `metrics` (8080).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: spark-operator
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [spark-operator]
+  selector:
+    matchLabels: {app.kubernetes.io/name: spark-operator, app.kubernetes.io/component: controller}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+# Traefik: the entrypoint `metrics` (9100) is already open.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: traefik
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [ingress]
+  selector:
+    matchLabels: {app.kubernetes.io/name: traefik}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+# Argo CD: the controller (8082), the server (8083) and the repo server (8084) each have a container port named `metrics`.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [argocd]
+  selector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [argocd-application-controller, argocd-server, argocd-repo-server]}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
