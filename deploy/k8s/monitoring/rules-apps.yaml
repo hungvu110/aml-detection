@@ -1,0 +1,123 @@
+# Alert rules about the applications, on metrics whose names were read from the real endpoints on 22 Dec 2026 (docs/eng/12, section 7):
+# Spark jobs (Spark Operator and the driver pods), MinIO, Argo CD and Traefik. The Airflow rules come after statsd has been turned on and its
+# metric names have been read (deploy/values/airflow/values.yaml).
+# Annotations: summary = what happened, description = the detail, action = what to do (one sentence, shown in Telegram), runbook = the page of doc 12.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-apps
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-spark
+      rules:
+        - alert: SparkJobFailed
+          expr: >-
+            (kube_pod_status_phase{namespace="aml",pod=~".+-driver",phase="Failed"} == 1)
+            or
+            (increase(spark_application_failure_count[15m]) > 0)
+            or
+            (increase(spark_application_failed_submission_count[15m]) > 0)
+          labels: {severity: critical}
+          annotations:
+            summary: "A Spark job failed"
+            description: "{{ $labels.pod }} {{ $labels.app_type }}: the driver failed or the Spark Operator counted a failed application. The DAG of that day stops."
+            action: "Read the driver log (Spark History Server), delete the FAILED SparkApplication of that name, then clear the task."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R3"
+        - alert: SparkJobSlow
+          expr: >-
+            ((time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"}) > 900)
+            and on (namespace, pod)
+            (kube_pod_status_phase{namespace="aml",pod=~".+-driver",phase="Running"} == 1)
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.pod }} has been running for {{ $value | humanizeDuration }}"
+            description: "A day normally takes 2.5 to 4 minutes; the big IBM days are untested."
+            action: "Open the Spark History Server for this job; raise driver_memory or executor_memory if it is spilling."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R3"
+        - alert: SparkOperatorDown
+          expr: kube_deployment_status_replicas_available{namespace="spark-operator",deployment="spark-operator-controller"} < 1
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: "The Spark Operator is not running"
+            description: "No SparkApplication is started or watched: the DAG tasks wait for ever."
+            action: "Look at the pod of spark-operator-controller; wait a few minutes after a restart."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+    - name: aml-minio
+      rules:
+        - alert: MinioUnhealthy
+          expr: min(minio_cluster_health_status) < 1
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "MinIO reports an unhealthy cluster"
+            description: "minio_cluster_health_status is below 1: drives or nodes are missing, or an erasure set lost its quorum."
+            action: "Open the dashboard Storage (MinIO) and the MinIO pods; the data may be unreadable."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: MinioDriveOffline
+          expr: max(minio_cluster_drive_offline_total) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} MinIO drive(s) offline"
+            description: "A drive does not answer. The data is still served while the erasure set keeps its quorum."
+            action: "Look at the MinIO pod of that drive and its volume."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: MinioNodeOffline
+          expr: max(minio_cluster_nodes_offline_total) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} MinIO node(s) offline"
+            description: "One of the three MinIO pods does not answer."
+            action: "Look at the pod that is not ready."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: MinioCapacityLow
+          expr: max(minio_cluster_capacity_usable_free_bytes) / max(minio_cluster_capacity_usable_total_bytes) < 0.20
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "MinIO free capacity: {{ $value | humanizePercentage }}"
+            description: "Usable capacity of the drives; the VM disk alert (VmDiskLow) is the one that decides when pods are evicted."
+            action: "Free space or raise the Docker disk limit before the IBM days continue."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: MinioS3Errors
+          expr: sum(rate(minio_s3_requests_errors_total[10m])) > 0.1
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "MinIO answers S3 requests with errors ({{ $value | humanize }} per second)"
+            description: "Server-side S3 errors (5xx): the jobs read and write with retries or fail."
+            action: "Read the MinIO log; check the disk and the pods."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+    - name: aml-argocd-traefik
+      rules:
+        - alert: ArgoAppUnhealthy
+          expr: argocd_app_info{health_status!~"Healthy|Progressing"} == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD application {{ $labels.name }} is {{ $labels.health_status }}"
+            description: "Project {{ $labels.project }}, namespace {{ $labels.dest_namespace }}."
+            action: "Open the application in Argo CD and read its events."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: ArgoAppOutOfSync
+          expr: argocd_app_info{sync_status!="Synced"} == 1
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD application {{ $labels.name }} is {{ $labels.sync_status }}"
+            description: "What is in Git and what runs in the cluster differ, or the sync cannot finish."
+            action: "Open the application in Argo CD; a change made by hand is reverted by self-heal."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: IngressServerErrors
+          expr: sum by (service) (increase(traefik_service_requests_total{code=~"5.."}[10m])) >= 5
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.service }} answered {{ $value | humanize }} requests with a 5xx error in 10 minutes"
+            description: "Seen by Traefik, the ingress of the cluster."
+            action: "Look at the pod behind this service."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"

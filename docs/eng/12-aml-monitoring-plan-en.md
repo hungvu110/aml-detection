@@ -88,6 +88,20 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | DAG progress ("days done", "days behind") | **pipeline exporter**: a small Python service that reads the Airflow REST API and exports `aml_dag_*` (section 6.4) | new code | design in 6.4 |
 | Laptop disk and `Docker.raw` | `node_exporter` installed on the host (needs `sudo`) with a textfile for the size of `Docker.raw`; Prometheus scrapes it through the host address of the VM | new | `C`: the address |
 
+### 5.1 State on 22 Dec 2026 (endpoints opened, names read)
+
+| Application | How it is scraped | Metric names | Left out, and why |
+|---|---|---|---|
+| Spark Operator | PodMonitor on the port `metrics` (8080); no change to the application | `spark_application_count`, `_running_count`, `_submit_count`, `_success_count`, `_failure_count`, `_success_execution_time_seconds`, `_start_latency_seconds_histogram` (the counters carry only `app_type`: they do not say which job) | |
+| MinIO | ServiceMonitor with a Bearer token signed with the root key (Secret `minio-metrics-token`, valid 365 days, made by hand), the endpoints `/cluster` and `/bucket`; no restart | `minio_cluster_health_status`, `minio_cluster_drive_online_total` / `offline_total`, `minio_cluster_nodes_online_total` / `offline_total`, `minio_cluster_capacity_usable_*`, `minio_cluster_usage_*`, `minio_s3_requests_*`, `minio_s3_traffic_*`, `minio_bucket_usage_*` | |
+| Argo CD | PodMonitor on the ports `metrics` of the controller (8082), the server (8083) and the repo server (8084) | `argocd_app_info` (labels `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
+| Traefik | PodMonitor on the port `metrics` (9100), already open | `traefik_service_requests_total` (labels `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
+| Airflow | statsd-exporter, turned on by `statsd.enabled` (restarts the scheduler, api-server, dag-processor and triggerer, so the DAGs are paused for it) | read after the restart; the Airflow alerts and dashboard follow in the next pull request | |
+| OPA | none | | `/metrics` answers 401 (also on the diagnostic port): Prometheus needs a grant in the OPA policy, an access-right change that the owner must approve (doc 06) |
+| Keycloak | none | | `metrics-enabled` is a build option of the image: a restart under load is what broke the jobs before (R5); availability comes from kube-state-metrics |
+| Postgres | none | | no exporter: it needs a role with `pg_monitor`; availability comes from kube-state-metrics |
+| Unity Catalog | none | | the server has no metrics endpoint; availability comes from kube-state-metrics |
+
 ## 6. Metrics, in order of importance
 
 The order is the order in which they are worth building. A metric is **P1** if its loss costs hours of work, **P2** if it prevents a P1 event or explains one, **P3** if it only helps tuning.
@@ -181,6 +195,23 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | W10 | DagImportErrors | Airflow DAG import errors > 0 | 5m | A merged DAG that does not parse |
 | W11 | OpaDenySpike | the rate of OPA denials 5 times the last hour | 10m | A policy change or an attack |
 
+### 7.5 Alerts for the applications (built on 22 Dec 2026, `deploy/k8s/monitoring/rules-apps.yaml`)
+
+| Alert | Severity | When | Why |
+|---|---|---|---|
+| SparkJobFailed | critical | a driver pod in phase Failed, or the Spark Operator counted a failed application | a failed day stops its DAG |
+| SparkJobSlow (W04) | warning | a driver runs longer than 15 minutes | a day takes 2.5 to 4 minutes |
+| SparkOperatorDown | critical | the controller deployment is not available for 3 minutes | no job starts |
+| MinioUnhealthy | critical | `minio_cluster_health_status` below 1 for 5 minutes | the data may be unreadable |
+| MinioDriveOffline / MinioNodeOffline | warning | a drive or a node offline for 5 minutes | quorum is still kept with one lost |
+| MinioCapacityLow | warning | usable free capacity under 20% for 15 minutes | before the VM disk decides |
+| MinioS3Errors | warning | server-side S3 errors over 0.1 per second for 10 minutes | the jobs read and write with retries |
+| ArgoAppUnhealthy | warning | an application Degraded, Missing or Suspended for 15 minutes | |
+| ArgoAppOutOfSync | warning | an application not Synced for 30 minutes | |
+| IngressServerErrors | warning | 5 or more 5xx answers of one service in 10 minutes | seen by Traefik |
+
+The alerts on Airflow (A05, A06, A10 and the heartbeat of the scheduler) follow when its metric names are known.
+
 ### 7.3 Info (dashboard, no message)
 
 Trends of run time and data volume per day; image age; certificate expiry; the `Watchdog` alert that always fires (it proves the chain works; Alertmanager sends it nowhere, or once a day at 09:00 as "alive" if the owner wants it).
@@ -204,10 +235,10 @@ The dashboards live in four folders: **System**, **Pipeline**, **Services** and 
 | System | Node Exporter / Nodes | chart, kept | detail of one node (disks, I/O, memory) |
 | System | Kubernetes / Compute Resources / Namespace (Pods) | chart, kept | drill-down by namespace |
 | System | Kubernetes / Compute Resources / Pod | chart, kept | drill-down by pod (a Spark driver, for instance) |
-| Pipeline | AML: Airflow and pipeline progress: runs by state, task failures, scheduler heartbeat, the pool `spark`, DAG run time | ours | phase 3 |
-| Pipeline | AML: Spark jobs: applications started, failed and running, run time | ours | phase 3 |
-| Services | AML: Storage (MinIO): capacity, drives, traffic, requests | ours | phase 3 |
-| Services | AML: Platform services: Argo CD health, OPA decisions and latency, Traefik requests and errors, availability of Keycloak, Postgres and Unity Catalog | ours | phase 3 |
+| Pipeline | AML: Airflow and pipeline progress: runs by state, task failures, scheduler heartbeat, the pool `spark`, DAG run time | ours | next pull request, when the statsd names are read |
+| Pipeline | **AML: Spark jobs**: applications started, succeeded and failed, run time and start time, memory of the drivers and executors | ours (`dashboard-spark-jobs.yaml`) | built 22 Dec |
+| Services | **AML: Storage (MinIO)**: health, drives and nodes, capacity, data and objects by bucket, S3 requests, errors and traffic | ours (`dashboard-minio.yaml`) | built 22 Dec |
+| Services | **AML: Platform services**: Argo CD health and sync, Traefik requests, errors and latency, ready replicas of every deployment | ours (`dashboard-platform-services.yaml`) | built 22 Dec; OPA, Keycloak, Postgres and Unity Catalog have no metrics (5.1) |
 | Monitoring | Prometheus / Overview, Alertmanager / Overview | chart, kept | health of the monitoring itself |
 
 **Merged** into "AML: System overview": Compute Resources / Cluster, Nodes Overview, Node (Pods), Node Exporter / USE Method / Cluster and / Node (their panels are in it).
