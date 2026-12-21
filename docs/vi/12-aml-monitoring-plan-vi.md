@@ -48,7 +48,7 @@ laptop (host)                      Docker Desktop VM  /  Kubernetes node (14 CPU
 | Project Argo CD | `platform` | Chart mang theo CRD và ClusterRole; project `aml` không có quyền cấp cluster (`deploy/argocd/bootstrap/project.yaml`). Thêm kho chart vào `sourceRepos` và `monitoring` vào `destinations` (tệp này được áp dụng bằng tay, xem `deploy/argocd/README.md`) |
 | Đồng bộ Argo CD | `ServerSideApply=true` | CRD của operator quá lớn cho kiểu áp dụng phía client |
 | Nơi đặt trong Git | `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` (quy tắc, dashboard, ServiceMonitor) | Cùng bố cục với các ứng dụng khác |
-| Truy cập | Prometheus, Alertmanager và Grafana lúc đầu chỉ qua `kubectl port-forward`; Grafana đặt sau Traefik với đăng nhập Keycloak ở phase 3 | Ít cửa mở hơn; trước phase 3 mật khẩu admin từ Secret là cửa duy nhất |
+| Truy cập | Grafana tại `https://grafana.platform.localhost` qua Traefik (chứng chỉ wildcard `aml-local-tls`), dùng mật khẩu admin từ Secret cho tới khi có đăng nhập Keycloak ở phase 3; Prometheus và Alertmanager chỉ qua `kubectl port-forward` | Ít cửa mở hơn; host theo quy tắc của các dịch vụ nền tảng khác (`argocd.platform.localhost`) |
 | Bí mật | Mật khẩu admin Grafana và token Telegram chỉ nằm trong Kubernetes Secret; kho mã là công khai | Quy tắc của chủ dự án |
 
 ## 4. Ngân sách tài nguyên

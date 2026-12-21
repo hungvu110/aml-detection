@@ -4,7 +4,7 @@
 # Keys stay outside the repo (default ~/.config/aml/tls, mode 700). Idempotent: the CA is created once, the leaf
 # certificate is re-issued only when missing or within 30 days of expiry. Nothing secret is printed.
 set -euo pipefail
-NAMESPACES="${NAMESPACES:-aml argocd platform}"   # namespaces whose Ingress use the wildcard certificate
+NAMESPACES="${NAMESPACES:-aml argocd platform monitoring}"   # namespaces whose Ingress use the wildcard certificate
 DIR="${TLS_DIR:-$HOME/.config/aml/tls}"
 DAYS_CA=3650
 DAYS_LEAF=365

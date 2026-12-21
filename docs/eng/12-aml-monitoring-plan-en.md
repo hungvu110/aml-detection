@@ -48,7 +48,7 @@ laptop (host)                      Docker Desktop VM  /  Kubernetes node (14 CPU
 | Argo CD project | `platform` | The chart ships CRDs and ClusterRoles; the `aml` project has no cluster-scoped rights (`deploy/argocd/bootstrap/project.yaml`). Add the chart repository to `sourceRepos` and `monitoring` to `destinations` (that file is applied by hand, see `deploy/argocd/README.md`) |
 | Argo CD sync | `ServerSideApply=true` | The CRDs of the operator are too large for a client-side apply |
 | Where things live in Git | `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` (rules, dashboards, ServiceMonitors) | Same layout as the other applications |
-| Access | Prometheus, Alertmanager and Grafana only through `kubectl port-forward` at first; Grafana behind Traefik with the Keycloak login in phase 3 | Fewer open doors; until phase 3 the admin password from a Secret is the only door |
+| Access | Grafana at `https://grafana.platform.localhost` through Traefik (the wildcard certificate `aml-local-tls`), with the admin password from a Secret until the Keycloak login of phase 3; Prometheus and Alertmanager only through `kubectl port-forward` | Fewer open doors; the host follows the rule of the other platform services (`argocd.platform.localhost`) |
 | Secrets | Grafana admin password and the Telegram token live in Kubernetes Secrets only; the repository is public | Owner's rule |
 
 ## 4. Resource budget
