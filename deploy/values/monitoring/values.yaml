@@ -172,9 +172,9 @@ grafana:
     passwordKey: admin-password
   persistence:
     enabled: false
-  resources:
-    requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 256Mi}
+  resources:                         # 256 Mi was OOMKilled on the second sync (21 Dec 2026): Grafana provisions the 28 dashboards of the chart
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
   sidecar:
     resources:                       # two sidecars (dashboards, datasources); 64 Mi was OOMKilled on the first sync (21 Dec 2026)
       requests: {cpu: 10m, memory: 64Mi}
