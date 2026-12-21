@@ -196,14 +196,23 @@ Xu hướng thời gian chạy và lượng dữ liệu mỗi ngày; tuổi imag
 
 ## 8. Dashboard (Grafana, cấp từ Git)
 
-| # | Dashboard | Các panel |
-|---|---|---|
-| 1 | **Nền tảng và đĩa** | % và byte trống của đĩa máy ảo kèm vạch 15%; đĩa máy tính; bộ nhớ node; pod theo trạng thái mỗi namespace; số pod Evicted |
-| 2 | **Tiến độ pipeline** | với mỗi DAG silver: run theo trạng thái, số ngày đã xong trên tổng, lần thành công gần nhất, ước tính lúc xong; task lỗi; slot của pool `spark` |
-| 3 | **Job Spark** | thời gian chạy driver theo ngày, đang chạy, lỗi, OOM, bộ nhớ executor |
-| 4 | **Lưu trữ** | dung lượng trống MinIO, byte mỗi bucket, mức tăng mỗi ngày, dự báo đến ngưỡng đuổi pod |
-| 5 | **Dịch vụ** | heartbeat scheduler Airflow, Unity Catalog, Keycloak, Postgres, độ trễ OPA, sức khoẻ Argo CD |
-| 6 | **Sức khoẻ giám sát** | target đang chạy, thông báo và lỗi của Alertmanager, cảnh báo đang bật, lịch sử cảnh báo |
+Các dashboard nằm trong bốn thư mục: **System**, **Pipeline**, **Services** và **Monitoring** (chú thích `grafana_folder` của từng ConfigMap trong `deploy/k8s/monitoring`). 23 dashboard có sẵn của chart đã được tắt (`grafana.defaultDashboardsEnabled: false`) và được rà soát ngày 22/12/2026: giữ 5 (chép nguyên vào kho mã), gộp 6 vào một dashboard của dự án, bỏ 12.
+
+| Thư mục | Dashboard | Nguồn | Trạng thái |
+|---|---|---|---|
+| System | **AML: System overview**: đĩa kèm các vạch đuổi pod, DiskPressure, số pod bị đuổi, CPU, bộ nhớ và mạng của node, CPU và bộ nhớ theo namespace, top pod, số lần khởi động lại | của dự án (`dashboard-system-overview.yaml`) | đã dựng; thay cho "AML: platform and disks" |
+| System | Node Exporter / Nodes | của chart, giữ | chi tiết một node (đĩa, I/O, bộ nhớ) |
+| System | Kubernetes / Compute Resources / Namespace (Pods) | của chart, giữ | đào sâu theo namespace |
+| System | Kubernetes / Compute Resources / Pod | của chart, giữ | đào sâu theo pod (ví dụ một driver Spark) |
+| Pipeline | AML: Airflow and pipeline progress: run theo trạng thái, task lỗi, heartbeat scheduler, pool `spark`, thời gian chạy DAG | của dự án | phase 3 |
+| Pipeline | AML: Spark jobs: số ứng dụng đã bắt đầu, lỗi, đang chạy, thời gian chạy | của dự án | phase 3 |
+| Services | AML: Storage (MinIO): dung lượng, ổ đĩa, lưu lượng, số yêu cầu | của dự án | phase 3 |
+| Services | AML: Platform services: sức khoẻ Argo CD, quyết định và độ trễ của OPA, yêu cầu và lỗi của Traefik, tính sẵn sàng của Keycloak, Postgres và Unity Catalog | của dự án | phase 3 |
+| Monitoring | Prometheus / Overview, Alertmanager / Overview | của chart, giữ | sức khoẻ của chính hệ thống giám sát |
+
+**Đã gộp** vào "AML: System overview": Compute Resources / Cluster, Nodes Overview, Node (Pods), Node Exporter / USE Method / Cluster và / Node (các panel của chúng đã có trong đó).
+
+**Đã bỏ:** Node Exporter / AIX và MacOS (hệ điều hành khác); Compute Resources / Multi-Cluster (chỉ một cluster); Namespace (Workloads) và Workload (cùng góc nhìn với Pods ở lab này); Kubernetes / Kubelet; Kubernetes / Persistent Volumes (volume hostpath không báo dung lượng thật); năm dashboard Kubernetes / Networking (ít giá trị trên một node; mạng là một panel của dashboard hệ thống); Grafana Overview.
 
 ## 9. Các phase
 
