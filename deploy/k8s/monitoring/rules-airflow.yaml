@@ -1,0 +1,73 @@
+# Alert rules about Airflow and the pipeline, on the names that its statsd-exporter really serves (read on 22 Dec 2026, docs/eng/12 section 7).
+# The counters of events (ti_failures, ...) exist only after the first event, so the failure rule also catches a series that is new.
+# A DAG that stands still without a failed task (docs/eng/12 A10) needs the pipeline exporter (phase 3): not here yet.
+# Annotations: summary = what happened, description = the detail, action = what to do (one sentence, shown in Telegram), runbook = the page of doc 12.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-airflow
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-airflow
+      rules:
+        - alert: AirflowTaskFailed
+          expr: >-
+            (increase(airflow_ti_failures[15m]) > 0)
+            or
+            (airflow_ti_failures > 0 unless airflow_ti_failures offset 15m)
+          labels: {severity: critical}
+          annotations:
+            summary: "A task of {{ $labels.dag_id }} failed ({{ $labels.task_id }})"
+            description: "A failed day stops its DAG. If the quality gate closed, the task fails too: the driver log says which check."
+            action: "Read the driver log, delete the FAILED SparkApplication of that name, then clear the task."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R3"
+        - alert: SparkPoolStalled
+          expr: >-
+            (airflow_pool_open_slots{pool="spark"} == 0)
+            and on ()
+            ((count(kube_pod_status_phase{namespace="aml",pod=~".+-driver",phase="Running"} == 1) or vector(0)) == 0)
+          for: 20m
+          labels: {severity: critical}
+          annotations:
+            summary: "The pool spark is full but no Spark job runs"
+            description: "A task whose pod is dead holds the only slot, so every DAG stands still."
+            action: "Find the task left running or restarting with a dead pod, set its state to empty in the Airflow database, restart the scheduler."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R2"
+        - alert: AirflowSchedulerStuck
+          expr: increase(airflow_scheduler_heartbeat[5m]) < 1
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: "The Airflow scheduler is not looping"
+            description: "The pod may be up, but its heartbeat stopped: nothing is scheduled."
+            action: "Read the scheduler log; look for a task left running with a dead pod (it crashes the scheduler)."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R2"
+        - alert: AirflowDagProcessorStuck
+          expr: increase(airflow_dag_processor_heartbeat[10m]) < 1
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "The Airflow DAG processor is not parsing"
+            description: "A merged change to a DAG will not be seen."
+            action: "Read the log of the dag-processor pod and restart it if it hangs."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: AirflowDagImportErrors
+          expr: max(airflow_dag_processing_import_errors) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} DAG file(s) cannot be imported"
+            description: "A merged DAG that does not parse is missing from Airflow."
+            action: "Open the import errors in the Airflow UI and fix the file."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: AirflowOrphanedTasks
+          expr: increase(airflow_scheduler_orphaned_tasks_cleared[30m]) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: "The scheduler reset tasks whose pod was lost"
+            description: "After a restart or a node pressure, running tasks lost their pod and were reset."
+            action: "Check that the day of each such task was re-run; read the scheduler log."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R2"

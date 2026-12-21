@@ -96,7 +96,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | MinIO | ServiceMonitor with a Bearer token signed with the root key (Secret `minio-metrics-token`, valid 365 days, made by hand), the endpoints `/cluster` and `/bucket`; no restart | `minio_cluster_health_status`, `minio_cluster_drive_online_total` / `offline_total`, `minio_cluster_nodes_online_total` / `offline_total`, `minio_cluster_capacity_usable_*`, `minio_cluster_usage_*`, `minio_s3_requests_*`, `minio_s3_traffic_*`, `minio_bucket_usage_*` | |
 | Argo CD | PodMonitor on the ports `metrics` of the controller (8082), the server (8083) and the repo server (8084) | `argocd_app_info` (labels `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
 | Traefik | PodMonitor on the port `metrics` (9100), already open | `traefik_service_requests_total` (labels `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
-| Airflow | statsd-exporter, turned on by `statsd.enabled` (restarts the scheduler, api-server, dag-processor and triggerer, so the DAGs are paused for it) | read after the restart; the Airflow alerts and dashboard follow in the next pull request | |
+| Airflow | statsd-exporter, turned on by `statsd.enabled` on 22 Dec 2026 (the scheduler, api-server, dag-processor and triggerer restarted with the DAGs paused) | 92 names at once, 61 more after the first tasks ran: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (and `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. The counters `airflow_ti_failures` and `airflow_operator_failures` appear after the first failure | the days done and the days left (needs the pipeline exporter) |
 | OPA | none | | `/metrics` answers 401 (also on the diagnostic port): Prometheus needs a grant in the OPA policy, an access-right change that the owner must approve (doc 06) |
 | Keycloak | none | | `metrics-enabled` is a build option of the image: a restart under load is what broke the jobs before (R5); availability comes from kube-state-metrics |
 | Postgres | none | | no exporter: it needs a role with `pg_monitor`; availability comes from kube-state-metrics |
@@ -210,7 +210,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | ArgoAppOutOfSync | warning | an application not Synced for 30 minutes | |
 | IngressServerErrors | warning | 5 or more 5xx answers of one service in 10 minutes | seen by Traefik |
 
-The alerts on Airflow (A05, A06, A10 and the heartbeat of the scheduler) follow when its metric names are known.
+Airflow (`rules-airflow.yaml`): AirflowTaskFailed (A05, critical; it also catches a counter that is new), SparkPoolStalled (A06, critical: the pool is full and no Spark job runs for 20 minutes), AirflowSchedulerStuck (critical: the heartbeat stopped), AirflowDagProcessorStuck, AirflowDagImportErrors and AirflowOrphanedTasks (warnings). A10, a DAG that stands still without a failed task, needs the pipeline exporter.
 
 ### 7.3 Info (dashboard, no message)
 
@@ -235,7 +235,7 @@ The dashboards live in four folders: **System**, **Pipeline**, **Services** and 
 | System | Node Exporter / Nodes | chart, kept | detail of one node (disks, I/O, memory) |
 | System | Kubernetes / Compute Resources / Namespace (Pods) | chart, kept | drill-down by namespace |
 | System | Kubernetes / Compute Resources / Pod | chart, kept | drill-down by pod (a Spark driver, for instance) |
-| Pipeline | AML: Airflow and pipeline progress: runs by state, task failures, scheduler heartbeat, the pool `spark`, DAG run time | ours | next pull request, when the statsd names are read |
+| Pipeline | **AML: Airflow and pipeline progress**: scheduler alive, runs running, the pool `spark` (free, running, waiting), failures, Spark tasks finished per hour and their run time by DAG, heartbeats, orphaned tasks | ours (`dashboard-airflow-pipeline.yaml`) | built 22 Dec; the days done and left need the pipeline exporter |
 | Pipeline | **AML: Spark jobs**: applications started, succeeded and failed, run time and start time, memory of the drivers and executors | ours (`dashboard-spark-jobs.yaml`) | built 22 Dec |
 | Services | **AML: Storage (MinIO)**: health, drives and nodes, capacity, data and objects by bucket, S3 requests, errors and traffic | ours (`dashboard-minio.yaml`) | built 22 Dec |
 | Services | **AML: Platform services**: Argo CD health and sync, Traefik requests, errors and latency, ready replicas of every deployment | ours (`dashboard-platform-services.yaml`) | built 22 Dec; OPA, Keycloak, Postgres and Unity Catalog have no metrics (5.1) |

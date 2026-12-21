@@ -96,7 +96,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | MinIO | ServiceMonitor với token Bearer ký bằng khoá root (Secret `minio-metrics-token`, hiệu lực 365 ngày, tạo bằng tay), hai endpoint `/cluster` và `/bucket`; không khởi động lại | `minio_cluster_health_status`, `minio_cluster_drive_online_total` / `offline_total`, `minio_cluster_nodes_online_total` / `offline_total`, `minio_cluster_capacity_usable_*`, `minio_cluster_usage_*`, `minio_s3_requests_*`, `minio_s3_traffic_*`, `minio_bucket_usage_*` | |
 | Argo CD | PodMonitor trên các cổng `metrics` của controller (8082), server (8083) và repo server (8084) | `argocd_app_info` (nhãn `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
 | Traefik | PodMonitor trên cổng `metrics` (9100), vốn đã mở | `traefik_service_requests_total` (nhãn `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
-| Airflow | statsd-exporter, bật bằng `statsd.enabled` (khởi động lại scheduler, api-server, dag-processor và triggerer, nên tạm dừng các DAG) | đọc sau khi khởi động lại; cảnh báo và dashboard Airflow đến ở pull request kế tiếp | |
+| Airflow | statsd-exporter, bật bằng `statsd.enabled` ngày 22/12/2026 (scheduler, api-server, dag-processor và triggerer khởi động lại khi các DAG đang tạm dừng) | 92 tên ngay lập tức, thêm 61 tên sau khi các task đầu tiên chạy: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (và `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. Bộ đếm `airflow_ti_failures` và `airflow_operator_failures` xuất hiện sau lần lỗi đầu tiên | số ngày đã xong và còn lại (cần pipeline exporter) |
 | OPA | không | | `/metrics` trả 401 (cả cổng chẩn đoán): Prometheus cần một quyền trong chính sách OPA, là thay đổi phân quyền mà chủ dự án phải duyệt (tài liệu 06) |
 | Keycloak | không | | `metrics-enabled` là tuỳ chọn lúc build image: khởi động lại khi đang tải chính là điều đã làm hỏng job trước đây (R5); tính sẵn sàng lấy từ kube-state-metrics |
 | Postgres | không | | chưa có exporter: cần một role có `pg_monitor`; tính sẵn sàng lấy từ kube-state-metrics |
@@ -210,7 +210,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | ArgoAppOutOfSync | warning | một ứng dụng không Synced trong 30 phút | |
 | IngressServerErrors | warning | từ 5 câu trả lời lỗi 5xx của một dịch vụ trong 10 phút | do Traefik thấy |
 
-Các cảnh báo về Airflow (A05, A06, A10 và nhịp của scheduler) đến khi đã biết tên metric của nó.
+Airflow (`rules-airflow.yaml`): AirflowTaskFailed (A05, critical; bắt được cả bộ đếm mới xuất hiện), SparkPoolStalled (A06, critical: pool đầy mà không có job Spark nào chạy trong 20 phút), AirflowSchedulerStuck (critical: nhịp tim dừng), AirflowDagProcessorStuck, AirflowDagImportErrors và AirflowOrphanedTasks (warning). A10, một DAG đứng mà không có task lỗi, cần pipeline exporter.
 
 ### 7.3 Info (dashboard, không có tin nhắn)
 
@@ -235,7 +235,7 @@ Các dashboard nằm trong bốn thư mục: **System**, **Pipeline**, **Service
 | System | Node Exporter / Nodes | của chart, giữ | chi tiết một node (đĩa, I/O, bộ nhớ) |
 | System | Kubernetes / Compute Resources / Namespace (Pods) | của chart, giữ | đào sâu theo namespace |
 | System | Kubernetes / Compute Resources / Pod | của chart, giữ | đào sâu theo pod (ví dụ một driver Spark) |
-| Pipeline | AML: Airflow and pipeline progress: run theo trạng thái, task lỗi, heartbeat scheduler, pool `spark`, thời gian chạy DAG | của dự án | pull request kế tiếp, khi đã đọc tên metric statsd |
+| Pipeline | **AML: Airflow and pipeline progress**: scheduler còn sống, số run đang chạy, pool `spark` (trống, đang chạy, đang chờ), lỗi, số task Spark xong mỗi giờ và thời gian chạy theo DAG, nhịp tim, task mồ côi | của dự án (`dashboard-airflow-pipeline.yaml`) | đã dựng 22/12; số ngày đã xong và còn lại cần pipeline exporter |
 | Pipeline | **AML: Spark jobs**: số ứng dụng đã bắt đầu, thành công và lỗi, thời gian chạy và thời gian khởi động, bộ nhớ của driver và executor | của dự án (`dashboard-spark-jobs.yaml`) | đã dựng 22/12 |
 | Services | **AML: Storage (MinIO)**: sức khoẻ, ổ và node, dung lượng, dữ liệu và số object theo bucket, yêu cầu, lỗi và lưu lượng S3 | của dự án (`dashboard-minio.yaml`) | đã dựng 22/12 |
 | Services | **AML: Platform services**: sức khoẻ và đồng bộ Argo CD, yêu cầu, lỗi và độ trễ của Traefik, số bản sao sẵn sàng của mọi deployment | của dự án (`dashboard-platform-services.yaml`) | đã dựng 22/12; OPA, Keycloak, Postgres và Unity Catalog không có metric (5.1) |
