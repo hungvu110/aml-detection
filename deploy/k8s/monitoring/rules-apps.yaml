@@ -85,12 +85,14 @@ spec:
             action: "Free space or raise the Docker disk limit before the IBM days continue."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
         - alert: MinioS3Errors
-          expr: sum(rate(minio_s3_requests_errors_total[10m])) > 0.1
+          # minio_s3_requests_errors_total counts the 4xx answers as well: a HEAD of a key that does not exist (404) is normal for Delta and S3A
+          # (about 50 per second while the jobs run), so only the difference, the 5xx answers of the server, is an alert.
+          expr: sum(rate(minio_s3_requests_errors_total[10m])) - sum(rate(minio_s3_requests_4xx_errors_total[10m])) > 0.1
           for: 10m
           labels: {severity: warning}
           annotations:
-            summary: "MinIO answers S3 requests with errors ({{ $value | humanize }} per second)"
-            description: "Server-side S3 errors (5xx): the jobs read and write with retries or fail."
+            summary: "MinIO answers S3 requests with server errors ({{ $value | humanize }} per second)"
+            description: "5xx answers: the jobs read and write with retries or fail."
             action: "Read the MinIO log; check the disk and the pods."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
     - name: aml-argocd-traefik
