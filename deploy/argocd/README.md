@@ -46,6 +46,8 @@ deploy/argocd/
     unity-catalog-ui.yaml  Unity Catalog web UI     wave 6
     airflow.yaml          Airflow                   wave 6
     admission-policies.yaml  MinIO key admission policy  wave 6
+    monitoring.yaml       Prometheus, Alertmanager (Telegram), Grafana  wave 7 (project platform; docs 12 and 13)
+    monitoring-config.yaml  alert rules and dashboards  wave 8
 ```
 
 Each third-party Application has two sources: the upstream chart at a pinned version, and this repo as `ref: values`, so the values

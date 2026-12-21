@@ -1,0 +1,189 @@
+# Overrides of kube-prometheus-stack 96.9.1 (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter).
+# Plan: docs/eng/12-aml-monitoring-plan-en.md. Telegram setup: docs/eng/13-aml-telegram-alerting-guide-en.md.
+# The untouched defaults of this chart version are in upstream-values.yaml (CI keeps it identical to `helm show values`).
+#
+# Release name: monitoring (Application `monitoring`). The rules and dashboards of this repository are in deploy/k8s/monitoring
+# (Application `monitoring-config`); the rules carry the label `release: monitoring`, which the Prometheus of this chart selects.
+#
+# Secrets that are NOT in Git (the repository is public):
+#   alertmanager-telegram  keys bot_token, chat_id   made by hand (doc 13 step 5)
+#   grafana-admin          keys admin-user, admin-password   made by deploy/scripts/create-secrets.sh
+
+# ---- what the single-node Docker Desktop cluster does not have (their targets would only be "down") -----------------
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeProxy: {enabled: false}
+kubeApiServer: {enabled: false}      # high cardinality, and no rule of this repository uses it
+coreDns: {enabled: false}            # these two create Services in kube-system, which the Argo CD project platform may not write
+kubeDns: {enabled: false}
+windowsMonitoring: {enabled: false}
+
+kubelet:
+  namespace: monitoring              # the Service of the kubelet is made here instead of kube-system (same reason)
+  serviceMonitor:
+    insecureSkipVerify: true         # the kubelet of Docker Desktop has a self-signed certificate (checked after the first sync)
+
+# ---- the stock rules: keep the recording rules that the stock dashboards read, and the alerts about the monitoring itself.
+# Every other stock alert group is off: the alerts of this repository (doc 12 section 7) are in deploy/k8s/monitoring/rules.
+defaultRules:
+  create: true
+  rules:
+    alertmanager: true               # Alertmanager cannot send / cluster problems (these reach Telegram)
+    etcd: false
+    configReloaders: false
+    general: true                    # Watchdog and InfoInhibitor
+    k8sContainerCpuUsageSecondsTotal: true
+    k8sContainerMemoryCache: true
+    k8sContainerMemoryRss: true
+    k8sContainerMemorySwap: true
+    k8sContainerResource: true
+    k8sContainerMemoryWorkingSetBytes: true
+    k8sPodOwner: true
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverHistogram: false
+    kubeApiserverSlos: false
+    kubeControllerManager: false
+    kubelet: false
+    kubeProxy: false
+    kubePrometheusGeneral: true
+    kubePrometheusNodeRecording: true
+    kubernetesApps: false
+    kubernetesResources: false       # CPU/memory overcommit warnings are normal on one node
+    kubernetesStorage: false         # the volumes are hostpath: their size is not enforced
+    kubernetesSystem: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeStateMetrics: true           # KubeStateMetricsDown
+    network: false
+    node: true
+    nodeExporterAlerting: false      # our own disk rules replace NodeFilesystemSpaceFillingUp and friends
+    nodeExporterRecording: true
+    prometheus: true
+    prometheusOperator: true
+    windows: false
+
+# ---- the operator: no admission webhook and no certificate job (one operator, one node; fewer moving parts under Argo CD)
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
+# ---- Prometheus: 7 days, at most 2 GB, one replica (doc 12 section 4: the VM disk is the scarce resource)
+prometheus:
+  prometheusSpec:
+    replicas: 1
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    retention: 7d
+    retentionSize: 2GB
+    walCompression: true
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 3Gi
+
+# ---- Alertmanager: Telegram (doc 13 step 6). The token and the chat id are read from files of the Secret alertmanager-telegram.
+# The chart does not run `tpl` on alertmanager.config (checked with helm template), so the Go templates below are written as they are.
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+    secrets: [alertmanager-telegram]     # mounted at /etc/alertmanager/secrets/alertmanager-telegram/
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 64Mi}
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        - receiver: "null"               # Watchdog always fires: it proves the chain works and is sent nowhere
+          matchers: ['alertname=~"Watchdog|InfoInhibitor"']
+        - receiver: telegram-critical
+          matchers: ['severity="critical"']
+          group_wait: 30s
+          repeat_interval: 1h
+        - receiver: telegram-warning
+          matchers: ['severity="warning"']
+          group_wait: 5m
+          group_interval: 15m
+          repeat_interval: 12h
+    receivers:
+      - name: "null"
+      - name: telegram-critical           # with sound
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot_token
+            chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat_id
+            parse_mode: HTML
+            send_resolved: true
+            message: '{{ template "aml.telegram.message" . }}'
+      - name: telegram-warning            # silent
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot_token
+            chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat_id
+            parse_mode: HTML
+            send_resolved: true
+            disable_notifications: true
+            message: '{{ template "aml.telegram.message" . }}'
+    inhibit_rules:                        # one cause, one message (doc 12 section 7.4)
+      - source_matchers: ['alertname=~"NodeDiskPressure|VmDiskLow|HostDiskLow"']
+        target_matchers: ['alertname=~"PodCrashLooping|PodEvicted|DependencyDown|PodRestarting|ContainerOOMKilled|SparkJobSlow"']
+      - source_matchers: ['alertname="AirflowSchedulerDown"']
+        target_matchers: ['alertname=~"AirflowTaskFailed|SparkPoolStalled|PipelineStalled"']
+    templates: ["/etc/alertmanager/config/*.tmpl"]
+  templateFiles:
+    aml.tmpl: |-
+      {{ define "aml.telegram.message" -}}
+      {{ if eq .Status "firing" }}{{ if eq (index .Alerts 0).Labels.severity "critical" }}🔴{{ else }}🟠{{ end }}{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b> ({{ .Alerts.Firing | len }} firing)
+      {{ range .Alerts }}
+      <b>{{ .Labels.alertname }}</b> [{{ .Labels.severity }}]
+      {{ .Annotations.summary }}
+      {{ if .Annotations.description }}{{ .Annotations.description }}{{ end }}
+      {{ if .Annotations.runbook }}Runbook: {{ .Annotations.runbook }}{{ end }}
+      {{ end }}
+      {{- end }}
+
+# ---- Grafana: the admin login comes from a Secret; the dashboards are in Git (ConfigMaps with the label grafana_dashboard), so no volume.
+# Reached with `kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80` (an Ingress and the Keycloak login come in phase 3).
+grafana:
+  testFramework:
+    enabled: false                       # the chart's test Pod is a Helm `test` hook, which Argo CD does not run
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+  sidecar:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 64Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}

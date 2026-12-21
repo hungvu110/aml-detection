@@ -1,0 +1,264 @@
+# Kế hoạch giám sát và cảnh báo: Prometheus, Grafana, Alertmanager
+
+Viết ngày 21/12/2026. **Đây là kế hoạch: chưa có gì trong đây được dựng.** Các dữ kiện về kho mã và cụm được đọc vào ngày 20 và 21/12/2026. Chỗ nào tên metric hoặc tuỳ chọn của chart **chưa** được đối chiếu với hệ thống thật thì văn bản ghi rõ (cột "Check" = `C`), và phase 1 và 3 có bước xác nhận trước khi một quy tắc dựa vào nó.
+
+Phần Telegram (bot, chat, secret, định tuyến, thử, xử lý sự cố) nằm ở tài liệu 13. Sao lưu **ngoài phạm vi** hiện tại (quyết định của chủ dự án, 21/12/2026).
+
+## 1. Vì sao: hai ngày qua đã cho thấy điều gì
+
+Tất cả những việc dưới đây đã hỏng trên cụm này vào 20 và 21/12/2026 mà không ai được báo. Thời gian là ước chừng.
+
+| # | Chuyện gì xảy ra | Thời gian mất | Cảnh báo sẽ bắt được |
+|---|---|---|---|
+| 1 | Đĩa của máy ảo Docker còn dưới 15% trống. Kubelet **đuổi khoảng 940 pod** (Keycloak, Postgres, Unity Catalog, driver Spark, worker Airflow); 58 ngày giao dịch lỗi | khoảng 8 giờ | A01, A02, W01, W02 |
+| 2 | Scheduler Airflow **crash lặp** (một task còn `running` trong cơ sở dữ liệu trong khi pod đã chết). Airflow không xếp lịch gì | khoảng 2 giờ | A04 |
+| 3 | Một task có pod đã chết giữ **slot duy nhất của pool `spark`**; mọi DAG đứng yên | khoảng 1 giờ | A06 |
+| 4 | Keycloak chưa sẵn sàng sau khi khởi động lại, nên một job không lấy được token và lỗi | 1 ngày | A09, A05 |
+| 5 | Cổng chất lượng đóng trên cả 565 dòng `laundering_pattern` (nối sai khoá) | 1 lần chạy | A05 (task lỗi) |
+| 6 | Sau một ngày lỗi, DAG dừng mà không có tiếng động | lặp lại | A05, A10 |
+| 7 | Đĩa máy tính (`/`) ở mức 96%; `Docker.raw` vẫn còn lớn | rủi ro | A03, W03 |
+
+Mục tiêu: **biết trong vòng 5 phút** khi nền tảng ngừng chạy, một pipeline dừng, hoặc một đĩa sắp đầy, và **thấy trên một màn hình** mỗi DAG đã đi đến đâu.
+
+## 2. Phạm vi
+
+Trong phạm vi: metric của Kubernetes, máy ảo và đĩa máy tính, Airflow, job Spark, MinIO, Keycloak, Postgres, Unity Catalog, OPA, Argo CD; Prometheus, Alertmanager, Grafana; các quy tắc cảnh báo; Telegram là kênh duy nhất; một dòng runbook cho mỗi cảnh báo.
+
+Chưa nằm trong phạm vi: sao lưu dữ liệu (chủ dự án), gom log (Loki; Spark History Server đã giữ log job), tracing, tính sẵn sàng cao (một node, mỗi thứ một bản), giám sát DataHub/OpenLineage, giám sát chất lượng **mô hình** (tài liệu 07).
+
+**Giới hạn đã biết:** khi Docker Desktop hoặc máy tính tắt, Prometheus cũng tắt và **không có gì cảnh báo**. Đó là chủ ý (tài liệu 08, mục 9: không cam kết khi máy tắt). Ngay sau khi bật, nhiều thứ khởi động lại; thời gian `for` ở mục 7 giữ cho chuyện đó không gây báo động.
+
+## 3. Kiến trúc
+
+```
+laptop (host)                      Docker Desktop VM  /  Kubernetes node (14 CPU, 23.4 GiB)
+  node_exporter (phase 4)  ─┐         namespace monitoring
+  Docker.raw size (textfile)│           Prometheus ──scrape──> kube-state-metrics, node-exporter, kubelet/cAdvisor
+                            │              │                    Airflow statsd-exporter, MinIO, Spark operator,
+                            └──scrape──────┤                    Argo CD, OPA, Keycloak, pipeline exporter
+                                           │
+                                           ├── rules (PrometheusRule) ──> Alertmanager ──> Telegram (doc 13)
+                                           └── Grafana (dashboard từ ConfigMap trong Git)
+```
+
+| Quyết định | Lựa chọn | Lý do |
+|---|---|---|
+| Bản phân phối | Helm chart `kube-prometheus-stack` từ `https://prometheus-community.github.io/helm-charts`, ghim phiên bản sau khi đọc changelog | Chart gộp sẵn operator, exporter của node và trạng thái, Grafana và các quy tắc Kubernetes có sẵn (tài liệu 08 đã nêu tên nó) |
+| Namespace | `monitoring` mới | Namespace `aml` bị ràng bởi chính sách admission cho secret MinIO và bởi project Argo của AML |
+| Project Argo CD | `platform` | Chart mang theo CRD và ClusterRole; project `aml` không có quyền cấp cluster (`deploy/argocd/bootstrap/project.yaml`). Thêm kho chart vào `sourceRepos` và `monitoring` vào `destinations` (tệp này được áp dụng bằng tay, xem `deploy/argocd/README.md`) |
+| Đồng bộ Argo CD | `ServerSideApply=true` | CRD của operator quá lớn cho kiểu áp dụng phía client |
+| Nơi đặt trong Git | `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` (quy tắc, dashboard, ServiceMonitor) | Cùng bố cục với các ứng dụng khác |
+| Truy cập | Prometheus, Alertmanager và Grafana lúc đầu chỉ qua `kubectl port-forward`; Grafana đặt sau Traefik với đăng nhập Keycloak ở phase 3 | Ít cửa mở hơn; trước phase 3 mật khẩu admin từ Secret là cửa duy nhất |
+| Bí mật | Mật khẩu admin Grafana và token Telegram chỉ nằm trong Kubernetes Secret; kho mã là công khai | Quy tắc của chủ dự án |
+
+## 4. Ngân sách tài nguyên
+
+Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng khoảng 6,7 GiB, nên còn khoảng 5,7 GiB trống khi một job chạy (tài liệu 08 mục 10 và ghi chú ngày 20/12). Stack phải vừa trong khoảng 1,5 GiB và **không được tăng số slot của pool `spark`**.
+
+| Pod | Request / limit (bộ nhớ) | Ghi chú |
+|---|---|---|
+| Prometheus | 512 Mi / 1 Gi | `retention: 7d`, `retentionSize: 2GB`, chu kỳ lấy mẫu 30 giây, một bản |
+| Grafana | 128 Mi / 256 Mi | cấp từ ConfigMap; không có volume bền |
+| Alertmanager | 32 Mi / 64 Mi | |
+| Operator | 64 Mi / 128 Mi | |
+| kube-state-metrics | 64 Mi / 128 Mi | |
+| node-exporter | 16 Mi / 64 Mi | một pod (một node) |
+| Pipeline exporter (phase 3) | 32 Mi / 64 Mi | |
+| **Tổng** | **khoảng 0,9 GiB request, 1,7 GiB limit** | **Ước tính, chưa đo**; đo sau phase 1 và chỉnh lại |
+
+**Đĩa:** đĩa của máy ảo là tài nguyên khan hiếm (20 và 21/12). Prometheus được cấp volume 3 GiB với trần 2 GB, nên không phình thêm được. Cảnh báo đĩa máy ảo (A02) là quy tắc đầu tiên được viết.
+
+## 5. Lấy số liệu từ đâu
+
+`C` = tên metric hoặc tuỳ chọn chart chưa được đối chiếu với hệ thống thật. Phase 1 và 3 bắt đầu bằng việc mở từng `/metrics` và sửa lại văn bản quy tắc.
+
+| Nguồn | Cách lấy | Hiện trạng | Check |
+|---|---|---|---|
+| Đối tượng Kubernetes (pod, deployment, statefulset, điều kiện node) | kube-state-metrics (có trong chart) | mới | không: tên chuẩn |
+| Node: đĩa, bộ nhớ, CPU | node-exporter (có trong chart) trong máy ảo. Đĩa máy ảo là `/dev/vda1`, gắn ở `/var/lib`, `/var/lib/docker` và `/var/lib/kubelet` | mới | `C`: giá trị nhãn `mountpoint` và `device` |
+| Container: bộ nhớ, khởi động lại | kubelet / cAdvisor (có trong chart) | mới | không |
+| Airflow: nhịp scheduler, task lỗi, slot của pool, thời gian chạy DAG | tuỳ chọn chart `statsd.enabled: true` (exporter `statsd-exporter`, cổng 9102); **hiện là `false`** trong `deploy/values/airflow/values.yaml` | tắt | `C`: tên phụ thuộc bản ánh xạ của exporter đi kèm chart |
+| Job Spark | kube-state-metrics trên pod driver (tên kết thúc bằng `-driver`, nhãn `spark-role`) và metric của Spark Operator (chart `spark-operator`, giá trị để bật) | một phần | `C` với operator |
+| MinIO: ổ và node ngoại tuyến, dung lượng trống | `metrics.serviceMonitor` của chart MinIO; endpoint cụm cần `MINIO_PROMETHEUS_AUTH_TYPE=public` hoặc bearer token | tắt | `C`: tên đã đổi giữa các bản MinIO |
+| Argo CD: sức khoẻ và đồng bộ ứng dụng | tuỳ chọn chart `controller.metrics.enabled` và ServiceMonitor của nó | tắt | `C` |
+| OPA: độ trễ quyết định và số lần từ chối | OPA có sẵn `/metrics` | tắt | `C` |
+| Keycloak | `KC_METRICS_ENABLED=true`; metric ở cổng quản lý (9000 trong Keycloak 26) | tắt | `C` |
+| Postgres | hiện chưa có exporter; tính sẵn sàng từ kube-state-metrics; phase 3 tuỳ chọn `prometheus-postgres-exporter` | chưa | |
+| Máy chủ Unity Catalog | chưa biết endpoint metric nào; tính sẵn sàng từ kube-state-metrics và readiness probe | chưa | `C` |
+| Tiến độ DAG ("số ngày đã xong", "chậm bao nhiêu ngày") | **pipeline exporter**: một dịch vụ Python nhỏ đọc REST API của Airflow và xuất `aml_dag_*` (mục 6.4) | mã mới | thiết kế ở 6.4 |
+| Đĩa máy tính và `Docker.raw` | `node_exporter` cài trên máy chủ (cần `sudo`) với một textfile cho kích thước `Docker.raw`; Prometheus lấy qua địa chỉ host của máy ảo | mới | `C`: địa chỉ |
+
+## 6. Metric, theo thứ tự quan trọng
+
+Thứ tự này là thứ tự đáng xây. Metric là **P1** nếu mất nó tốn hàng giờ công, **P2** nếu nó ngăn hoặc giải thích một sự kiện P1, **P3** nếu chỉ giúp tinh chỉnh.
+
+### 6.1 P1: nền tảng và các đĩa
+
+| Metric | Ý nghĩa | Vì sao quan trọng ở đây |
+|---|---|---|
+| `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` cho `/dev/vda1` | Chỗ trống của đĩa máy ảo | Kubelet đuổi pod khi còn dưới **15%** trống (`imagefs.available`); đó là sự cố 1 |
+| `kube_node_status_condition{condition="DiskPressure"}` | Kubelet đã đang đuổi pod | Cảnh báo cuối cùng trước khi pod chết |
+| `node_filesystem_avail_bytes` của `/` trên máy tính | Chỗ trống nơi `Docker.raw` lớn lên | Tệp đã ở mức 168 GB trên đĩa 264 GB |
+| `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready` | Scheduler Airflow, api-server, Unity Catalog, Keycloak, Postgres, MinIO đang chạy | Một job lỗi khi bất kỳ thứ nào trong đó ngừng |
+| `kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}`, `kube_pod_status_reason{reason="Evicted"}` | Pod gặp sự cố | Sự cố 1 và 2 |
+| `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}` | Một container hết bộ nhớ | Phép thử bộ nhớ Spark thật đầu tiên là các ngày IBM lớn (tài liệu 08 mục 10) |
+
+### 6.2 P1: pipeline
+
+| Metric | Ý nghĩa | Vì sao quan trọng ở đây |
+|---|---|---|
+| Task Airflow lỗi (`ti_failures`) theo từng DAG | Một ngày lỗi (và DAG có thể dừng) | Sự cố 4, 5, 6; cổng chất lượng đóng làm job thoát với mã 1, nên cổng đóng **chính là** một task lỗi |
+| Pool `spark`: số slot trống (`pool.open_slots`) và các driver Spark đang chạy | Slot bị giữ mà không có gì chạy | Sự cố 3 |
+| Nhịp (heartbeat) của scheduler Airflow | Scheduler còn sống và đang lặp | Sự cố 2 |
+| `aml_dag_last_success_timestamp{dag_id}`, `aml_dag_runs{dag_id,state}` (pipeline exporter) | Tiến độ của từng DAG | Phát hiện một DAG đứng mà không có task lỗi |
+
+### 6.3 P2: dung lượng, xu hướng và phụ thuộc
+
+| Metric | Ý nghĩa |
+|---|---|
+| `predict_linear` của chỗ trống ở máy ảo và máy tính | Thời gian còn lại đến ngưỡng đuổi pod |
+| Bộ nhớ còn trống của node, bộ nhớ container theo pod | Còn chỗ cho một job Spark (11,2 GiB) bên cạnh nền tảng |
+| `kube_pod_container_status_restarts_total` | Một dịch vụ khởi động lại lặng lẽ |
+| Thời gian chạy của driver Spark (`time() - kube_pod_start_time`) | Một ngày lâu hơn hẳn 3 đến 4 phút |
+| MinIO: ổ và node ngoại tuyến, dung lượng trống, mức tăng mỗi bucket mỗi ngày | Sức khoẻ lưu trữ và chi phí mỗi ngày của silver IBM (khoảng 1,15 GB một ngày trên đĩa) |
+| `argocd_app_info` (sức khoẻ và đồng bộ) của Argo CD | Một ứng dụng bị lệch hoặc không khoẻ |
+| Độ trễ quyết định, tỉ lệ từ chối của OPA | Một thay đổi chính sách xấu |
+| Target Prometheus `up == 0`, `notifications_failed_total` của Alertmanager | Chính hệ thống giám sát |
+
+### 6.4 Pipeline exporter (phase 3)
+
+Riêng Airflow không nói được "DAG này không tiến thêm trong 6 giờ". Một dịch vụ nhỏ (`aml-pipeline-exporter`, Python, một Deployment trong `monitoring`, danh tính Airflow chỉ đọc, cache 30 giây) đọc REST API của Airflow và xuất:
+
+| Metric | Nhãn | Ý nghĩa |
+|---|---|---|
+| `aml_dag_paused` | `dag_id` | 1 khi DAG đang tạm dừng (cảnh báo bỏ qua DAG tạm dừng) |
+| `aml_dag_runs` | `dag_id`, `state` | Số run theo trạng thái (success, running, failed, queued) |
+| `aml_dag_last_success_timestamp` | `dag_id` | Thời điểm run gần nhất thành công |
+| `aml_dag_oldest_running_seconds` | `dag_id` | Tuổi của run đang chạy lâu nhất |
+| `aml_dag_unfinished_tasks` | `dag_id`, `state` | Task ở `queued`, `running`, `restarting`, `scheduled` (các trạng thái làm scheduler crash khi pod của chúng đã chết) |
+
+Phạm vi: bốn DAG silver trước (`silver_transaction_*`, `silver_daily_*`), rồi các DAG khác. Đây là mã mới và cần test, PR và image; giữ ở khoảng 150 dòng.
+
+### 6.5 P3: chỉ để tinh chỉnh (dashboard, không phải cảnh báo)
+
+Thời gian chạy theo ngày và theo variant; dữ liệu ghi mỗi ngày (mức tăng bucket MinIO); bộ nhớ executor; tuổi image; tỉ lệ qua của cổng chất lượng theo thời gian (cần bảng tổng hợp `dq_result` mà tài liệu 08 dự định xuất sang Postgres; trước đó, task lỗi là tín hiệu); số ngày còn lại đến khi chứng chỉ `aml-local-tls` hết hạn.
+
+## 7. Cảnh báo, theo thứ tự quan trọng
+
+Mức nghiêm trọng quyết định kênh (tài liệu 13, bước 6 và mục 5): **critical** = tin nhắn có âm báo ngay; **warning** = tin nhắn im lặng, gộp nhóm; **info** = chỉ trên dashboard. `for` là thời gian điều kiện phải giữ nguyên, để một lần khởi động lại không gây báo động.
+
+Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì xác nhận tên trước.
+
+### 7.1 Critical (báo ngay)
+
+| Id | Cảnh báo | Điều kiện (PromQL) | For | Việc cần làm |
+|---|---|---|---|---|
+| A01 | NodeDiskPressure | `kube_node_status_condition{condition="DiskPressure",status="true"} == 1` | 1m | Pod đang bị đuổi. Giải phóng đĩa ngay (runbook R1); tạm dừng DAG IBM |
+| A02 | VmDiskLow | `node_filesystem_avail_bytes{device="/dev/vda1"} / node_filesystem_size_bytes{device="/dev/vda1"} < 0.18` | 5m | Đuổi pod bắt đầu ở 0,15. Tạm dừng IBM, giải phóng chỗ (R1) |
+| A03 | HostDiskLow | `node_filesystem_avail_bytes{mountpoint="/"} < 20e9` của máy tính | 5m | `Docker.raw` có thể làm đầy đĩa máy tính. Tạm dừng IBM; giải phóng chỗ trên `/` (R1) |
+| A04 | AirflowSchedulerDown | `kube_deployment_status_replicas_available{deployment="airflow-scheduler"} < 1`, hoặc bộ đếm heartbeat không tăng trong 5 phút | 3m | Tìm task còn `running` mà pod đã chết (R2) |
+| A05 | AirflowTaskFailed | tăng của `ti_failures` > 0 trong 15 phút, theo từng DAG | 0m | Một ngày lỗi và DAG có thể dừng. Đọc log; xoá SparkApplication cùng tên trước (R3) |
+| A06 | SparkPoolStalled | số slot trống của pool `spark` `== 0` và không có driver Spark nào ở pha Running | 20m | Một task giữ slot với pod đã chết (R2) |
+| A07 | PodCrashLooping | `kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",namespace=~"aml\|platform\|argocd"} == 1` | 5m | Đọc log của pod (R4) |
+| A08 | PodEvicted | `sum(kube_pod_status_reason{reason="Evicted"}) > 0` | 5m | Áp lực đĩa hoặc bộ nhớ (R1) |
+| A09 | DependencyDown | `kube_deployment_status_replicas_available{deployment=~"unitycatalog-server\|opa\|keycloak"} < 1` hoặc StatefulSet `postgres` sẵn sàng `< 1` hoặc StatefulSet `minio` sẵn sàng `< 2` (ba pod; mất một là cảnh báo warning `MinioDegraded`) | 3m | Job cần các thành phần này để khởi động (R5) |
+| A10 | PipelineStalled | `time() - aml_dag_last_success_timestamp{dag_id=~"silver_.*"} > 6*3600 and aml_dag_paused == 0` | 10m | Một DAG không tiến thêm trong 6 giờ (R6) |
+| A11 | MonitoringBroken | `up == 0` của các target Prometheus trong `monitoring`, hoặc `increase(alertmanager_notifications_failed_total{integration="telegram"}[15m]) > 0` | 5m | Nếu Telegram lỗi thì không ai được báo: sửa trước (tài liệu 13, mục 8) |
+
+### 7.2 Warning (tin nhắn im lặng)
+
+| Id | Cảnh báo | Điều kiện | For | Ghi chú |
+|---|---|---|---|---|
+| W01 | VmDiskWarn | Chỗ trống đĩa máy ảo dưới 25% (khoảng 57 GB trên 228 GB) | 15m | Với khoảng 1,15 GB mỗi ngày IBM, 25% chỉ đủ cho dưới 25 ngày |
+| W02 | VmDiskWillFill | `predict_linear(node_filesystem_avail_bytes{device="/dev/vda1"}[6h], 24*3600) < 0.15 * node_filesystem_size_bytes{device="/dev/vda1"}` | 30m | Sẽ chạm ngưỡng trong vòng 24 giờ |
+| W03 | HostDiskWarn | `/` của máy tính còn dưới 40 GB | 15m | |
+| W04 | SparkJobSlow | một driver chạy quá 15 phút (`time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"} > 900`) | 0m | Một ngày thường mất 2,5 đến 4 phút; các ngày IBM lớn chưa được thử |
+| W05 | PodRestarting | `increase(kube_pod_container_status_restarts_total{namespace=~"aml\|platform"}[30m]) > 3` | 0m | |
+| W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | Một job Spark xin 11,2 GiB |
+| W07 | ContainerOOMKilled | `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1` | 0m | Tăng `driver_memory` hoặc `executor_memory` của DAG đó |
+| W08 | ArgoAppUnhealthy | `argocd_app_info{health_status!="Healthy"} == 1` hoặc `sync_status="OutOfSync"` | 15m | |
+| W09 | MinIOCapacityLow | dung lượng trống khả dụng dưới 20% | 15m | |
+| W10 | DagImportErrors | số lỗi nạp DAG của Airflow > 0 | 5m | Một DAG đã merge mà không phân tích được |
+| W11 | OpaDenySpike | tốc độ từ chối của OPA gấp 5 lần giờ trước | 10m | Một thay đổi chính sách hoặc một cuộc tấn công |
+
+### 7.3 Info (dashboard, không có tin nhắn)
+
+Xu hướng thời gian chạy và lượng dữ liệu mỗi ngày; tuổi image; hạn chứng chỉ; cảnh báo `Watchdog` luôn bật (nó chứng minh chuỗi hoạt động; Alertmanager gửi nó đi đâu cũng không, hoặc mỗi ngày một lần lúc 09:00 như tin "còn sống" nếu chủ dự án muốn).
+
+### 7.4 Ức chế (để một nguyên nhân không gửi hai mươi tin)
+
+| Nếu cảnh báo này bật | Thì im lặng các cảnh báo này |
+|---|---|
+| A01 hoặc A02 hoặc A03 (đĩa) | A07, A08, A09, W05, W07 và mọi cảnh báo Spark |
+| A04 (scheduler ngừng) | A05, A06, A10 |
+| A09 cho MinIO hoặc Keycloak | A05 |
+| A11 (giám sát hỏng) | không gì cả |
+
+## 8. Dashboard (Grafana, cấp từ Git)
+
+| # | Dashboard | Các panel |
+|---|---|---|
+| 1 | **Nền tảng và đĩa** | % và byte trống của đĩa máy ảo kèm vạch 15%; đĩa máy tính; bộ nhớ node; pod theo trạng thái mỗi namespace; số pod Evicted |
+| 2 | **Tiến độ pipeline** | với mỗi DAG silver: run theo trạng thái, số ngày đã xong trên tổng, lần thành công gần nhất, ước tính lúc xong; task lỗi; slot của pool `spark` |
+| 3 | **Job Spark** | thời gian chạy driver theo ngày, đang chạy, lỗi, OOM, bộ nhớ executor |
+| 4 | **Lưu trữ** | dung lượng trống MinIO, byte mỗi bucket, mức tăng mỗi ngày, dự báo đến ngưỡng đuổi pod |
+| 5 | **Dịch vụ** | heartbeat scheduler Airflow, Unity Catalog, Keycloak, Postgres, độ trễ OPA, sức khoẻ Argo CD |
+| 6 | **Sức khoẻ giám sát** | target đang chạy, thông báo và lỗi của Alertmanager, cảnh báo đang bật, lịch sử cảnh báo |
+
+## 9. Các phase
+
+Mỗi phase kết thúc bằng một **phép thử mà chủ dự án xem được**. Mỗi thay đổi đến cụm chỉ qua pull request, merge và Argo CD (quy tắc của chủ dự án); chủ dự án duyệt từng lần merge.
+
+| Phase | Sản phẩm | Tệp | Phép thử (nghiệm thu) | Hoàn tác |
+|---|---|---|---|---|
+| 0 (không đổi cụm) | Các quyết định (mục 11); bot Telegram và chat (tài liệu 13, bước 1 đến 4) | không | Một tin thử đến Telegram | xoá bot |
+| 1 (làm cùng phase 2 trong một pull request, vì Secret chứa token Telegram đã có) | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter trong `monitoring`; dashboard 1 (dashboard 6 là các dashboard Prometheus và Alertmanager có sẵn của chart); quy tắc đĩa máy ảo A01, A02, W01, W02; nối Telegram; các quy tắc hạ tầng A04, A07, A08, A09, W05, W06, W07 (`rules-disk.yaml`, `rules-platform.yaml`) | `deploy/argocd/bootstrap/project.yaml` (bằng tay), `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` | Mọi target `up`; % trống của máy ảo trên dashboard bằng `df` trong `minio-0`; vào được Grafana | xoá Application (CRD còn lại; xoá bằng tay) |
+| 2 | Nối Telegram (tài liệu 13, bước 5 đến 9); các quy tắc hạ tầng A04, A07, A08, A09, W05, W06, W07 và các ức chế | `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/rules/` | Các bài diễn tập ở mục 10 gửi đúng tin | gỡ receiver |
+| 3 | Bật `statsd` của Airflow; metric của MinIO, Spark Operator, Argo CD, OPA, Keycloak; pipeline exporter; các quy tắc pipeline A05, A06, A10, W04, W08 đến W11; dashboard 2 đến 5 | `deploy/values/airflow/values.yaml`, `deploy/values/minio/values.yaml`, chart của các thành phần khác, `monitoring/aml-pipeline-exporter/`, workflow image | Một DAG cố ý lỗi bật A05; dashboard hiện số ngày đã xong của bốn DAG silver | tắt tuỳ chọn |
+| 4 | Đĩa máy tính: `node_exporter` trên máy chủ và kích thước `Docker.raw`; A03, W03 | một unit systemd (chủ dự án, cần `sudo`), cấu hình scrape của Prometheus | % trống của `/` trên dashboard bằng `df` trên máy chủ | `systemctl disable` |
+| 5 | Hai tuần tinh chỉnh: ngưỡng, `for`, silence; một trang runbook cho mỗi cảnh báo (R1 đến R6 bên dưới) | `docs/` | Một tuần không có cảnh báo nào bật mà không có nguyên nhân thật | |
+
+Làm phase 1 trước và làm riêng: nó cho cảnh báo đĩa máy ảo, thứ sẽ tiết kiệm nhiều thời gian nhất.
+
+## 10. Diễn tập (cách an toàn để chứng minh một cảnh báo hoạt động)
+
+Chạy khi chủ dự án đang xem và không có job lớn nào chạy. Không bài nào xoá dữ liệu.
+
+| Cảnh báo | Diễn tập | Kết quả mong đợi |
+|---|---|---|
+| bất kỳ | Gửi một cảnh báo thử vào Alertmanager (tài liệu 13, bước 8) | Một tin Telegram |
+| A04 | `kubectl -n aml scale deploy/airflow-scheduler --replicas=0`, chờ 5 phút, scale lại | A04 bật rồi tắt |
+| A05 | Chạy một DAG thoát với lỗi | A05 cho DAG đó |
+| A07 | Một pod có image thoát ngay (trong namespace thử) | A07 |
+| A02 | Không diễn tập bằng cách làm đầy đĩa. Hạ ngưỡng một phút trong một quy tắc thử | A02 bật |
+
+## 11. Các quyết định thuộc về chủ dự án
+
+1. **Chat:** chat riêng với bot, hay một nhóm có bot (nhóm cho phép người thứ hai và các topic). Tài liệu 13 nêu cả hai.
+2. **Giờ yên tĩnh:** có tắt cảnh báo warning ban đêm không (quy tắc và `time_intervals` ở tài liệu 13).
+3. **Ai cần `sudo`:** phase 4 (`node_exporter` trên máy chủ) do chủ dự án chạy.
+4. **Thời gian lưu:** 7 ngày và 2 GB là phỏng đoán cho node này; chỉ tăng khi đĩa máy ảo cho phép.
+5. **Đăng nhập Keycloak cho Grafana:** phase 3 hoặc sau; trước đó mật khẩu admin là cửa duy nhất và Grafana chỉ vào được trên máy tính.
+
+## 12. Các dòng runbook (mỗi cái một trang, viết ở phase 5)
+
+| Id | Vấn đề | Việc đầu tiên |
+|---|---|---|
+| R1 | Đĩa thấp hoặc áp lực đĩa | Tạm dừng DAG giao dịch IBM; liệt kê cái gì đã lớn (`du` trong MinIO, kích thước `Docker.raw`); giải phóng log và các tệp Delta cũ (chủ dự án duyệt từng lần xoá); tăng giới hạn đĩa Docker; sau khi dừng Docker thì thu gọn `Docker.raw` |
+| R2 | Scheduler crash hoặc một task giữ pool | Tìm các task ở `queued`, `running`, `restarting` mà pod đã mất; đặt trạng thái của chúng về trống trong cơ sở dữ liệu Airflow (không dùng `tasks clear` vì nó thành `restarting`); xoá SparkApplication `FAILED` cũ cùng tên; khởi động lại pod scheduler |
+| R3 | Một ngày lỗi | Đọc log driver (Spark History Server); xoá SparkApplication `FAILED` của ngày đó; xoá trạng thái task; ngày đó tự ghi đè |
+| R4 | Crash lặp | `kubectl describe` và log của lần chạy trước; kiểm tra đĩa, bộ nhớ, Secret bị thiếu |
+| R5 | Một phụ thuộc ngừng chạy | Chờ vài phút sau khi khởi động lại (Keycloak và Postgres chậm); một job khởi động trước đó lỗi với lỗi kết nối và phải chạy lại |
+| R6 | Một DAG đứng | DAG có đang tạm dừng không? Pool có đầy không? Cảm biến có đang chờ DAG giao dịch không? Có run tay nào chặn run theo lịch của cùng ngày không? |
+
+## 13. Chưa kiểm chứng
+
+| Mục | Hậu quả nếu sai | Cách kiểm tra |
+|---|---|---|
+| Node-exporter trong máy ảo Docker Desktop báo `/dev/vda1` với các điểm gắn nêu trên | A01 đến A03 đọc nhầm đĩa | Mở `/metrics` của node-exporter ở phase 1 |
+| Bản ánh xạ statsd của chart Airflow cho `ti_failures`, heartbeat và slot của pool đúng tên dùng ở đây | Quy tắc A04 đến A06 không bao giờ bật | Bật `statsd` và đọc `/metrics` ở phase 3 |
+| Chart Spark Operator xuất metric SparkApplication với một giá trị trong phiên bản chart này | W04 và A06 dùng metric của pod thay thế | Đọc values của chart ở phase 3 |
+| Tên metric của MinIO trong phiên bản chart này (5.4.0) | A09 và W09 | Đọc `/minio/v2/metrics/cluster` ở phase 3 |
+| Prometheus vừa trong 1 Gi với số chuỗi của stack này | Prometheus bị OOM | Đo sau phase 1 |
+| Máy chủ lấy được từ máy ảo (một địa chỉ host) | A03 và W03 | Phase 4 |
+| ~~Alertmanager 0.26 trở lên có trong phiên bản chart đã chọn~~ **Đã kiểm tra 21/12/2026:** chart 96.9.1 dùng Alertmanager v0.35.1, có `bot_token_file` và `chat_id_file` | | |
