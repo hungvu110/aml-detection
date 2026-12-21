@@ -482,7 +482,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(rate(minio_s3_requests_errors_total[5m]))",
+              "expr": "sum(rate(minio_s3_requests_errors_total[5m])) - sum(rate(minio_s3_requests_4xx_errors_total[5m]))",
               "legendFormat": "server errors (5xx)"
             },
             {
@@ -513,7 +513,7 @@ data:
               ]
             }
           },
-          "description": "The alert MinioS3Errors is at 0.1 per second."
+          "description": "The 4xx answers are mostly HEAD of keys that do not exist (404): normal for Delta and S3A. The alert MinioS3Errors is on the 5xx line (0.1 per second)."
         },
         {
           "id": 11,
