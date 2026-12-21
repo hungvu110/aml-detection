@@ -58,13 +58,13 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Pod | Request / limit (memory) | Note |
 |---|---|---|
 | Prometheus | 512 Mi / 1 Gi | `retention: 7d`, `retentionSize: 2GB`, scrape interval 30 s, one replica |
-| Grafana | 128 Mi / 256 Mi | provisioned from ConfigMaps; no persistent volume |
+| Grafana, with its two sidecars | 256 Mi / 640 Mi (Grafana 128/256, each sidecar 64/192) | provisioned from ConfigMaps; no persistent volume. The sidecars load the 28 dashboard ConfigMaps of the chart: 64 Mi was OOMKilled on the first sync |
 | Alertmanager | 32 Mi / 64 Mi | |
 | Operator | 64 Mi / 128 Mi | |
 | kube-state-metrics | 64 Mi / 128 Mi | |
 | node-exporter | 16 Mi / 64 Mi | one pod (one node) |
 | Pipeline exporter (phase 3) | 32 Mi / 64 Mi | |
-| **Total** | **about 0.9 GiB requested, 1.7 GiB limits** | **Estimate, not measured**; measure after phase 1 and adjust |
+| **Total** | **about 1.0 GiB requested, 2.1 GiB limits** | **Estimate, not measured**; measure after phase 1 and adjust |
 
 **Disk:** the VM disk is the scarce resource (20 and 21 Dec). Prometheus gets a 3 GiB volume with a 2 GB size cap, so it cannot grow. The alert on the VM disk (A02) is the first rule written.
 

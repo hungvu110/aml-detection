@@ -66,6 +66,8 @@ defaultRules:
 
 # ---- the operator: no admission webhook and no certificate job (one operator, one node; fewer moving parts under Argo CD)
 prometheusOperator:
+  kubeletService:
+    namespace: monitoring            # must be the same namespace as `kubelet.namespace` above, or the kubelet has no endpoints and no cAdvisor metrics
   admissionWebhooks:
     enabled: false
   tls:
@@ -174,9 +176,9 @@ grafana:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 256Mi}
   sidecar:
-    resources:
-      requests: {cpu: 10m, memory: 32Mi}
-      limits: {memory: 64Mi}
+    resources:                       # two sidecars (dashboards, datasources); 64 Mi was OOMKilled on the first sync (21 Dec 2026)
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 192Mi}
 
 kube-state-metrics:
   resources:
@@ -184,6 +186,8 @@ kube-state-metrics:
     limits: {memory: 128Mi}
 
 prometheus-node-exporter:
+  hostRootFsMount:
+    mountPropagation: ""             # the chart default HostToContainer makes the container fail on Docker Desktop: "path / is mounted on / but it is not a shared or slave mount"
   resources:
     requests: {cpu: 10m, memory: 16Mi}
     limits: {memory: 64Mi}
