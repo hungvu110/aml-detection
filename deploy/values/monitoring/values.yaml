@@ -162,8 +162,23 @@ alertmanager:
       {{- end }}
 
 # ---- Grafana: the admin login comes from a Secret; the dashboards are in Git (ConfigMaps with the label grafana_dashboard), so no volume.
-# Reached with `kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80` (an Ingress and the Keycloak login come in phase 3).
+# Reached at https://grafana.platform.localhost (Traefik, the wildcard Secret aml-local-tls made by deploy/scripts/create-tls.sh in this namespace),
+# or with `kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80`. The Keycloak login comes in phase 3 (docs/eng/12).
 grafana:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    hosts: [grafana.platform.localhost]
+    path: /
+    tls:
+      - secretName: aml-local-tls
+        hosts: [grafana.platform.localhost]
+  grafana.ini:
+    server:
+      domain: grafana.platform.localhost
+      root_url: https://grafana.platform.localhost
   testFramework:
     enabled: false                       # the chart's test Pod is a Helm `test` hook, which Argo CD does not run
   admin:

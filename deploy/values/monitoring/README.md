@@ -22,7 +22,8 @@ Read the Grafana password when you need it, without printing it to a shared scre
 
 ## Reaching the tools
 
-Nothing is exposed outside the laptop. Use port-forward:
+Grafana: **https://grafana.platform.localhost** (Traefik; the wildcard certificate of the local CA, so import `~/.config/aml/tls/ca.crt` in the browser once, as for the other hosts). Sign in as `admin`; the password is in the Secret `grafana-admin` (command above). The Keycloak login comes in phase 3.
+Prometheus and Alertmanager are not exposed; use port-forward (Grafana too, if the ingress is down):
 
 ```bash
 kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80                              # Grafana  http://localhost:3000  (user admin)
