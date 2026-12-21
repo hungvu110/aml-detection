@@ -152,13 +152,19 @@ alertmanager:
   templateFiles:
     aml.tmpl: |-
       {{ define "aml.telegram.message" -}}
-      {{ if eq .Status "firing" }}{{ if eq (index .Alerts 0).Labels.severity "critical" }}🔴{{ else }}🟠{{ end }}{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b> ({{ .Alerts.Firing | len }} firing)
-      {{ range .Alerts }}
-      <b>{{ .Labels.alertname }}</b> [{{ .Labels.severity }}]
+      {{ if .Alerts.Firing -}}
+      {{ $sev := (index .Alerts.Firing 0).Labels.severity -}}
+      {{ if eq $sev "critical" }}🔴 <b>CRITICAL</b>{{ else if eq $sev "warning" }}🟠 <b>WARNING</b>{{ else }}🔵 <b>{{ $sev | toUpper }}</b>{{ end }}{{ if gt (len .Alerts.Firing) 1 }} · {{ len .Alerts.Firing }} alerts{{ end }}
+      {{ range .Alerts.Firing }}
+      <b>{{ .Labels.alertname }}</b>
       {{ .Annotations.summary }}
-      {{ if .Annotations.description }}{{ .Annotations.description }}{{ end }}
-      {{ if .Annotations.runbook }}Runbook: {{ .Annotations.runbook }}{{ end }}
-      {{ end }}
+      {{ if .Annotations.description }}{{ .Annotations.description }}
+      {{ end }}{{ if .Annotations.action }}👉 {{ .Annotations.action }}
+      {{ end }}{{ end }}{{ end }}
+      {{- if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+      {{ end }}✅ <b>RESOLVED</b>{{ if gt (len .Alerts.Resolved) 1 }} · {{ len .Alerts.Resolved }} alerts{{ end }}
+      {{ range .Alerts.Resolved }}• {{ .Labels.alertname }}: {{ .Annotations.summary }}
+      {{ end }}{{ end }}
       {{- end }}
 
 # ---- Grafana: the admin login comes from a Secret; the dashboards are in Git (ConfigMaps with the label grafana_dashboard), so no volume.
