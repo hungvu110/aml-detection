@@ -58,13 +58,13 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Pod | Request / limit (bộ nhớ) | Ghi chú |
 |---|---|---|
 | Prometheus | 512 Mi / 1 Gi | `retention: 7d`, `retentionSize: 2GB`, chu kỳ lấy mẫu 30 giây, một bản |
-| Grafana | 128 Mi / 256 Mi | cấp từ ConfigMap; không có volume bền |
+| Grafana, kèm hai sidecar | 256 Mi / 640 Mi (Grafana 128/256, mỗi sidecar 64/192) | cấp từ ConfigMap; không có volume bền. Các sidecar nạp 28 ConfigMap dashboard của chart: 64 Mi đã bị OOMKilled ở lần đồng bộ đầu |
 | Alertmanager | 32 Mi / 64 Mi | |
 | Operator | 64 Mi / 128 Mi | |
 | kube-state-metrics | 64 Mi / 128 Mi | |
 | node-exporter | 16 Mi / 64 Mi | một pod (một node) |
 | Pipeline exporter (phase 3) | 32 Mi / 64 Mi | |
-| **Tổng** | **khoảng 0,9 GiB request, 1,7 GiB limit** | **Ước tính, chưa đo**; đo sau phase 1 và chỉnh lại |
+| **Tổng** | **khoảng 1,0 GiB request, 2,1 GiB limit** | **Ước tính, chưa đo**; đo sau phase 1 và chỉnh lại |
 
 **Đĩa:** đĩa của máy ảo là tài nguyên khan hiếm (20 và 21/12). Prometheus được cấp volume 3 GiB với trần 2 GB, nên không phình thêm được. Cảnh báo đĩa máy ảo (A02) là quy tắc đầu tiên được viết.
 
