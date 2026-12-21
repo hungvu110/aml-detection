@@ -1,0 +1,82 @@
+# Alert rules about the platform itself, from kube-state-metrics and node-exporter only (docs/eng/12, section 7: A04, A07, A08, A09, W05, W06, W07).
+# The rules that need Airflow, Spark or MinIO metrics (A05, A06, A10, W04, W09 and the rest) come in phase 3, when those metrics exist.
+# Names checked on the cluster on 21 Dec 2026: deployments airflow-scheduler, opa, unitycatalog-server (aml), keycloak (platform);
+# statefulsets minio (3 pods, aml) and postgres (platform).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-platform
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-platform
+      rules:
+        - alert: AirflowSchedulerDown
+          expr: kube_deployment_status_replicas_available{namespace="aml",deployment="airflow-scheduler"} < 1
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: "The Airflow scheduler is not running"
+            description: "No DAG is scheduled. Look for a task left running, restarting or queued while its pod is dead (R2)."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R2"
+        - alert: PodCrashLooping
+          expr: kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",namespace=~"aml|platform|argocd|monitoring|spark-operator"} == 1
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "Pod {{ $labels.pod }} is in CrashLoopBackOff"
+            description: "Container {{ $labels.container }} of {{ $labels.namespace }}/{{ $labels.pod }} keeps crashing. Read its log and the previous log."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: PodEvicted
+          expr: sum(kube_pod_status_reason{reason="Evicted"}) > 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $value }} evicted pod(s) in the cluster"
+            description: "The kubelet evicted pods: disk or memory pressure. Check the disk first (R1). Dead pods stay listed until they are deleted."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: DependencyDown
+          expr: >-
+            (kube_deployment_status_replicas_available{namespace=~"aml|platform",deployment=~"unitycatalog-server|opa|keycloak"} < 1)
+            or
+            (kube_statefulset_status_replicas_ready{namespace="platform",statefulset="postgres"} < 1)
+            or
+            (kube_statefulset_status_replicas_ready{namespace="aml",statefulset="minio"} < 2)
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: "A service that the jobs need is down"
+            description: "{{ $labels.namespace }}/{{ $labels.deployment }}{{ $labels.statefulset }} is not ready. A Spark job cannot start without Unity Catalog, Keycloak, OPA, MinIO and Postgres."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: PodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"aml|platform"}[30m]) > 3
+          labels: {severity: warning}
+          annotations:
+            summary: "Container {{ $labels.container }} of {{ $labels.pod }} restarted {{ $value | humanize }} times in 30 minutes"
+            description: "A service that restarts quietly: read its log and `kubectl describe` the pod."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: MinioDegraded
+          expr: kube_statefulset_status_replicas_ready{namespace="aml",statefulset="minio"} < 3
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "MinIO has fewer than 3 ready pods"
+            description: "{{ $value }} of 3 MinIO pods are ready. The data is still served with 2 (critical below that: DependencyDown)."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: NodeMemoryLow
+          expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Node memory under 10% available"
+            description: "{{ $value | humanizePercentage }} of the memory is available. A Spark job asks for 11.2 GiB."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: ContainerOOMKilled
+          expr: kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"aml|platform|monitoring"} == 1
+          labels: {severity: warning}
+          annotations:
+            summary: "Container {{ $labels.container }} of {{ $labels.pod }} was killed for lack of memory"
+            description: "For a Spark job raise driver_memory or executor_memory of its DAG (dags/aml_common/silver_dag.py); for a service raise its memory limit."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"

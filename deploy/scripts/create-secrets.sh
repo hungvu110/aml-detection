@@ -5,10 +5,11 @@
 #             the database password, OAuth client and token-signing key of Unity Catalog
 #   platform  PostgreSQL passwords, Keycloak admin, the passwords of the realm users, the secrets of the realm clients
 #   argocd    the client secret that Argo CD uses to sign in through Keycloak
+#   monitoring the admin login of Grafana (the Telegram token of Alertmanager is made by hand: docs/eng/13, step 5)
 # A client secret is made once, in `platform` (Keycloak imports it into the realm), and copied to the namespace of the application.
 # Idempotent: an existing key is never rotated, only missing keys are added. Nothing is printed.
 set -euo pipefail
-AML="${AML_NS:-aml}"; PLATFORM="${PLATFORM_NS:-platform}"; ARGOCD="${ARGOCD_NS:-argocd}"
+AML="${AML_NS:-aml}"; PLATFORM="${PLATFORM_NS:-platform}"; ARGOCD="${ARGOCD_NS:-argocd}"; MONITORING="${MONITORING_NS:-monitoring}"
 
 pw() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32; }
 
@@ -43,7 +44,12 @@ copy_key() {
   kubectl -n "$4" patch secret "$5" -p "{\"data\":{\"$6\":\"$val\"}}" >/dev/null
 }
 
-for ns in "$AML" "$PLATFORM" "$ARGOCD"; do kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns"; done
+for ns in "$AML" "$PLATFORM" "$ARGOCD" "$MONITORING"; do kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns"; done
+
+# ---- monitoring: the admin login of Grafana (the keys are the names the chart reads). The Telegram token is NOT made here: it comes
+# from BotFather and is created by hand (doc 13 step 5, Secret alertmanager-telegram with the keys bot_token and chat_id).
+kubectl -n "$MONITORING" get secret grafana-admin >/dev/null 2>&1 ||
+  kubectl -n "$MONITORING" create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(pw)" >/dev/null
 
 # ---- aml: MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
 kubectl -n "$AML" get secret minio-root >/dev/null 2>&1 ||
@@ -95,4 +101,4 @@ done
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 
-echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc)"
+echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc), $MONITORING (grafana-admin)"

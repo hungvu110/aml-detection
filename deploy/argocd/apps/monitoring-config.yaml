@@ -1,0 +1,24 @@
+# The alert rules and the dashboards of this repository (deploy/k8s/monitoring): PrometheusRule objects and Grafana dashboards as ConfigMaps.
+# Wave 8: after the Application monitoring, whose CRDs (PrometheusRule) and Grafana sidecar these need. Project platform.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-config
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "8"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/k8s/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true    # the CRD of PrometheusRule arrives with the Application monitoring

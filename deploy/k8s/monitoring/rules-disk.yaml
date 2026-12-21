@@ -1,0 +1,58 @@
+# Alert rules about the disks (docs/eng/12-aml-monitoring-plan-en.md, section 7: A01, A02, W01, W02, and a check that the metric exists).
+# The VM disk is /dev/vda1 (mounted at /var/lib, /var/lib/docker and /var/lib/kubelet inside the Docker Desktop VM). The kubelet evicts pods
+# under 15% free (imagefs.available), which is why the critical line is 18%. The label `device` is checked after the first sync (doc 12 s13):
+# the last rule fires when the metric is missing, so a wrong label cannot make these rules silently never fire.
+# The Prometheus of the chart selects rules by the label release=monitoring.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-disk
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-disk
+      rules:
+        - alert: NodeDiskPressure
+          expr: kube_node_status_condition{condition="DiskPressure",status="true"} == 1
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "The kubelet reports DiskPressure: pods are being evicted"
+            description: "Node {{ $labels.node }} has DiskPressure. Free disk at once and pause the transaction DAG of IBM."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: VmDiskLow
+          expr: min by (device) (node_filesystem_avail_bytes{device="/dev/vda1"} / node_filesystem_size_bytes{device="/dev/vda1"}) < 0.18
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "VM disk under 18% free"
+            description: "{{ $value | humanizePercentage }} free on {{ $labels.device }}. The kubelet evicts pods under 15%. Pause the IBM DAG and free space."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: VmDiskWarn
+          expr: min by (device) (node_filesystem_avail_bytes{device="/dev/vda1"} / node_filesystem_size_bytes{device="/dev/vda1"}) < 0.25
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "VM disk under 25% free"
+            description: "{{ $value | humanizePercentage }} free on {{ $labels.device }}. An IBM day writes about 1.15 GB on disk."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: VmDiskWillFill
+          expr: >-
+            min by (device) (predict_linear(node_filesystem_avail_bytes{device="/dev/vda1"}[6h], 24 * 3600))
+            < 0.15 * max by (device) (node_filesystem_size_bytes{device="/dev/vda1"})
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "VM disk will cross the eviction line within 24 hours"
+            description: "At the rate of the last 6 hours the free space of {{ $labels.device }} goes under 15% within a day."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: VmDiskMetricMissing
+          expr: absent(node_filesystem_avail_bytes{device="/dev/vda1"})
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "No disk metric for /dev/vda1: the disk rules cannot fire"
+            description: "node-exporter does not report the device /dev/vda1. Open its /metrics and fix the label in deploy/k8s/monitoring/rules-disk.yaml."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 13"

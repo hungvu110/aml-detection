@@ -23,6 +23,8 @@ The code that implements these documents is in the repo root (see the top-level 
 | `vi/08-aml-data-architecture-vi.md` | Kiến trúc dữ liệu tổng thể: ingestion (replayer), xử lý, lưu trữ, serving, MLOps, phân quyền, governance + chất lượng (DataHub, GX), giám sát Spark (History Server), ngân sách RAM |
 | `vi/09-aml-data-generation-plan-vi.md` | Kế hoạch sinh dữ liệu nguồn cho coding agent: AMLGentex, IBM, OpenSanctions, cấy tên, replayer, bộ kiểm thử nghiệm thu |
 | `vi/11-aml-source-data-vi.md` | Dữ liệu nguồn: schema và dòng mẫu của từng nguồn (chỉ có tiếng Việt) |
+| `vi/12-aml-monitoring-plan-vi.md` | Kế hoạch giám sát: Prometheus, Grafana, Alertmanager; metric và cảnh báo xếp theo mức quan trọng, dashboard, các phase, diễn tập, runbook (kế hoạch, chưa dựng) |
+| `vi/13-aml-telegram-alerting-guide-vi.md` | Hướng dẫn từng bước đưa cảnh báo lên Telegram: bot, chat id, Secret, cấu hình Alertmanager, thử, xử lý sự cố |
 | `vi/AML_data_model_VI.xlsx` | 5 sheet: đọc trước, catalog & schema, bảng & grain (61 bảng, kèm cột đếm), từ điển 531 dòng, schema nguồn |
 
 ## English
@@ -36,6 +38,8 @@ The code that implements these documents is in the repo root (see the top-level 
 | `eng/08-aml-data-architecture-en.md` | Overall data architecture: ingestion (replayer), processing, storage, serving, MLOps, access control, governance + quality (DataHub, GX, ODCS), Spark monitoring (History Server), RAM budget |
 | `eng/09-aml-data-generation-plan-en.md` | Source data generation plan for a coding agent: AMLGentex, IBM, OpenSanctions, name planting, replayer, acceptance tests |
 | `eng/10-handoff-spark-ingestion-en.md` | Handoff for a new working session: what runs today and everything needed to build the Spark job that loads `aml-landing` into `bronze` (English only) |
+| `eng/12-aml-monitoring-plan-en.md` | Monitoring plan: Prometheus, Grafana, Alertmanager; metrics and alerts by importance, dashboards, phases, drills, runbook lines (a plan, not built yet) |
+| `eng/13-aml-telegram-alerting-guide-en.md` | Step-by-step guide to send alerts to Telegram: bot, chat id, Secret, Alertmanager config, test, troubleshooting |
 | `eng/AML_data_model_EN.xlsx` | The same 5 sheets, in English (531 dictionary rows) |
 
 Document numbers are the same in both languages (02 use cases, 03 data model, …); cross-references use these numbers. The English documents use their own diagrams, with labels in English (`*-en.png`).

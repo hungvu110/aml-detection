@@ -14,11 +14,13 @@ spec:
     - https://traefik.github.io/charts
     - https://argoproj.github.io/argo-helm
     - https://kubeflow.github.io/spark-operator
+    - https://prometheus-community.github.io/helm-charts   # kube-prometheus-stack (docs 12 and 13)
   destinations:
     - { server: https://kubernetes.default.svc, namespace: argocd }
     - { server: https://kubernetes.default.svc, namespace: ingress }
     - { server: https://kubernetes.default.svc, namespace: platform }
     - { server: https://kubernetes.default.svc, namespace: spark-operator }
+    - { server: https://kubernetes.default.svc, namespace: monitoring }
     # The Spark Operator creates the ServiceAccount and Role of the Spark drivers inside the AML namespace, so the platform may write
     # there; the project aml may not write into platform. Do not add more project namespaces without a reason like this one.
     - { server: https://kubernetes.default.svc, namespace: aml }
