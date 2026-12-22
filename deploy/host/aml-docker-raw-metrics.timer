@@ -1,0 +1,10 @@
+[Unit]
+Description=Every minute: size of the Docker Desktop disk image
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

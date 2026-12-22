@@ -169,7 +169,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 |---|---|---|---|---|
 | A01 | NodeDiskPressure | `kube_node_status_condition{condition="DiskPressure",status="true"} == 1` | 1m | Pods are being evicted. Free disk at once (runbook R1); pause the IBM DAG |
 | A02 | VmDiskLow | `node_filesystem_avail_bytes{device="/dev/vda1"} / node_filesystem_size_bytes{device="/dev/vda1"} < 0.18` | 5m | Eviction starts at 0.15. Pause IBM, free space (R1) |
-| A03 | HostDiskLow | laptop `node_filesystem_avail_bytes{mountpoint="/"} < 20e9` | 5m | `Docker.raw` may fill the laptop disk. Pause IBM; free space on `/` (R1) |
+| A03 | HostDiskLow | laptop `node_filesystem_avail_bytes{job="host-node", mountpoint="/"} < 25e9` | 5m | `Docker.raw` may fill the laptop disk. Pause IBM; free space on `/` (R1) |
 | A04 | AirflowSchedulerDown | `kube_deployment_status_replicas_available{deployment="airflow-scheduler"} < 1`, or the heartbeat counter does not grow for 5m | 3m | Look for a task left `running` with a dead pod (R2) |
 | A05 | AirflowTaskFailed | increase of `ti_failures` > 0 over 15 minutes, per DAG | 0m | A day failed and the DAG may stop. Read the log; delete the SparkApplication of that name first (R3) |
 | A06 | SparkPoolStalled | pool `spark` open slots `== 0` and no Spark driver in phase Running | 20m | A task holds the slot with a dead pod (R2) |
@@ -185,7 +185,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 |---|---|---|---|---|
 | W01 | VmDiskWarn | VM free space below 25% (about 57 GB of 228 GB) | 15m | At about 1.15 GB a day per IBM day, 25% leaves room for fewer than 25 days |
 | W02 | VmDiskWillFill | `predict_linear(node_filesystem_avail_bytes{device="/dev/vda1"}[6h], 24*3600) < 0.15 * node_filesystem_size_bytes{device="/dev/vda1"}` | 30m | The line is crossed within 24 h |
-| W03 | HostDiskWarn | laptop `/` free below 40 GB | 15m | |
+| W03 | HostDiskWarn | laptop `/` free below 40 GB | 15m | Also `DockerRawSlack` (warning, 1h): `Docker.raw` holds more than 30 GB that the VM no longer uses: compact it (R1); and `HostMetricMissing` (warning, 15m): node_exporter on the host is not installed or not running |
 | W04 | SparkJobSlow | a driver running longer than 15 minutes (`time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"} > 900`) | 0m | A day is normally 2.5 to 4 minutes; the big IBM days are untested |
 | W05 | PodRestarting | `increase(kube_pod_container_status_restarts_total{namespace=~"aml\|platform"}[30m]) > 3` | 0m | |
 | W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | A Spark job asks for 11.2 GiB |
@@ -256,7 +256,7 @@ Each phase ends with a **test the owner can watch**. Each change reaches the clu
 | 1 (done together with phase 2 in one pull request, because the Secret of the Telegram token exists) | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter in `monitoring`; dashboard 1 (dashboard 6 is the stock Prometheus and Alertmanager dashboards of the chart); the VM disk rules A01, A02, W01, W02; Telegram wired in; the infrastructure rules A04, A07, A08, A09, W05, W06, W07 (`rules-disk.yaml`, `rules-platform.yaml`) | `deploy/argocd/bootstrap/project.yaml` (by hand), `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` | All targets `up`; the VM free % on the dashboard equals `df` inside `minio-0`; Grafana reachable | delete the Application (CRDs stay; remove them by hand) |
 | 2 | Telegram wired in (document 13, steps 5 to 9); the infrastructure rules A04, A07, A08, A09, W05, W06, W07 and the inhibitions | `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/rules/` | The drills in section 10 raise the right messages | remove the receiver |
 | 3 | Airflow `statsd` on; MinIO, Spark Operator, Argo CD, OPA, Keycloak metrics; the pipeline exporter; the pipeline rules A05, A06, A10, W04, W08 to W11; dashboards 2 to 5 | `deploy/values/airflow/values.yaml`, `deploy/values/minio/values.yaml`, charts of the others, `monitoring/aml-pipeline-exporter/`, image workflow | A DAG that fails on purpose raises A05; the dashboard shows the days done of the four silver DAGs | switch the option off |
-| 4 | Laptop disk: `node_exporter` on the host and the `Docker.raw` size; A03, W03 | a systemd unit (owner, needs `sudo`), a Prometheus scrape config | Free % of `/` on the dashboard equals `df` on the host | `systemctl disable` |
+| 4 | Laptop disk: `node_exporter` on the host (127.0.0.1:9100, collectors filesystem and textfile only) and the `Docker.raw` size (`aml_docker_raw_allocated_bytes`); A03, W03, `DockerRawSlack`, `HostMetricMissing` | `deploy/host/install-host-metrics.sh` (owner, `sudo`), `deploy/k8s/monitoring/monitors-host.yaml` (ScrapeConfig, target 192.168.65.2:9100), `rules-host.yaml` | Free space of `/` on the dashboard equals `df` on the host | `sudo systemctl disable --now aml-docker-raw-metrics.timer prometheus-node-exporter` |
 | 5 | Two weeks of tuning: thresholds, `for`, silences; one runbook page per alert (R1 to R6 below) | `docs/` | No alert fired without a real cause for a week | |
 
 Do phase 1 first and alone: it gives the VM disk alert, which is the one that would have saved the most time.
@@ -285,7 +285,7 @@ Run them when the owner is watching and no big job is running. None deletes data
 
 | Id | Problem | First actions |
 |---|---|---|
-| R1 | Disk low or pressure | Pause the transaction DAG of IBM; list what grew (`du` in MinIO, `Docker.raw` size); free logs and stale Delta files (the owner approves each deletion); raise the Docker disk limit; after a Docker stop, compact `Docker.raw` |
+| R1 | Disk low or pressure | Pause the IBM DAGs; list what grew (`du` in MinIO, size of `Docker.raw`); free logs and stale Delta files (the owner approves each deletion). **Do not raise the Docker disk limit**: `Docker.raw` is a sparse file that never gives blocks back (22 Dec 2026: 197 GiB on the laptop for 147 GB used in the VM, and `fstrim` inside the VM changed nothing), and lowering the limit deletes the whole disk image. To get the space back: pause the DAGs, wait for the running Spark job, stop Docker Desktop (`pgrep -a qemu` must print nothing), run `virt-sparsify --in-place ~/.docker/desktop/vms/0/data/Docker.raw` (package `libguestfs-tools`; it needs no extra space; 197 GiB became 145 GiB), start Docker again and follow the restart runbook. Do it when the alert `DockerRawSlack` fires or the laptop disk is under 30 GB free |
 | R2 | Scheduler crash or a task holding the pool | Find task instances in `queued`, `running`, `restarting` whose pod is gone; set their state to empty in the Airflow database (not `tasks clear`, which makes `restarting`); delete the stale `FAILED` SparkApplication of that name; restart the scheduler pod |
 | R3 | A day failed | Read the driver log (Spark History Server); delete the `FAILED` SparkApplication of the day; clear the task; the day replaces itself |
 | R4 | Crash loop | `kubectl describe` and the previous log; check disk, memory, a missing Secret |

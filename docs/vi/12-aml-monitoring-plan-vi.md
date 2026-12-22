@@ -169,7 +169,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 |---|---|---|---|---|
 | A01 | NodeDiskPressure | `kube_node_status_condition{condition="DiskPressure",status="true"} == 1` | 1m | Pod đang bị đuổi. Giải phóng đĩa ngay (runbook R1); tạm dừng DAG IBM |
 | A02 | VmDiskLow | `node_filesystem_avail_bytes{device="/dev/vda1"} / node_filesystem_size_bytes{device="/dev/vda1"} < 0.18` | 5m | Đuổi pod bắt đầu ở 0,15. Tạm dừng IBM, giải phóng chỗ (R1) |
-| A03 | HostDiskLow | `node_filesystem_avail_bytes{mountpoint="/"} < 20e9` của máy tính | 5m | `Docker.raw` có thể làm đầy đĩa máy tính. Tạm dừng IBM; giải phóng chỗ trên `/` (R1) |
+| A03 | HostDiskLow | laptop `node_filesystem_avail_bytes{job="host-node", mountpoint="/"} < 25e9` | 5m | `Docker.raw` có thể làm đầy đĩa máy chủ. Tạm dừng IBM; giải phóng chỗ trên `/` (R1) |
 | A04 | AirflowSchedulerDown | `kube_deployment_status_replicas_available{deployment="airflow-scheduler"} < 1`, hoặc bộ đếm heartbeat không tăng trong 5 phút | 3m | Tìm task còn `running` mà pod đã chết (R2) |
 | A05 | AirflowTaskFailed | tăng của `ti_failures` > 0 trong 15 phút, theo từng DAG | 0m | Một ngày lỗi và DAG có thể dừng. Đọc log; xoá SparkApplication cùng tên trước (R3) |
 | A06 | SparkPoolStalled | số slot trống của pool `spark` `== 0` và không có driver Spark nào ở pha Running | 20m | Một task giữ slot với pod đã chết (R2) |
@@ -185,7 +185,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 |---|---|---|---|---|
 | W01 | VmDiskWarn | Chỗ trống đĩa máy ảo dưới 25% (khoảng 57 GB trên 228 GB) | 15m | Với khoảng 1,15 GB mỗi ngày IBM, 25% chỉ đủ cho dưới 25 ngày |
 | W02 | VmDiskWillFill | `predict_linear(node_filesystem_avail_bytes{device="/dev/vda1"}[6h], 24*3600) < 0.15 * node_filesystem_size_bytes{device="/dev/vda1"}` | 30m | Sẽ chạm ngưỡng trong vòng 24 giờ |
-| W03 | HostDiskWarn | `/` của máy tính còn dưới 40 GB | 15m | |
+| W03 | HostDiskWarn | đĩa `/` máy chủ trống dưới 40 GB | 15m | Còn `DockerRawSlack` (warning, 1h): `Docker.raw` giữ hơn 30 GB mà VM không còn dùng: thu gọn (R1); và `HostMetricMissing` (warning, 15m): node_exporter trên máy chủ chưa cài hoặc không chạy |
 | W04 | SparkJobSlow | một driver chạy quá 15 phút (`time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"} > 900`) | 0m | Một ngày thường mất 2,5 đến 4 phút; các ngày IBM lớn chưa được thử |
 | W05 | PodRestarting | `increase(kube_pod_container_status_restarts_total{namespace=~"aml\|platform"}[30m]) > 3` | 0m | |
 | W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | Một job Spark xin 11,2 GiB |
@@ -256,7 +256,7 @@ Mỗi phase kết thúc bằng một **phép thử mà chủ dự án xem đư�
 | 1 (làm cùng phase 2 trong một pull request, vì Secret chứa token Telegram đã có) | Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter trong `monitoring`; dashboard 1 (dashboard 6 là các dashboard Prometheus và Alertmanager có sẵn của chart); quy tắc đĩa máy ảo A01, A02, W01, W02; nối Telegram; các quy tắc hạ tầng A04, A07, A08, A09, W05, W06, W07 (`rules-disk.yaml`, `rules-platform.yaml`) | `deploy/argocd/bootstrap/project.yaml` (bằng tay), `deploy/argocd/apps/monitoring.yaml`, `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/` | Mọi target `up`; % trống của máy ảo trên dashboard bằng `df` trong `minio-0`; vào được Grafana | xoá Application (CRD còn lại; xoá bằng tay) |
 | 2 | Nối Telegram (tài liệu 13, bước 5 đến 9); các quy tắc hạ tầng A04, A07, A08, A09, W05, W06, W07 và các ức chế | `deploy/values/monitoring/values.yaml`, `deploy/k8s/monitoring/rules/` | Các bài diễn tập ở mục 10 gửi đúng tin | gỡ receiver |
 | 3 | Bật `statsd` của Airflow; metric của MinIO, Spark Operator, Argo CD, OPA, Keycloak; pipeline exporter; các quy tắc pipeline A05, A06, A10, W04, W08 đến W11; dashboard 2 đến 5 | `deploy/values/airflow/values.yaml`, `deploy/values/minio/values.yaml`, chart của các thành phần khác, `monitoring/aml-pipeline-exporter/`, workflow image | Một DAG cố ý lỗi bật A05; dashboard hiện số ngày đã xong của bốn DAG silver | tắt tuỳ chọn |
-| 4 | Đĩa máy tính: `node_exporter` trên máy chủ và kích thước `Docker.raw`; A03, W03 | một unit systemd (chủ dự án, cần `sudo`), cấu hình scrape của Prometheus | % trống của `/` trên dashboard bằng `df` trên máy chủ | `systemctl disable` |
+| 4 | Đĩa máy chủ: `node_exporter` trên máy chủ (127.0.0.1:9100, chỉ collector filesystem và textfile) và kích thước `Docker.raw` (`aml_docker_raw_allocated_bytes`); A03, W03, `DockerRawSlack`, `HostMetricMissing` | `deploy/host/install-host-metrics.sh` (chủ dự án, `sudo`), `deploy/k8s/monitoring/monitors-host.yaml` (ScrapeConfig, đích 192.168.65.2:9100), `rules-host.yaml` | Dung lượng trống của `/` trên dashboard bằng `df` trên máy chủ | `sudo systemctl disable --now aml-docker-raw-metrics.timer prometheus-node-exporter` |
 | 5 | Hai tuần tinh chỉnh: ngưỡng, `for`, silence; một trang runbook cho mỗi cảnh báo (R1 đến R6 bên dưới) | `docs/` | Một tuần không có cảnh báo nào bật mà không có nguyên nhân thật | |
 
 Làm phase 1 trước và làm riêng: nó cho cảnh báo đĩa máy ảo, thứ sẽ tiết kiệm nhiều thời gian nhất.
@@ -285,7 +285,7 @@ Chạy khi chủ dự án đang xem và không có job lớn nào chạy. Không
 
 | Id | Vấn đề | Việc đầu tiên |
 |---|---|---|
-| R1 | Đĩa thấp hoặc áp lực đĩa | Tạm dừng DAG giao dịch IBM; liệt kê cái gì đã lớn (`du` trong MinIO, kích thước `Docker.raw`); giải phóng log và các tệp Delta cũ (chủ dự án duyệt từng lần xoá); tăng giới hạn đĩa Docker; sau khi dừng Docker thì thu gọn `Docker.raw` |
+| R1 | Đĩa thấp hoặc áp lực đĩa | Tạm dừng các DAG IBM; liệt kê cái gì đã lớn (`du` trong MinIO, kích thước `Docker.raw`); giải phóng log và các tệp Delta cũ (chủ dự án duyệt từng lần xoá). **Đừng tăng giới hạn đĩa Docker**: `Docker.raw` là tệp thưa không bao giờ trả khối về (22/12/2026: 197 GiB trên máy chủ cho 147 GB dùng trong VM, và `fstrim` trong VM không đổi gì), còn hạ giới hạn thì xoá cả đĩa ảo. Muốn lấy lại chỗ: tạm dừng DAG, chờ job Spark đang chạy xong, tắt Docker Desktop (`pgrep -a qemu` phải trống), chạy `virt-sparsify --in-place ~/.docker/desktop/vms/0/data/Docker.raw` (gói `libguestfs-tools`; không cần thêm chỗ; 197 GiB về 145 GiB), bật lại Docker và làm theo quy trình khởi động lại. Làm khi cảnh báo `DockerRawSlack` nổ hoặc đĩa máy chủ còn dưới 30 GB |
 | R2 | Scheduler crash hoặc một task giữ pool | Tìm các task ở `queued`, `running`, `restarting` mà pod đã mất; đặt trạng thái của chúng về trống trong cơ sở dữ liệu Airflow (không dùng `tasks clear` vì nó thành `restarting`); xoá SparkApplication `FAILED` cũ cùng tên; khởi động lại pod scheduler |
 | R3 | Một ngày lỗi | Đọc log driver (Spark History Server); xoá SparkApplication `FAILED` của ngày đó; xoá trạng thái task; ngày đó tự ghi đè |
 | R4 | Crash lặp | `kubectl describe` và log của lần chạy trước; kiểm tra đĩa, bộ nhớ, Secret bị thiếu |

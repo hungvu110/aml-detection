@@ -1,0 +1,17 @@
+# The laptop itself: node_exporter on the host (deploy/host/install-host-metrics.sh, run by the owner with sudo), reached from the cluster
+# as host.docker.internal = 192.168.65.2 (the address Docker Desktop gives the host; it forwards to the host's 127.0.0.1:9100).
+# Only two collectors run there (filesystem and textfile), so no metric of the laptop can be mistaken for one of the VM: the rules of the VM
+# select device="/dev/vda1", the rules of the laptop select job="host-node". Without the install the job is down and HostMetricMissing says so.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: host-node
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  jobName: host-node
+  scrapeInterval: 30s
+  staticConfigs:
+    - targets: ["192.168.65.2:9100"]
+      labels: {host: laptop}
