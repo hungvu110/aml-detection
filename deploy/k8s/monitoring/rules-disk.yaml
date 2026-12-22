@@ -40,7 +40,7 @@ spec:
           annotations:
             summary: "VM disk getting full: {{ $value | humanizePercentage }} free"
             description: "The critical alert starts below 18%. One IBM day writes about 1.15 GB."
-            action: "Free space soon or raise the Docker disk limit."
+            action: "Free space soon; do not raise the Docker disk limit (the disk image only grows): see R1."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
         - alert: VmDiskWillFill
           expr: >-

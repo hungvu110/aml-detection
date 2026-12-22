@@ -1,0 +1,8 @@
+[Unit]
+Description=Size of the Docker Desktop disk image for node_exporter (textfile collector)
+
+[Service]
+Type=oneshot
+# the path is the one of the owner of the laptop: install-host-metrics.sh rewrites it for the user that runs sudo
+Environment=DOCKER_RAW=/home/hungvt/.docker/desktop/vms/0/data/Docker.raw
+ExecStart=/usr/local/bin/aml-docker-raw-metrics.sh ${DOCKER_RAW} /var/lib/prometheus/node-exporter

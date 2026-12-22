@@ -1,0 +1,53 @@
+# Alerts about the laptop disk (A03, W03) and about Docker.raw, which never gives blocks back by itself (docs/eng/12 section 12, R1).
+# Metrics: deploy/host (node_exporter on the host and aml-docker-raw-metrics), scraped by monitors-host.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-host
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-host
+      rules:
+        - alert: HostDiskLow
+          expr: node_filesystem_avail_bytes{job="host-node", mountpoint="/"} < 25e9
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "Laptop disk almost full: {{ $value | humanize1024 }}B free"
+            description: "Docker.raw grows into this space whenever the VM writes to a block it never used. On 22 Dec 2026 the disk reached 100% and the IBM DAG had to be paused."
+            action: "Pause the IBM DAGs, free space on /, then compact Docker.raw (R1)."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: HostDiskWarn
+          expr: node_filesystem_avail_bytes{job="host-node", mountpoint="/"} < 40e9
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Laptop disk getting full: {{ $value | humanize1024 }}B free"
+            description: "The critical alert starts below 25 GB; the IBM DAGs run only above that (the disk guard pauses them)."
+            action: "Free space on / or compact Docker.raw (R1) before the next heavy run."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: DockerRawSlack
+          # Docker.raw only grows. The VM trims freed blocks, but the file does not shrink (tested: fstrim inside the VM changed nothing on the laptop).
+          # allocated on the laptop minus used inside the VM is what virt-sparsify --in-place can return.
+          expr: |
+            max(aml_docker_raw_allocated_bytes)
+            - max(node_filesystem_size_bytes{device="/dev/vda1"} - node_filesystem_avail_bytes{device="/dev/vda1"}) > 30e9
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "Docker.raw holds {{ $value | humanize1024 }}B that the VM no longer uses"
+            description: "The disk image never gives blocks back by itself, so it grows with every rewrite of a day, every VACUUM and every image pull."
+            action: "At a quiet moment stop Docker Desktop and run virt-sparsify --in-place on Docker.raw (R1)."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: HostMetricMissing
+          expr: absent(node_filesystem_avail_bytes{job="host-node", mountpoint="/"}) or absent(aml_docker_raw_allocated_bytes)
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "No metrics from the laptop"
+            description: "The disk alerts HostDiskLow, HostDiskWarn and DockerRawSlack are blind: node_exporter on the host is not installed or not running."
+            action: "Run deploy/host/install-host-metrics.sh with sudo, or start prometheus-node-exporter."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
