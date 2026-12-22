@@ -237,7 +237,7 @@ The Spark UI of a job exists only while its driver pod is alive, and the daily j
 | `spark.history.fs.logDirectory` | `s3a://aml-sparklogs/events` | The folder the jobs write to |
 | `spark.history.fs.update.interval` | `60s` | The default of 10 s lists the bucket too often for a laptop |
 | `spark.history.store.path` | `/var/lib/spark-history` (an `emptyDir`) | Keeps parsed applications on disk instead of in the heap; it can be rebuilt from the logs, so losing it costs nothing |
-| `spark.history.fs.cleaner.enabled` | `false` (the default) | The History Server stays read-only; a MinIO lifecycle rule deletes logs after 14 days (section 4.4) |
+| `spark.history.fs.cleaner.enabled` | `false` (the default) | The History Server stays read-only; a MinIO lifecycle rule deletes logs after 3 days (section 4.4) |
 | `SPARK_DAEMON_MEMORY` | `512m` | Pod limit 768 Mi |
 | `SPARK_LOCAL_IP` | `127.0.0.1` | Makes it listen on the loopback only, so the proxy in the same pod is the only way in |
 | S3A settings | as in the job table, with the key of `svc-history` | A read-only identity (document 06) |
@@ -313,7 +313,7 @@ As in document 03: `aml_amlgentex`, `aml_ibm` (each with `bronze`, `silver`, `fe
 | Old Delta versions | 7 days | `VACUUM` |
 | MLflow artifacts | `ACTIVE` and `RETIRED` versions forever; `REJECTED` versions 90 days | A clean-up script driven by `model_gov` |
 | Logs (`aml-audit`) | Per object lock | Cannot be deleted within the lock period |
-| Spark event logs (`aml-sparklogs`) | 14 days | MinIO lifecycle rule |
+| Spark event logs (`aml-sparklogs`) | 3 days (14 until 23 Dec 2026: about 1.6 GB a day filled the VM disk) | MinIO lifecycle rule |
 
 The data is synthetic, so there is no deletion duty under Law 14/2022; the design still leaves room for it (PII only in the name column of `silver.account_ext`, per D2), so that with real data it is clear where deletion must happen.
 

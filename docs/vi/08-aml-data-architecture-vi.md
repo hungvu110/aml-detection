@@ -237,7 +237,7 @@ Giao diện Spark UI của một job chỉ tồn tại khi pod driver còn sốn
 | `spark.history.fs.logDirectory` | `s3a://aml-sparklogs/events` | Thư mục mà các job ghi vào |
 | `spark.history.fs.update.interval` | `60s` | Mặc định 10 giây liệt kê bucket quá dày cho một laptop |
 | `spark.history.store.path` | `/var/lib/spark-history` (một `emptyDir`) | Giữ ứng dụng đã phân tích trên đĩa thay vì trong heap; dựng lại được từ log, nên mất cũng không sao |
-| `spark.history.fs.cleaner.enabled` | `false` (mặc định) | History Server chỉ đọc; một lifecycle rule của MinIO xoá log sau 14 ngày (mục 4.4) |
+| `spark.history.fs.cleaner.enabled` | `false` (mặc định) | History Server chỉ đọc; một lifecycle rule của MinIO xoá log sau 3 ngày (mục 4.4) |
 | `SPARK_DAEMON_MEMORY` | `512m` | Giới hạn pod 768 Mi |
 | `SPARK_LOCAL_IP` | `127.0.0.1` | Chỉ nghe trên loopback, nên proxy trong cùng pod là đường vào duy nhất |
 | Cấu hình S3A | như bảng của job, với khoá của `svc-history` | Danh tính chỉ đọc (tài liệu 06) |
@@ -313,7 +313,7 @@ Giữ nguyên tài liệu 03: `aml_amlgentex`, `aml_ibm` (mỗi cái có `bronze
 | Phiên bản Delta cũ | 7 ngày | `VACUUM` |
 | Artifact MLflow | Bản `ACTIVE` và `RETIRED` giữ vĩnh viễn; bản `REJECTED` 90 ngày | Script dọn theo `model_gov` |
 | Nhật ký (`aml-audit`) | Theo object lock | Không xoá được trong hạn khoá |
-| Event log Spark (`aml-sparklogs`) | 14 ngày | Lifecycle rule của MinIO |
+| Event log Spark (`aml-sparklogs`) | 3 ngày (14 ngày đến 23/12/2026: khoảng 1,6 GB mỗi ngày làm đầy đĩa máy ảo) | Lifecycle rule của MinIO |
 
 Dữ liệu là tổng hợp nên không có nghĩa vụ xoá theo Luật 14/2022; nhưng thiết kế vẫn giữ chỗ cho việc đó (PII chỉ ở cột tên trong `silver.account_ext`, theo D2), để khi thay bằng dữ liệu thật thì biết phải xoá ở đâu.
 
