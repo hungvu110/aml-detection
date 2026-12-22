@@ -7,7 +7,7 @@
 #      DiskGuard, whose only permission is Pool with the scopes GET, LIST and PUT: it can read the pools and set their slots, nothing else. Its token
 #      carries the audience `airflow`, and Airflow accepts it by the jwt-bearer grant (keycloak_auth_manager.jwt_federated_client_ids). The secret
 #      comes from the Secret keycloak-clients (key CLIENT_AIRFLOW_DISK_GUARD, made by create-secrets.sh) and is passed on stdin.
-#      Undo: delete the client airflow-disk-guard, the permission and the policy DiskGuard and the client role DiskGuard of the client airflow.
+#      Undo: delete the client airflow-disk-guard, the permission "Pool for DiskGuard", the policy DiskGuard and the client role DiskGuard of the client airflow.
 # The password of the Keycloak admin is read from the cluster and passed on stdin; it is not printed.
 set -euo pipefail
 kc_user="$(kubectl -n platform get secret keycloak-admin -o jsonpath='{.data.username}' | base64 -d)"
@@ -57,16 +57,21 @@ $K get "clients/$aid/roles/DiskGuard" -r aml >/dev/null 2>&1 ||
   $K create "clients/$aid/roles" -r aml -s name=DiskGuard -s "description=Read the pools and set their slots (the disk guard)" >/dev/null
 rid="$(one $K get "clients/$aid/roles/DiskGuard" -r aml --fields id)"
 RS="clients/$aid/authz/resource-server"
-pid="$(one $K get "$RS/policy" -r aml -q name=DiskGuard --fields id)"
+pid="$($K get "$RS/policy" -r aml -q name=DiskGuard --fields id,name --format csv --noquotes | grep ",DiskGuard$" | cut -d, -f1)"
 if [ -z "$pid" ]; then
   echo "{\"name\":\"DiskGuard\",\"logic\":\"POSITIVE\",\"roles\":[{\"id\":\"$rid\",\"required\":true}]}" | $K create "$RS/policy/role" -r aml -f - >/dev/null
-  pid="$(one $K get "$RS/policy" -r aml -q name=DiskGuard --fields id)"
+  pid="$($K get "$RS/policy" -r aml -q name=DiskGuard --fields id,name --format csv --noquotes | grep ",DiskGuard$" | cut -d, -f1)"
 fi
-if ! $K get "$RS/permission" -r aml -q name=DiskGuard --fields name --format csv --noquotes | grep -qx DiskGuard; then
+# the permission has its own name: Keycloak keeps policies and permissions in one name space
+if ! $K get "$RS/permission" -r aml -q "name=Pool for DiskGuard" --fields name --format csv --noquotes | grep -qx "Pool for DiskGuard"; then
   pool="$(one $K get "$RS/resource" -r aml -q name=Pool --fields _id)"
-  scopes="$($K get "$RS/scope" -r aml --fields id,name --format csv --noquotes | awk -F, "\$2==\"GET\"||\$2==\"LIST\"||\$2==\"PUT\"{printf \"%s\\\"%s\\\"\", (n++?\",\":\"\"), \$1}")"
+  scopes=""   # the image of Keycloak has no awk: look each scope up by its name
+  for name in GET LIST PUT; do
+    sid="$($K get "$RS/scope" -r aml -q "name=$name" --fields id,name --format csv --noquotes | grep ",$name\$" | cut -d, -f1)"
+    [ -n "$sid" ] && scopes="$scopes${scopes:+,}\"$sid\""
+  done
   [ -n "$pool" ] && [ -n "$scopes" ] || { echo "failed: resource Pool or its scopes not found (run step 1 first)"; exit 1; }
-  echo "{\"name\":\"DiskGuard\",\"type\":\"scope\",\"resources\":[\"$pool\"],\"scopes\":[$scopes],\"policies\":[\"$pid\"],\"decisionStrategy\":\"AFFIRMATIVE\"}" |
+  echo "{\"name\":\"Pool for DiskGuard\",\"type\":\"scope\",\"resources\":[\"$pool\"],\"scopes\":[$scopes],\"policies\":[\"$pid\"],\"decisionStrategy\":\"AFFIRMATIVE\"}" |
     $K create "$RS/permission/scope" -r aml -f - >/dev/null || { echo "failed: permission"; exit 1; }
 fi
 $K add-roles -r aml --uusername service-account-airflow-disk-guard --cclientid airflow --rolename DiskGuard || { echo "failed: role of the service account"; exit 1; }
