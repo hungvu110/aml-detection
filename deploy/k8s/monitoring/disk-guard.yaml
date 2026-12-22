@@ -143,8 +143,8 @@ spec:
                 - name: CLIENT_SECRET
                   valueFrom: {secretKeyRef: {name: airflow-disk-guard, key: clientSecret}}
                 - {name: POOL, value: spark}
-                - {name: HOST_MIN_BYTES, value: "25e9"}   # the same line as the alert HostDiskLow
-                - {name: VM_MIN_BYTES, value: "36e9"}     # kubelet evicts pods below 15% of the 228 GB VM disk, about 34 GB
+                - {name: HOST_MIN_BYTES, value: "25000000000"}   # 25 GB, the line of the alert HostDiskLow (written in full: "25e9" would be re-read as a number)
+                - {name: VM_MIN_BYTES, value: "36000000000"}     # kubelet evicts pods below 15% of the 228 GB VM disk, about 34 GB
               resources:
                 requests: {cpu: 10m, memory: 32Mi}
                 limits: {cpu: 200m, memory: 96Mi}
