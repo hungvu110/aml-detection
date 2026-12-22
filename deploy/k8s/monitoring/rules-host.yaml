@@ -52,3 +52,16 @@ spec:
             description: "The disk alerts HostDiskLow, HostDiskWarn and DockerRawSlack are blind: node_exporter on the host is not installed or not running."
             action: "Run deploy/host/install-host-metrics.sh with sudo, or start prometheus-node-exporter."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: DiskGuardFailing
+          # The disk guard (disk-guard.yaml) runs every 2 minutes; without a success for 10 minutes it cannot see the disks or cannot sign in to Airflow.
+          expr: |
+            (time() - max(kube_cronjob_status_last_successful_time{namespace="monitoring", cronjob="disk-guard"}) > 600)
+            or absent(kube_cronjob_status_last_successful_time{namespace="monitoring", cronjob="disk-guard"})
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "The disk guard has not run successfully for 10 minutes"
+            description: "Nothing closes the pool spark when a disk gets full. Either Prometheus has no disk measure, or the client airflow-disk-guard cannot sign in to Airflow."
+            action: "Read the log of the last disk-guard job in namespace monitoring."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+

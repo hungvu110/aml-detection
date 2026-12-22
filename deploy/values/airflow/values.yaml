@@ -48,6 +48,9 @@ airflow:
       client_id: airflow
       realm: aml
       server_url: https://keycloak.platform.localhost # resolves to Traefik inside the cluster (deploy/scripts/patch-coredns.sh)
+      # Machine clients whose Keycloak token Airflow accepts by the jwt-bearer grant. Only the disk guard (deploy/k8s/monitoring/disk-guard.yaml),
+      # whose Airflow role allows the pools and nothing else (deploy/scripts/airflow-bootstrap.sh, step 3).
+      jwt_federated_client_ids: airflow-disk-guard
   secret:
     - envName: AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_SECRET
       secretName: airflow-keycloak
