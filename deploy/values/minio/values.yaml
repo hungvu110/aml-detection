@@ -122,10 +122,11 @@ buckets:
 customCommands:
   - command: "ilm rule rm --all --force myminio/aml-landing || true"
   - command: "ilm rule add myminio/aml-landing --expire-days 30"
-  # Doc 08 s4.4: Spark event logs are kept 14 days. The rule covers only events/eventlog_v2_* (the rolling logs the
+  # Doc 08 s4.4: Spark event logs are kept 3 days (14 until 23 Dec 2026: about 1.6 GB of logs a day filled the VM disk). The rule covers only
+  # events/eventlog_v2_* (the rolling logs the
   # jobs write), so the marker below never expires.
   - command: "ilm rule rm --all --force myminio/aml-sparklogs || true"
-  - command: "ilm rule add myminio/aml-sparklogs --prefix events/eventlog_v2_ --expire-days 14"
+  - command: "ilm rule add myminio/aml-sparklogs --prefix events/eventlog_v2_ --expire-days 3"
   # On S3 an empty folder does not exist, and the Spark History Server exits at start when its log folder is missing.
   # This zero-byte object makes events/ exist before the first job has written a log (a name starting with "." is
   # ignored by the History Server).
