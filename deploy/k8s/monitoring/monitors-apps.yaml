@@ -102,3 +102,19 @@ spec:
   podMetricsEndpoints:
     - port: metrics
       interval: 30s
+---
+# OPA: /metrics on the diagnostic port (8282). It answers only since authz.rego allows GET /metrics (before, every answer was 401).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: opa
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [aml]
+  selector:
+    matchLabels: {app.kubernetes.io/name: opa}
+  podMetricsEndpoints:
+    - {port: diag, path: /metrics, interval: 30s}

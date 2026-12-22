@@ -123,3 +123,34 @@ spec:
             description: "Seen by Traefik, the ingress of the cluster."
             action: "Look at the pod behind this service."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+    - name: aml-opa
+      rules:
+        - alert: OpaServerErrors
+          expr: sum(rate(http_request_duration_seconds_count{job=~".*/opa", code=~"5.."}[5m])) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "OPA answers with 5xx errors"
+            description: "Unity Catalog asks OPA who may read a label: a failing OPA makes a Spark job fail at its start."
+            action: "Read the log of the pod opa in namespace aml."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: OpaSlow
+          expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=~".*/opa", handler="v1/data"}[10m]))) > 0.5
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "OPA decisions take {{ $value | humanizeDuration }} at the 99th percentile"
+            description: "A decision normally takes a few milliseconds; a slow one holds up the start of every Spark job."
+            action: "Look at the CPU of the pod opa (limit 500m) and at a change of the policy."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: OpaUnauthorizedCalls
+          # replaces W11 (a spike of denials): a denied decision is a normal answer of the policy (HTTP 200), so metrics cannot count it. The API of OPA, however,
+          # answers 401 to everything except the question of Unity Catalog, the probes and /metrics: whoever gets a 401 tried something else.
+          expr: sum(increase(http_request_duration_seconds_count{job=~".*/opa", code="401"}[15m])) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: "Something called the API of OPA and was refused"
+            description: "Only Unity Catalog (the decision), the probes and Prometheus may call it. A pod that tries to read the data or push a policy gets 401."
+            action: "Find the caller in the log of the pod opa (the decision log lists the source); it is a bug or an attempt."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+

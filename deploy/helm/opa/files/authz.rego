@@ -18,3 +18,10 @@ allow if {
 	input.method == "GET"
 	input.path == ["health"]
 }
+
+# The metrics for Prometheus (deploy/k8s/monitoring/monitors-apps.yaml). They hold request counts, latencies and Go runtime numbers: no policy, no data,
+# no decision input. GET only: nothing can be changed through this path. Read from the diagnostic port (8282) next to /health.
+allow if {
+	input.method == "GET"
+	input.path == ["metrics"]
+}

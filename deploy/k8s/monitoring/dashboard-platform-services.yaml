@@ -575,6 +575,101 @@ data:
               ]
             }
           }
+        },
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "OPA: requests per second by answer",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 30
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (code) (rate(http_request_duration_seconds_count{job=~\".*/opa\"}[5m]))",
+              "legendFormat": "{{code}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          },
+          "description": "The decisions of Unity Catalog (200), the probes and Prometheus. A 401 is a call that the policy refuses (alert OpaUnauthorizedCalls)."
+        },
+        {
+          "id": 14,
+          "type": "timeseries",
+          "title": "OPA: decision time (95th and 99th percentile)",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 30
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=~\".*/opa\", handler=\"v1/data\"}[5m])))",
+              "legendFormat": "p95"
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=~\".*/opa\", handler=\"v1/data\"}[5m])))",
+              "legendFormat": "p99"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "description": "Alert OpaSlow above 0.5 s for 10 minutes."
+        },
+        {
+          "id": 15,
+          "type": "timeseries",
+          "title": "OPA: memory and goroutines",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 30
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "process_resident_memory_bytes{job=~\".*/opa\"}",
+              "legendFormat": "memory"
+            },
+            {
+              "refId": "B",
+              "expr": "go_goroutines{job=~\".*/opa\"}",
+              "legendFormat": "goroutines"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "description": "The pod limit is 192Mi."
         }
       ]
     }
