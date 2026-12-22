@@ -1,0 +1,72 @@
+# The PostgreSQL exporter: connections, transactions, sizes, locks and deadlocks of the one Postgres instance (namespace platform).
+# It logs in as the role `monitoring` (made by deploy/scripts/create-monitoring-role.sh; the Secret postgres-monitoring comes from
+# deploy/scripts/create-secrets.sh). The role has pg_monitor: it reads statistics, never the tables of Keycloak or Unity Catalog.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-exporter
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: postgres-exporter, app.kubernetes.io/part-of: aml}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: postgres-exporter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgres-exporter, app.kubernetes.io/part-of: aml}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --web.listen-address=:9187
+          ports:
+            - {name: metrics, containerPort: 9187}
+          env:
+            - {name: DATA_SOURCE_URI, value: "postgres.platform.svc.cluster.local:5432/postgres?sslmode=disable"}
+            - name: DATA_SOURCE_USER
+              valueFrom: {secretKeyRef: {name: postgres-monitoring, key: username}}
+            - name: DATA_SOURCE_PASS
+              valueFrom: {secretKeyRef: {name: postgres-monitoring, key: password}}
+          readinessProbe:
+            httpGet: {path: /, port: metrics}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: metrics}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-exporter
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: postgres-exporter}
+spec:
+  selector: {app.kubernetes.io/name: postgres-exporter}
+  ports:
+    - {name: metrics, port: 9187, targetPort: metrics}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: postgres-exporter
+  namespace: monitoring
+  labels: {release: monitoring}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: postgres-exporter}
+  endpoints:
+    - {port: metrics, interval: 30s}

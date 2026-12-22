@@ -83,7 +83,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Argo CD: application health and sync | chart option `controller.metrics.enabled` and its ServiceMonitor | off | `C` |
 | OPA: decision latency and denials | OPA serves `/metrics` | off | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metrics on the management port (9000 in Keycloak 26) | off | `C` |
-| Postgres | no exporter today; availability from kube-state-metrics; phase 3 option `prometheus-postgres-exporter` | none | |
+| Postgres | `postgres-exporter` (built 22 Dec 2026; role `monitoring` with `pg_monitor`, made by `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, locks, deadlocks | `C` |
 | Unity Catalog server | no metrics endpoint known; availability from kube-state-metrics and a readiness probe | none | `C` |
 | DAG progress ("days done", "days behind") | **pipeline exporter**: a small Python service that reads the Airflow REST API and exports `aml_dag_*` (section 6.4) | new code | design in 6.4 |
 | Laptop disk and `Docker.raw` | `node_exporter` installed on the host (needs `sudo`) with a textfile for the size of `Docker.raw`; Prometheus scrapes it through the host address of the VM | new | `C`: the address |
@@ -99,7 +99,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Airflow | statsd-exporter, turned on by `statsd.enabled` on 22 Dec 2026 (the scheduler, api-server, dag-processor and triggerer restarted with the DAGs paused) | 92 names at once, 61 more after the first tasks ran: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (and `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. The counters `airflow_ti_failures` and `airflow_operator_failures` appear after the first failure | the days done and the days left (needs the pipeline exporter) |
 | OPA | none | | `/metrics` answers 401 (also on the diagnostic port): Prometheus needs a grant in the OPA policy, an access-right change that the owner must approve (doc 06) |
 | Keycloak | none | | `metrics-enabled` is a build option of the image: a restart under load is what broke the jobs before (R5); availability comes from kube-state-metrics |
-| Postgres | none | | no exporter: it needs a role with `pg_monitor`; availability comes from kube-state-metrics |
+| Postgres | `postgres-exporter` | `monitoring` role (`pg_monitor`) | built 22 Dec 2026: connections, idle transactions, sizes, deadlocks |
 | Unity Catalog | none | | the server has no metrics endpoint; availability comes from kube-state-metrics |
 
 ## 6. Metrics, in order of importance
@@ -139,19 +139,20 @@ The order is the order in which they are worth building. A metric is **P1** if i
 | OPA decision latency, denial rate | A bad policy change |
 | Prometheus targets `up == 0`, Alertmanager `notifications_failed_total` | The monitoring itself |
 
-### 6.4 The pipeline exporter (phase 3)
+### 6.4 The pipeline exporter (built 22 Dec 2026)
 
-Airflow alone cannot say "this DAG has not advanced in 6 hours". A small service (`aml-pipeline-exporter`, Python, one Deployment in `monitoring`, a read-only Airflow identity, 30 s cache) reads the Airflow REST API and exports:
+Airflow alone cannot say "this DAG has not advanced in 6 hours", and a failed day stays failed while the DAG goes on with the next days. A small Python script (`deploy/k8s/monitoring/pipeline-exporter.yaml`, one Deployment in `monitoring`, about 150 lines, tested in `deploy/k8s/monitoring/tests`) reads the metadata database of Airflow with the read-only Postgres role `monitoring` (SELECT on `dag` and `dag_run` only) and exports, once a minute:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `aml_dag_paused` | `dag_id` | 1 when the DAG is paused (alerts ignore paused DAGs) |
-| `aml_dag_runs` | `dag_id`, `state` | Runs by state (success, running, failed, queued) |
-| `aml_dag_last_success_timestamp` | `dag_id` | When the latest run succeeded |
-| `aml_dag_oldest_running_seconds` | `dag_id` | Age of the oldest running run |
-| `aml_dag_unfinished_tasks` | `dag_id`, `state` | Tasks in `queued`, `running`, `restarting`, `scheduled` (the states that crash the scheduler when their pod is dead) |
+| `aml_dag_paused` | `dag_id` | 1 when the DAG is paused (the stall alert ignores paused DAGs) |
+| `aml_dag_days_done`, `aml_dag_days_total` | `dag_id` | Days (logical dates) with a successful run, and the days the DAG has to cover (AMLGentex 365, IBM 165) |
+| `aml_dag_last_success_timestamp_seconds` | `dag_id` | End of the latest successful run |
+| `aml_dag_running_runs`, `aml_dag_oldest_running_start_timestamp_seconds` | `dag_id` | Runs running now, and when the oldest started |
+| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Failed runs whose day has not succeeded since (a cleared and re-run day leaves the count) |
+| `aml_pipeline_exporter_up` | | 1 when the database answered (0 gives the alert PipelineExporterDown) |
 
-Scope: the four silver DAGs first (`silver_transaction_*`, `silver_daily_*`), then the others. It is new code and needs tests, a PR and an image; keep it to about 150 lines.
+It reads the database and not the REST API of Airflow: no token to keep, one read-only role, and the image of Airflow already holds `psycopg2`, so no image of our own is built. Not exported (not in the metadata of Airflow): rows per day and quality-gate results; a closed gate fails the task, so `PipelineRunFailed` covers it.
 
 ### 6.5 P3: for tuning only (dashboards, not alerts)
 
@@ -212,6 +213,8 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | IngressServerErrors | warning | 5 or more 5xx answers of one service in 10 minutes | seen by Traefik |
 
 Airflow (`rules-airflow.yaml`): AirflowTaskFailed (A05, critical; it also catches a counter that is new), SparkPoolStalled (A06, critical: the pool is full and no Spark job runs for 20 minutes), AirflowSchedulerStuck (critical: the heartbeat stopped), AirflowDagProcessorStuck, AirflowDagImportErrors and AirflowOrphanedTasks (warnings). A10, a DAG that stands still without a failed task, needs the pipeline exporter.
+
+Pipeline and Postgres (`rules-pipeline.yaml`): PipelineRunFailed (R3, critical: a failed day that nobody has fixed, 10 minutes; the task alert stops after 15), PipelineStalled (A10, critical: not paused, days left, no success for 4 hours), PipelinePaused (warning: paused with days left for 6 hours; the disk guard pauses IBM), PipelineExporterDown, PostgresDown (critical), PostgresConnectionsHigh, PostgresIdleInTransaction and PostgresDeadlocks (warnings). Dashboards: AML: Pipeline progress (folder Pipeline) and AML: Postgres (folder Services).
 
 ### 7.3 Info (dashboard, no message)
 
