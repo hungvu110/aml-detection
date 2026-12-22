@@ -57,10 +57,13 @@ data:
     def stop_pool(http, airflow_url, token, pool):
         """Set the pool to 0 slots. Returns what was done; only ever writes 0."""
         url = f"{airflow_url}/api/v2/pools/{urllib.parse.quote(pool)}"
-        slots = http("GET", url, token=token)["slots"]
+        current = http("GET", url, token=token)
+        slots = current["slots"]
         if slots == 0:
             return f"pool {pool} already 0"
-        http("PATCH", url + "?update_mask=slots", data={"slots": 0}, token=token)
+        # Airflow validates the body of a pool other than default_pool against the whole pool model (name, slots, include_deferred), else 422;
+        # update_mask still limits the change to the slots, and include_deferred is sent back as it is.
+        http("PATCH", url + "?update_mask=slots", data={"name": pool, "slots": 0, "include_deferred": current["include_deferred"]}, token=token)
         return f"pool {pool} {slots} -> 0"
 
 

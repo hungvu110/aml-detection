@@ -37,7 +37,7 @@ class FakeHttp:
         if url == "http://airflow/auth/token":
             return {"access_token": "airflow-token"}
         if method == "GET" and "/api/v2/pools/" in url:
-            return {"name": "spark", "slots": self.slots}
+            return {"name": "spark", "slots": self.slots, "include_deferred": False}
         if method == "PATCH":
             return {"name": "spark", "slots": data["slots"]}
         raise AssertionError(f"unexpected call {method} {url}")
@@ -78,7 +78,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(http.writes()), 1)
         method, url, _, data, token = http.writes()[0]
-        self.assertEqual((url, data, token), ("http://airflow/api/v2/pools/spark?update_mask=slots", {"slots": 0}, "airflow-token"))
+        self.assertEqual((url, data, token), ("http://airflow/api/v2/pools/spark?update_mask=slots", {"name": "spark", "slots": 0, "include_deferred": False}, "airflow-token"))
         self.assertIn("1 -> 0", lines[0])
 
     def test_a_pool_already_at_zero_is_left_alone(self):
