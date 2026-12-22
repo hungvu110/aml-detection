@@ -32,9 +32,10 @@ spec:
         - alert: DockerRawSlack
           # Docker.raw only grows. The VM trims freed blocks, but the file does not shrink (tested: fstrim inside the VM changed nothing on the laptop).
           # allocated on the laptop minus used inside the VM is what virt-sparsify --in-place can return.
+          # "Used" is size minus FREE, not avail: avail also hides the 5% that ext4 reserves (11 GB here), which made the slack read 11 GB too small.
           expr: |
             max(aml_docker_raw_allocated_bytes)
-            - max(node_filesystem_size_bytes{device="/dev/vda1"} - node_filesystem_avail_bytes{device="/dev/vda1"}) > 30e9
+            - max(node_filesystem_size_bytes{device="/dev/vda1"} - node_filesystem_free_bytes{device="/dev/vda1"}) > 30e9
           for: 1h
           labels: {severity: warning}
           annotations:
