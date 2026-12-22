@@ -1,0 +1,237 @@
+# The pipeline exporter: how far each Airflow DAG has got (days done of days total, last success, failed runs that nobody has fixed, paused).
+# It reads the metadata database of Airflow with the read-only role `monitoring` (made by deploy/scripts/create-monitoring-role.sh; the
+# Secret postgres-monitoring comes from deploy/scripts/create-secrets.sh). The script is in the ConfigMap below and is tested by
+# deploy/k8s/monitoring/tests (the image of Airflow already holds psycopg2, so no image of our own is built).
+# PIPELINE_TOTAL_DAYS: the days each DAG has to cover (landing.py: AMLGentex 2025-01-01..2025-12-31, IBM 2022-08-01..2023-01-12).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pipeline-exporter
+  namespace: monitoring
+data:
+  exporter.py: |
+    """Pipeline exporter: how far each Airflow DAG has got, read from the metadata database of Airflow with a read-only role.
+
+    Why it exists: statsd (the other source of Airflow metrics) says what happens, never what is left. A day that failed stays failed while the DAG
+    goes on with the next days, and a DAG that was paused by mistake raises no error: both are visible here, and nowhere else.
+    One scrape = three short read-only queries. Settings come from the environment: PG* (connection), PIPELINE_TOTAL_DAYS ("dag_id=days,...").
+    """
+    import os
+    import sys
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    DAGS_SQL = "SELECT dag_id, is_paused FROM dag WHERE NOT is_stale"
+
+    # days_done counts days (logical dates), not runs: a day that is cleared and run again is still one day.
+    RUNS_SQL = """
+    SELECT dag_id,
+           count(DISTINCT logical_date) FILTER (WHERE state = 'success'),
+           count(*) FILTER (WHERE state = 'running'),
+           extract(epoch FROM max(end_date) FILTER (WHERE state = 'success')),
+           extract(epoch FROM min(start_date) FILTER (WHERE state = 'running'))
+    FROM dag_run GROUP BY dag_id
+    """
+
+    # A failed run counts until the same day succeeds (a cleared run becomes 'queued', so it leaves the count at once). A run without a
+    # logical date (a DAG with no schedule) counts until a later run succeeds.
+    FAILED_SQL = """
+    SELECT r.dag_id, count(*), extract(epoch FROM min(r.end_date))
+    FROM dag_run r
+    WHERE r.state = 'failed'
+      AND NOT EXISTS (SELECT 1 FROM dag_run s
+                      WHERE s.dag_id = r.dag_id AND s.state = 'success'
+                        AND (s.logical_date = r.logical_date OR (r.logical_date IS NULL AND s.end_date > r.end_date)))
+    GROUP BY r.dag_id
+    """
+
+
+    def parse_totals(text):
+        """'a=365,b=165' -> {'a': 365, 'b': 165}; an empty text gives no totals."""
+        totals = {}
+        for part in filter(None, (p.strip() for p in (text or "").split(","))):
+            dag_id, _, days = part.partition("=")
+            totals[dag_id.strip()] = int(days)
+        return totals
+
+
+    def snapshot(cursor):
+        """The three queries, as plain dicts keyed by dag_id."""
+        cursor.execute(DAGS_SQL)
+        dags = {dag_id: {"paused": bool(paused)} for dag_id, paused in cursor.fetchall()}
+        cursor.execute(RUNS_SQL)
+        for dag_id, done, running, last_success, oldest_running in cursor.fetchall():
+            if dag_id in dags:
+                dags[dag_id].update(done=done, running=running, last_success=last_success, oldest_running=oldest_running)
+        cursor.execute(FAILED_SQL)
+        for dag_id, count, oldest_end in cursor.fetchall():
+            if dag_id in dags:
+                dags[dag_id].update(failed=count, oldest_failed=oldest_end)
+        return dags
+
+
+    def _label(value):
+        return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+    def render(dags, totals, scrape_seconds, up=True):
+        """The text of the Prometheus exposition format. Without data (up=False) it holds only the exporter's own two lines."""
+        families = [
+            ("aml_dag_paused", "1 when the DAG is paused", lambda d: 1 if d["paused"] else 0),
+            ("aml_dag_days_done", "Days (logical dates) with a successful run", lambda d: d.get("done", 0)),
+            ("aml_dag_running_runs", "Runs in state running", lambda d: d.get("running", 0)),
+            ("aml_dag_last_success_timestamp_seconds", "End of the last successful run", lambda d: d.get("last_success")),
+            ("aml_dag_oldest_running_start_timestamp_seconds", "Start of the oldest running run", lambda d: d.get("oldest_running")),
+            ("aml_dag_failed_runs", "Failed runs whose day has not succeeded since", lambda d: d.get("failed", 0)),
+            ("aml_dag_oldest_failed_end_timestamp_seconds", "End of the oldest unresolved failed run", lambda d: d.get("oldest_failed")),
+        ]
+        lines = []
+        if up:
+            for name, help_text, value_of in families:
+                lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge"]
+                for dag_id in sorted(dags):
+                    value = value_of(dags[dag_id])
+                    if value is not None:
+                        lines.append(f'{name}{{dag_id="{_label(dag_id)}"}} {float(value):g}')
+            lines += ["# HELP aml_dag_days_total Days the DAG has to cover (from PIPELINE_TOTAL_DAYS)", "# TYPE aml_dag_days_total gauge"]
+            lines += [f'aml_dag_days_total{{dag_id="{_label(d)}"}} {n}' for d, n in sorted(totals.items())]
+        lines += ["# HELP aml_pipeline_exporter_up 1 when the metadata database answered", "# TYPE aml_pipeline_exporter_up gauge",
+                  f"aml_pipeline_exporter_up {1 if up else 0}",
+                  "# HELP aml_pipeline_exporter_scrape_seconds Time of the last scrape", "# TYPE aml_pipeline_exporter_scrape_seconds gauge",
+                  f"aml_pipeline_exporter_scrape_seconds {scrape_seconds:.3f}"]
+        return "\n".join(lines) + "\n"
+
+
+    def scrape(connect, totals):
+        """Query the database and return the text; any database error gives up=0 instead of an error page (an alert reads it)."""
+        started = time.monotonic()
+        try:
+            connection = connect()
+            try:
+                with connection.cursor() as cursor:
+                    dags = snapshot(cursor)
+            finally:
+                connection.close()
+        except Exception as error:  # a down database must not stop the exporter
+            print(f"scrape failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            return render({}, totals, time.monotonic() - started, up=False)
+        return render(dags, totals, time.monotonic() - started)
+
+
+    def make_handler(connect, totals):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/healthz":
+                    body, kind = b"ok\n", "text/plain"
+                elif self.path == "/metrics":
+                    body, kind = scrape(connect, totals).encode(), "text/plain; version=0.0.4"
+                else:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):  # one line per scrape is noise
+                pass
+        return Handler
+
+
+    def main():
+        import psycopg2
+
+        def connect():
+            connection = psycopg2.connect(connect_timeout=5, options="-c statement_timeout=10000 -c default_transaction_read_only=on")
+            connection.set_session(readonly=True, autocommit=True)
+            return connection
+
+        totals = parse_totals(os.environ.get("PIPELINE_TOTAL_DAYS"))
+        ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "9200"))), make_handler(connect, totals)).serve_forever()
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipeline-exporter
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: pipeline-exporter, app.kubernetes.io/part-of: aml}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: pipeline-exporter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pipeline-exporter, app.kubernetes.io/part-of: aml}
+      annotations:
+        # The script is read once at start, so a new script needs a new pod. This is the first 12 characters of the SHA-256 of
+        # exporter.py above; the test in deploy/k8s/monitoring/tests fails until it is updated (it prints the right value).
+        aml/script-sha256: "2868a508ab48"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: exporter
+          image: ghcr.io/hungvu110/aml-airflow:sha-72f9c2f   # the image of Airflow (deploy/images/airflow); any later tag with psycopg2 works
+          imagePullPolicy: IfNotPresent
+          command: [python, /app/exporter.py]
+          ports:
+            - {name: metrics, containerPort: 9200}
+          env:
+            - {name: PGHOST, value: postgres.platform.svc.cluster.local}
+            - {name: PGPORT, value: "5432"}
+            - {name: PGDATABASE, value: airflow}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: postgres-monitoring, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: postgres-monitoring, key: password}}
+            - name: PIPELINE_TOTAL_DAYS
+              value: "bronze_amlgentex_tx_log=365,silver_transaction_amlgentex=365,silver_daily_amlgentex=365,silver_transaction_ibm=165,silver_daily_ibm=165,bronze_ibm_trans_hi_small=18,bronze_ibm_trans_hi_large=165,bronze_ibm_trans_li_large=165"
+          readinessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /app, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: pipeline-exporter}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pipeline-exporter
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: pipeline-exporter}
+spec:
+  selector: {app.kubernetes.io/name: pipeline-exporter}
+  ports:
+    - {name: metrics, port: 9200, targetPort: metrics}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pipeline-exporter
+  namespace: monitoring
+  labels: {release: monitoring}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: pipeline-exporter}
+  endpoints:
+    - {port: metrics, interval: 60s, scrapeTimeout: 15s}

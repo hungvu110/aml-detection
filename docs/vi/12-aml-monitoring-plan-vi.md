@@ -83,7 +83,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Argo CD: sức khoẻ và đồng bộ ứng dụng | tuỳ chọn chart `controller.metrics.enabled` và ServiceMonitor của nó | tắt | `C` |
 | OPA: độ trễ quyết định và số lần từ chối | OPA có sẵn `/metrics` | tắt | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metric ở cổng quản lý (9000 trong Keycloak 26) | tắt | `C` |
-| Postgres | hiện chưa có exporter; tính sẵn sàng từ kube-state-metrics; phase 3 tuỳ chọn `prometheus-postgres-exporter` | chưa | |
+| Postgres | `postgres-exporter` (dựng 22/12/2026; role `monitoring` có `pg_monitor`, tạo bằng `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, khoá, deadlock | `C` |
 | Máy chủ Unity Catalog | chưa biết endpoint metric nào; tính sẵn sàng từ kube-state-metrics và readiness probe | chưa | `C` |
 | Tiến độ DAG ("số ngày đã xong", "chậm bao nhiêu ngày") | **pipeline exporter**: một dịch vụ Python nhỏ đọc REST API của Airflow và xuất `aml_dag_*` (mục 6.4) | mã mới | thiết kế ở 6.4 |
 | Đĩa máy tính và `Docker.raw` | `node_exporter` cài trên máy chủ (cần `sudo`) với một textfile cho kích thước `Docker.raw`; Prometheus lấy qua địa chỉ host của máy ảo | mới | `C`: địa chỉ |
@@ -99,7 +99,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Airflow | statsd-exporter, bật bằng `statsd.enabled` ngày 22/12/2026 (scheduler, api-server, dag-processor và triggerer khởi động lại khi các DAG đang tạm dừng) | 92 tên ngay lập tức, thêm 61 tên sau khi các task đầu tiên chạy: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (và `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. Bộ đếm `airflow_ti_failures` và `airflow_operator_failures` xuất hiện sau lần lỗi đầu tiên | số ngày đã xong và còn lại (cần pipeline exporter) |
 | OPA | không | | `/metrics` trả 401 (cả cổng chẩn đoán): Prometheus cần một quyền trong chính sách OPA, là thay đổi phân quyền mà chủ dự án phải duyệt (tài liệu 06) |
 | Keycloak | không | | `metrics-enabled` là tuỳ chọn lúc build image: khởi động lại khi đang tải chính là điều đã làm hỏng job trước đây (R5); tính sẵn sàng lấy từ kube-state-metrics |
-| Postgres | không | | chưa có exporter: cần một role có `pg_monitor`; tính sẵn sàng lấy từ kube-state-metrics |
+| Postgres | `postgres-exporter` | role `monitoring` (`pg_monitor`) | dựng 22/12/2026: kết nối, giao dịch nhàn rỗi, kích thước, deadlock |
 | Unity Catalog | không | | máy chủ không có endpoint metric; tính sẵn sàng lấy từ kube-state-metrics |
 
 ## 6. Metric, theo thứ tự quan trọng
@@ -139,19 +139,20 @@ Thứ tự này là thứ tự đáng xây. Metric là **P1** nếu mất nó t�
 | Độ trễ quyết định, tỉ lệ từ chối của OPA | Một thay đổi chính sách xấu |
 | Target Prometheus `up == 0`, `notifications_failed_total` của Alertmanager | Chính hệ thống giám sát |
 
-### 6.4 Pipeline exporter (phase 3)
+### 6.4 Pipeline exporter (đã dựng 22/12/2026)
 
-Riêng Airflow không nói được "DAG này không tiến thêm trong 6 giờ". Một dịch vụ nhỏ (`aml-pipeline-exporter`, Python, một Deployment trong `monitoring`, danh tính Airflow chỉ đọc, cache 30 giây) đọc REST API của Airflow và xuất:
+Riêng Airflow không nói được "DAG này 6 giờ rồi chưa tiến thêm", và một ngày lỗi vẫn nằm đó trong khi DAG đi tiếp sang các ngày sau. Một script Python nhỏ (`deploy/k8s/monitoring/pipeline-exporter.yaml`, một Deployment trong `monitoring`, khoảng 150 dòng, có test trong `deploy/k8s/monitoring/tests`) đọc cơ sở dữ liệu metadata của Airflow bằng role Postgres chỉ đọc `monitoring` (chỉ SELECT trên `dag` và `dag_run`) và xuất mỗi phút:
 
 | Metric | Nhãn | Ý nghĩa |
 |---|---|---|
-| `aml_dag_paused` | `dag_id` | 1 khi DAG đang tạm dừng (cảnh báo bỏ qua DAG tạm dừng) |
-| `aml_dag_runs` | `dag_id`, `state` | Số run theo trạng thái (success, running, failed, queued) |
-| `aml_dag_last_success_timestamp` | `dag_id` | Thời điểm run gần nhất thành công |
-| `aml_dag_oldest_running_seconds` | `dag_id` | Tuổi của run đang chạy lâu nhất |
-| `aml_dag_unfinished_tasks` | `dag_id`, `state` | Task ở `queued`, `running`, `restarting`, `scheduled` (các trạng thái làm scheduler crash khi pod của chúng đã chết) |
+| `aml_dag_paused` | `dag_id` | 1 khi DAG đang tạm dừng (cảnh báo đứng bỏ qua DAG tạm dừng) |
+| `aml_dag_days_done`, `aml_dag_days_total` | `dag_id` | Số ngày (logical date) có run thành công, và số ngày DAG phải phủ (AMLGentex 365, IBM 165) |
+| `aml_dag_last_success_timestamp_seconds` | `dag_id` | Lúc kết thúc của run thành công gần nhất |
+| `aml_dag_running_runs`, `aml_dag_oldest_running_start_timestamp_seconds` | `dag_id` | Số run đang chạy, và lúc run cũ nhất bắt đầu |
+| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Số run lỗi mà ngày đó chưa thành công lại (ngày được clear và chạy lại sẽ rời khỏi số đếm) |
+| `aml_pipeline_exporter_up` | | 1 khi cơ sở dữ liệu trả lời (bằng 0 thì cảnh báo PipelineExporterDown nổ) |
 
-Phạm vi: bốn DAG silver trước (`silver_transaction_*`, `silver_daily_*`), rồi các DAG khác. Đây là mã mới và cần test, PR và image; giữ ở khoảng 150 dòng.
+Nó đọc cơ sở dữ liệu chứ không đọc REST API của Airflow: không phải giữ token, chỉ cần một role chỉ đọc, và image Airflow đã có `psycopg2` nên không phải dựng image riêng. Chưa xuất (không có trong metadata của Airflow): số dòng mỗi ngày và kết quả cổng chất lượng; cổng đóng làm task lỗi nên `PipelineRunFailed` đã bao phủ.
 
 ### 6.5 P3: chỉ để tinh chỉnh (dashboard, không phải cảnh báo)
 
@@ -212,6 +213,8 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | IngressServerErrors | warning | từ 5 câu trả lời lỗi 5xx của một dịch vụ trong 10 phút | do Traefik thấy |
 
 Airflow (`rules-airflow.yaml`): AirflowTaskFailed (A05, critical; bắt được cả bộ đếm mới xuất hiện), SparkPoolStalled (A06, critical: pool đầy mà không có job Spark nào chạy trong 20 phút), AirflowSchedulerStuck (critical: nhịp tim dừng), AirflowDagProcessorStuck, AirflowDagImportErrors và AirflowOrphanedTasks (warning). A10, một DAG đứng mà không có task lỗi, cần pipeline exporter.
+
+Pipeline và Postgres (`rules-pipeline.yaml`): PipelineRunFailed (R3, critical: một ngày lỗi chưa ai sửa, 10 phút; cảnh báo task dừng sau 15), PipelineStalled (A10, critical: không tạm dừng, còn ngày, 4 giờ không có run thành công), PipelinePaused (warning: tạm dừng khi còn ngày, 6 giờ; chốt chặn đĩa tạm dừng IBM), PipelineExporterDown, PostgresDown (critical), PostgresConnectionsHigh, PostgresIdleInTransaction và PostgresDeadlocks (warning). Dashboard: AML: Pipeline progress (thư mục Pipeline) và AML: Postgres (thư mục Services).
 
 ### 7.3 Info (dashboard, không có tin nhắn)
 

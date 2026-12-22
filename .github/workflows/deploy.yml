@@ -25,5 +25,7 @@ jobs:
           sudo chmod +x /usr/local/bin/kubeconform
       - name: Policy tests (OPA)
         run: docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests
+      - name: Tests of the pipeline exporter (the script is inside a ConfigMap)
+        run: uv run --no-project --with pyyaml python -m unittest discover -s deploy/k8s/monitoring/tests
       - name: Validate deploy/
         run: uv run --with pyyaml python deploy/scripts/validate.py --require-kubeconform

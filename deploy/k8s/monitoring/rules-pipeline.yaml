@@ -1,0 +1,90 @@
+# Alerts of the pipeline exporter (how far each DAG has got) and of Postgres (docs/eng/12 section 7). Metrics: pipeline-exporter.yaml, postgres-exporter.yaml.
+# Annotations: summary = what happened, description = the detail, action = what to do (one sentence, shown in Telegram), runbook = the page of doc 12 (not shown).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aml-pipeline
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: aml-pipeline-progress
+      rules:
+        - alert: PipelineRunFailed
+          expr: aml_dag_failed_runs > 0
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.dag_id }}: {{ $value | humanize }} failed run(s) nobody has fixed"
+            description: "A failed day stays failed while the DAG goes on with the next days, and the daily DAG that waits for that day stops. The task alert (AirflowTaskFailed) stops after 15 minutes; this one lasts until the day succeeds."
+            action: "Read the log of the failed task; when the cause is gone, clear the task and it runs again."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R3"
+        - alert: PipelineStalled
+          # A10. A day takes minutes and the pool spark has one slot shared by four DAGs, so four hours without a success is a stall.
+          expr: |
+            (time() - aml_dag_last_success_timestamp_seconds > 4 * 3600)
+            and on (dag_id) (aml_dag_paused == 0)
+            and on (dag_id) (aml_dag_days_done < aml_dag_days_total)
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.dag_id }} made no progress for {{ $value | humanizeDuration }}"
+            description: "The DAG is not paused and has days left, but no run has succeeded for hours. No task needs to be failing: a sensor can wait for a day that failed, or the scheduler may be stuck."
+            action: "Look for a failed day in the transaction DAG, a full pool or a stuck scheduler."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R6"
+        - alert: PipelinePaused
+          expr: (aml_dag_paused == 1) and on (dag_id) (aml_dag_days_done < aml_dag_days_total)
+          for: 6h
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.dag_id }} is paused with days left"
+            description: "The disk guard pauses the IBM DAG when the disk is low; a DAG can also stay paused after a maintenance window."
+            action: "If the disk is fine, unpause the DAG."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R1"
+        - alert: PipelineExporterDown
+          expr: (min(aml_pipeline_exporter_up) == 0) or absent(aml_pipeline_exporter_up)
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "The pipeline exporter sees nothing"
+            description: "PipelineStalled and PipelineRunFailed are blind while it is down: either the exporter pod is gone or it cannot read the Airflow database (role monitoring)."
+            action: "Look at the pod pipeline-exporter in namespace monitoring and its log."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+    - name: aml-postgres
+      rules:
+        - alert: PostgresDown
+          expr: pg_up == 0
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            summary: "Postgres does not answer the exporter"
+            description: "Airflow, Keycloak and Unity Catalog keep their data in it."
+            action: "Look at the pod postgres-0; wait a few minutes after a restart."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: PostgresConnectionsHigh
+          expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Postgres connections at {{ $value | humanizePercentage }} of the limit"
+            description: "Airflow, Keycloak and Unity Catalog share the limit; at 100% new sessions are refused."
+            action: "Look at the Postgres dashboard for the state of the sessions; restart the application that leaks them."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: PostgresIdleInTransaction
+          expr: max(pg_stat_activity_max_tx_duration{state="idle in transaction"}) > 900
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "A Postgres session has been idle inside a transaction for {{ $value | humanizeDuration }}"
+            description: "It holds locks and stops vacuum."
+            action: "Find it with pg_stat_activity and end the application that opened it."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: PostgresDeadlocks
+          expr: sum by (datname) (increase(pg_stat_database_deadlocks[15m])) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: "Deadlock in the database {{ $labels.datname }}"
+            description: "Two sessions waited for each other and Postgres cancelled one."
+            action: "Read the log of the application that owns this database."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
