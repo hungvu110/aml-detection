@@ -194,6 +194,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | W09 | MinIOCapacityLow | usable free capacity below 20% | 15m | |
 | W10 | DagImportErrors | Airflow DAG import errors > 0 | 5m | A merged DAG that does not parse |
 | W11 | OpaDenySpike | the rate of OPA denials 5 times the last hour | 10m | A policy change or an attack |
+| W12 | RuleEvaluationBehind | a rule group takes more than 80% of its interval, or skips more than half of its evaluations over 15 minutes | 15m | Replaces the stock `PrometheusMissingRuleEvaluations`, which fired on one skipped slot of a 30 s group although every group runs in under 60 ms |
 
 ### 7.5 Alerts for the applications (built on 22 Dec 2026, `deploy/k8s/monitoring/rules-apps.yaml`)
 

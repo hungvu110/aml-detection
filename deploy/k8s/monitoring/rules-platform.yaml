@@ -89,3 +89,21 @@ spec:
             description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} was killed for lack of memory."
             action: "Raise its memory limit (for a Spark job: driver_memory or executor_memory of its DAG)."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
+        - alert: RuleEvaluationBehind
+          # The stock PrometheusMissingRuleEvaluations (off in values.yaml) fires on a single skipped slot. On this laptop VM a few slots of the 30 s groups are
+          # skipped all day although every group runs in under 60 ms and CPU, memory, disk and clock are idle: no data is lost, so it only made noise.
+          # This rule fires on the two cases that matter: a group that takes most of its interval, or a group that skips most of its slots.
+          expr: |
+            label_replace(prometheus_rule_group_last_duration_seconds > 0.8 * prometheus_rule_group_interval_seconds, "group", "$1", "rule_group", ".*;(.*)")
+            or
+            label_replace(
+              sum by (rule_group) (increase(prometheus_rule_group_iterations_missed_total[15m]))
+              / sum by (rule_group) (increase(prometheus_rule_group_iterations_total[15m])) > 0.5,
+              "group", "$1", "rule_group", ".*;(.*)")
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Prometheus is behind on the rule group {{ $labels.group }}"
+            description: "The group takes most of its interval, or skips more than half of its evaluations: alerts and recording rules of this group arrive late."
+            action: "Look at the Prometheus overview dashboard (CPU, memory, rule evaluation time); raise the CPU of Prometheus if it is starved."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"

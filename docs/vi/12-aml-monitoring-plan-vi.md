@@ -194,6 +194,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | W09 | MinIOCapacityLow | dung lượng trống khả dụng dưới 20% | 15m | |
 | W10 | DagImportErrors | số lỗi nạp DAG của Airflow > 0 | 5m | Một DAG đã merge mà không phân tích được |
 | W11 | OpaDenySpike | tốc độ từ chối của OPA gấp 5 lần giờ trước | 10m | Một thay đổi chính sách hoặc một cuộc tấn công |
+| W12 | RuleEvaluationBehind | một nhóm quy tắc chạy quá 80% chu kỳ của nó, hoặc bỏ lỡ hơn một nửa số lần đánh giá trong 15 phút | 15m | Thay `PrometheusMissingRuleEvaluations` của chart, vốn nổ chỉ vì một lần bỏ lỡ của nhóm 30 giây dù mọi nhóm chạy dưới 60 ms |
 
 ### 7.5 Cảnh báo cho các ứng dụng (đã dựng ngày 22/12/2026, `deploy/k8s/monitoring/rules-apps.yaml`)
 

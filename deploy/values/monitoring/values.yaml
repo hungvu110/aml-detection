@@ -28,6 +28,8 @@ kubelet:
 # Every other stock alert group is off: the alerts of this repository (doc 12 section 7) are in deploy/k8s/monitoring/rules.
 defaultRules:
   create: true
+  disabled:
+    PrometheusMissingRuleEvaluations: true   # fired on one skipped slot, all day, with every group under 60 ms; replaced by RuleEvaluationBehind (rules-platform.yaml)
   rules:
     alertmanager: true               # Alertmanager cannot send / cluster problems (these reach Telegram)
     etcd: false
