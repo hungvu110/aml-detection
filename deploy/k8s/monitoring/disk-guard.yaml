@@ -1,0 +1,159 @@
+# The disk guard (doc 12, R1): every 2 minutes it reads the free space of the laptop disk and of the VM disk from Prometheus, and when one is too low
+# it sets the Airflow pool `spark` to 0 slots, so no new Spark job starts. It never gives the slot back: a person does, once the disk is fine.
+# Identity: the Keycloak client airflow-disk-guard, which holds only Pool#GET and Pool#PUT in Airflow (deploy/scripts/airflow-bootstrap.sh makes it;
+# deploy/scripts/create-secrets.sh makes its secret, copied here as airflow-disk-guard). The script is in the ConfigMap below and is tested by
+# deploy/k8s/monitoring/tests/test_disk_guard.py; it runs on the image of Airflow, read at each run (no restart needed when it changes).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: disk-guard
+  namespace: monitoring
+data:
+  disk_guard.py: |
+    """Disk guard: when the laptop disk or the disk of the Docker VM is nearly full, set the Airflow pool `spark` to 0 slots so that no new Spark job
+    starts (a running job finishes). It never raises the pool: giving the slot back is for a person, once the disk is fine (doc 12, R1).
+
+    Why a pool and not a DAG: the identity of this job (Keycloak client airflow-disk-guard) holds only Pool#GET and Pool#PUT in Airflow. Pausing a DAG
+    needs Dag#PUT, which in the Keycloak auth manager also lets its holder change the state of every run and task of every DAG.
+
+    How it signs in: a Keycloak token by client credentials (client airflow-disk-guard, audience airflow), exchanged for an Airflow API token by the
+    jwt-bearer grant (Airflow lists the client in keycloak_auth_manager.jwt_federated_client_ids). Everything comes from the environment.
+    Exit code 0: nothing to do or the pool is now 0. Exit code 1: the guard could not see or could not act (the CronJob alert DiskGuardFailing).
+    """
+    import json
+    import os
+    import sys
+    import urllib.parse
+    import urllib.request
+
+    HOST_QUERY = 'min(node_filesystem_avail_bytes{job="host-node",mountpoint="/"})'
+    VM_QUERY = 'min(node_filesystem_avail_bytes{device="/dev/vda1"})'
+    JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+
+
+    def decide(host_free, vm_free, host_min, vm_min):
+        """The reason to stop the Spark jobs, or None. A missing measure is never a reason (main() fails loudly instead)."""
+        if host_free is not None and host_free < host_min:
+            return f"laptop disk {host_free / 1e9:.1f} GB free < {host_min / 1e9:.0f} GB"
+        if vm_free is not None and vm_free < vm_min:
+            return f"VM disk {vm_free / 1e9:.1f} GB free < {vm_min / 1e9:.0f} GB"
+        return None
+
+
+    def prometheus_value(http, base_url, query):
+        """The single value of an instant query, or None when there is no series."""
+        body = http("GET", f"{base_url}/api/v1/query?" + urllib.parse.urlencode({"query": query}))
+        result = body["data"]["result"]
+        return float(result[0]["value"][1]) if result else None
+
+
+    def airflow_token(http, token_url, client_id, client_secret, airflow_url):
+        keycloak = http("POST", token_url, form={"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
+                                                  "scope": "openid"})
+        airflow = http("POST", f"{airflow_url}/auth/token", data={"grant_type": JWT_BEARER, "assertion": keycloak["access_token"]})
+        return airflow["access_token"]
+
+
+    def stop_pool(http, airflow_url, token, pool):
+        """Set the pool to 0 slots. Returns what was done; only ever writes 0."""
+        url = f"{airflow_url}/api/v2/pools/{urllib.parse.quote(pool)}"
+        slots = http("GET", url, token=token)["slots"]
+        if slots == 0:
+            return f"pool {pool} already 0"
+        http("PATCH", url + "?update_mask=slots", data={"slots": 0}, token=token)
+        return f"pool {pool} {slots} -> 0"
+
+
+    def http_json(method, url, form=None, data=None, token=None, timeout=10):
+        headers = {"Accept": "application/json"}
+        body = None
+        if form is not None:
+            body, headers["Content-Type"] = urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded"
+        elif data is not None:
+            body, headers["Content-Type"] = json.dumps(data).encode(), "application/json"
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, method=method, headers=headers), timeout=timeout) as response:
+            return json.loads(response.read() or b"{}")
+
+
+    def main(env=os.environ, http=http_json, out=print):
+        try:
+            host = prometheus_value(http, env["PROMETHEUS_URL"], HOST_QUERY)
+            vm = prometheus_value(http, env["PROMETHEUS_URL"], VM_QUERY)
+        except Exception as error:  # blind: say so, the CronJob alert takes over
+            out(f"disk-guard: cannot read Prometheus: {type(error).__name__}: {error}")
+            return 1
+        if host is None or vm is None:
+            out(f"disk-guard: a measure is missing (laptop={host}, vm={vm}): cannot guard")
+            return 1
+        reason = decide(host, vm, float(env.get("HOST_MIN_BYTES", 25e9)), float(env.get("VM_MIN_BYTES", 36e9)))
+        if reason is None:
+            out(f"disk-guard: fine (laptop {host / 1e9:.1f} GB, vm {vm / 1e9:.1f} GB free)")
+            return 0
+        try:
+            token = airflow_token(http, env["KEYCLOAK_TOKEN_URL"], env["CLIENT_ID"], env["CLIENT_SECRET"], env["AIRFLOW_URL"])
+            done = stop_pool(http, env["AIRFLOW_URL"], token, env.get("POOL", "spark"))
+        except Exception as error:
+            out(f"disk-guard: {reason}, but could not stop the pool: {type(error).__name__}: {error}")
+            return 1
+        out(f"disk-guard: {reason}: {done}")
+        return 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: disk-guard
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: disk-guard, app.kubernetes.io/part-of: aml}
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 90
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: disk-guard, app.kubernetes.io/part-of: aml}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false   # it needs no Kubernetes API
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: guard
+              image: ghcr.io/hungvu110/aml-airflow:sha-72f9c2f   # the image of Airflow (deploy/images/airflow): any later tag works, the script uses the standard library only
+              imagePullPolicy: IfNotPresent
+              command: [python, /app/disk_guard.py]
+              env:
+                - {name: PROMETHEUS_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"}
+                - {name: KEYCLOAK_TOKEN_URL, value: "http://keycloak.platform.svc.cluster.local:8080/realms/aml/protocol/openid-connect/token"}
+                - {name: AIRFLOW_URL, value: "http://airflow-api-server.aml.svc.cluster.local:8080"}
+                - {name: CLIENT_ID, value: airflow-disk-guard}
+                - name: CLIENT_SECRET
+                  valueFrom: {secretKeyRef: {name: airflow-disk-guard, key: clientSecret}}
+                - {name: POOL, value: spark}
+                - {name: HOST_MIN_BYTES, value: "25e9"}   # the same line as the alert HostDiskLow
+                - {name: VM_MIN_BYTES, value: "36e9"}     # kubelet evicts pods below 15% of the 228 GB VM disk, about 34 GB
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: 200m, memory: 96Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /app, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: disk-guard}

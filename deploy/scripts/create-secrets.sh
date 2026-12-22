@@ -72,7 +72,7 @@ ensure_keys "$PLATFORM" keycloak-users \
   PW_PLATFORMADMIN1 PW_PLATFORMVIEWER1
 ensure_keys "$PLATFORM" keycloak-clients \
   CLIENT_SPARK_HISTORY CLIENT_SVC_PIPELINE CLIENT_SVC_DETECT CLIENT_SVC_SCREEN CLIENT_SVC_CASE CLIENT_SVC_EVAL CLIENT_SVC_MLOPS \
-  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG CLIENT_AIRFLOW CLIENT_SVC_SCHEMA
+  CLIENT_SVC_METADATA CLIENT_SVC_HISTORY CLIENT_ARGOCD CLIENT_UNITY_CATALOG CLIENT_AIRFLOW CLIENT_SVC_SCHEMA CLIENT_AIRFLOW_DISK_GUARD
 
 # ---- the applications that sign in through Keycloak get their client secret in their own namespace
 copy_key "$PLATFORM" keycloak-clients CLIENT_SPARK_HISTORY "$AML" spark-history-oidc client-secret
@@ -97,6 +97,8 @@ kubectl -n "$AML" get secret airflow-fernet-key >/dev/null 2>&1 ||              
 ensure_keys "$AML" airflow-api-secret-key api-secret-key
 ensure_keys "$AML" airflow-jwt jwt-secret                                          # signs the tokens of the task pods
 copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW "$AML" airflow-keycloak clientSecret
+# the disk guard (deploy/k8s/monitoring/disk-guard.yaml) signs in as its own client; airflow-bootstrap.sh creates that client in Keycloak
+copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW_DISK_GUARD "$MONITORING" airflow-disk-guard clientSecret
 # ---- the Spark jobs that use Unity Catalog by name sign in as their identity: the client secret of each, one key per identity.
 # The admission policy lets a pod read only the key of its own ServiceAccount.
 for id in svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-schema; do
@@ -105,4 +107,4 @@ done
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 
-echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc), $MONITORING (grafana-admin, postgres-monitoring)"
+echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc), $MONITORING (grafana-admin, postgres-monitoring, airflow-disk-guard)"

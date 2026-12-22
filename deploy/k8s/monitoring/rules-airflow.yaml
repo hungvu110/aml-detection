@@ -34,7 +34,7 @@ spec:
           annotations:
             summary: "The pool spark is full but no Spark job runs"
             description: "A task whose pod is dead holds the only slot, so every DAG stands still."
-            action: "Find the task left running or restarting with a dead pod, set its state to empty in the Airflow database, restart the scheduler."
+            action: "If the pool spark has 0 slots, the disk guard closed it: free disk (R1), then give it 1 slot again. Otherwise find the task left running or restarting with a dead pod, set its state to empty in the Airflow database, restart the scheduler."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R2"
         - alert: AirflowSchedulerStuck
           expr: increase(airflow_scheduler_heartbeat[5m]) < 1
