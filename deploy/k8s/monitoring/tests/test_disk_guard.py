@@ -136,7 +136,9 @@ class ManifestTest(unittest.TestCase):
 
     def test_the_thresholds_match_the_alerts(self):
         env = {e["name"]: e.get("value") for e in self.pod()["containers"][0]["env"]}
-        self.assertEqual((float(env["HOST_MIN_BYTES"]), float(env["VM_MIN_BYTES"])), (25e9, 36e9))
+        self.assertEqual(float(env["HOST_MIN_BYTES"]), 25e9)
+        # The VM line must stay above the line where kubelet evicts pods: 15% of the 228 GiB VM disk (bytes, not GB).
+        self.assertGreater(float(env["VM_MIN_BYTES"]), 0.15 * 228 * 2**30)
 
 
 if __name__ == "__main__":
