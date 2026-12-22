@@ -152,6 +152,8 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 
 `OPTIMIZE` theo partition, kích thước file đích khoảng 128 MB, và `VACUUM` giữ 7 ngày, chạy trong `aml_weekly` theo từng catalog nguồn. Giữ 7 ngày nghĩa là time travel chỉ lùi được 7 ngày; tính tái lập của tập train dựa vào `trainset_manifest` (bảng được dựng lại và lưu riêng), không dựa vào time travel.
 
+Các job ghi một ngày (`bronze_to_silver_transaction.py`, `silver_to_daily.py`) đặt `spark.sql.shuffle.partitions` bằng 4 (`FEW_FILES_CONF` trong `dags/aml_common/spark_app.py`). DataFrame `base` của chúng được persist, điều này làm adaptive execution không gộp được phân vùng, nên mặc định 200 phân vùng ghi khoảng 166 tệp 1 MB mỗi ngày IBM và 230 tệp 8 KB mỗi ngày AMLGentex, tức 280.000 tệp nhỏ tính đến 22/12/2026 (đo bằng Spark cục bộ: 196 tệp so với 4 tệp cho cùng dữ liệu). Các ngày đã ghi trước thay đổi này giữ nguyên tệp nhỏ cho đến khi được gộp, vài ngày một lần, có tính tới đĩa.
+
 ### 3.5 Bộ phiên bản cho Spark 3.5
 
 Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính thức của Delta Lake.

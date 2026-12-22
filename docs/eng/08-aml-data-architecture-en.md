@@ -152,6 +152,8 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 
 `OPTIMIZE` per partition with a target file size of about 128 MB, and `VACUUM` keeping 7 days, run in `aml_weekly` per source catalog. Keeping 7 days means time travel only reaches back 7 days; reproducing a training set relies on `trainset_manifest` (the set is built and stored separately), not on time travel.
 
+The jobs that write a day (`bronze_to_silver_transaction.py`, `silver_to_daily.py`) set `spark.sql.shuffle.partitions` to 4 (`FEW_FILES_CONF` in `dags/aml_common/spark_app.py`). Their `base` DataFrame is persisted, which defeats adaptive execution, so the default of 200 partitions wrote about 166 files of 1 MB for each IBM day and 230 files of 8 KB for each AMLGentex day, 280 000 small files by 22 Dec 2026 (measured with a local Spark: 196 files against 4 for the same data). The days written before this change keep their small files until they are compacted, a few days at a time, with the disk in mind.
+
 ### 3.5 Version set for Spark 3.5
 
 The version set decided for Spark 3.5, following Delta Lake's official compatibility table.
