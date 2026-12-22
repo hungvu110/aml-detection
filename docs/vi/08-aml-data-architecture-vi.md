@@ -154,6 +154,8 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 
 Các job ghi một ngày (`bronze_to_silver_transaction.py`, `silver_to_daily.py`) đặt `spark.sql.shuffle.partitions` bằng 4 (`FEW_FILES_CONF` trong `dags/aml_common/spark_app.py`). DataFrame `base` của chúng được persist, điều này làm adaptive execution không gộp được phân vùng, nên mặc định 200 phân vùng ghi khoảng 166 tệp 1 MB mỗi ngày IBM và 230 tệp 8 KB mỗi ngày AMLGentex, tức 280.000 tệp nhỏ tính đến 22/12/2026 (đo bằng Spark cục bộ: 196 tệp so với 4 tệp cho cùng dữ liệu). Các ngày đã ghi trước thay đổi này giữ nguyên tệp nhỏ cho đến khi được gộp, vài ngày một lần, có tính tới đĩa.
 
+`OPTIMIZE` có một ngân sách (`MAX_REWRITE_BYTES`, 2 GiB cho một lần chạy của job, dùng chung cho các bảng của nó, trong `ingestion/src/aml_ingestion/maintain.py`), vì bản ghi lại nằm trên đĩa đúng 7 ngày như bản cũ nên đĩa máy tính trả hai lần. Bảng có một cột phân vùng được gộp 5 ngày một đợt (`BATCH_PARTITIONS`), ngày cũ nhất trước, và lần chạy dừng sau đợt làm vượt ngân sách; ngày đã gộp không tốn gì, nên mỗi lần chạy hằng tuần đi tiếp chỗ lần trước dừng và các tệp nhỏ cũ mất dần trong vài tuần. Bảng không chia được chỉ được gộp cả bảng khi các tệp nhỏ của nó vừa phần còn lại. Bảng để lần sau không phải là lỗi: dòng log mang `optimize_rewritten_bytes` và `optimize_deferred`, và bảng vẫn được `VACUUM`. Lý do: ngày 22/12/2026 một lần chạy hằng tuần đã gộp một lượt hai bảng nhãn IBM lớn (24 000 tệp nhỏ) và tốn khoảng 30 GB.
+
 ### 3.5 Bộ phiên bản cho Spark 3.5
 
 Bộ phiên bản đã chốt cho Spark 3.5, theo bảng tương thích chính thức của Delta Lake.

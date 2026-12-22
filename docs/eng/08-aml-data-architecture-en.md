@@ -154,6 +154,8 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 
 The jobs that write a day (`bronze_to_silver_transaction.py`, `silver_to_daily.py`) set `spark.sql.shuffle.partitions` to 4 (`FEW_FILES_CONF` in `dags/aml_common/spark_app.py`). Their `base` DataFrame is persisted, which defeats adaptive execution, so the default of 200 partitions wrote about 166 files of 1 MB for each IBM day and 230 files of 8 KB for each AMLGentex day, 280 000 small files by 22 Dec 2026 (measured with a local Spark: 196 files against 4 for the same data). The days written before this change keep their small files until they are compacted, a few days at a time, with the disk in mind.
 
+`OPTIMIZE` has a budget (`MAX_REWRITE_BYTES`, 2 GiB for one run of the job, shared by its tables, in `ingestion/src/aml_ingestion/maintain.py`), because the rewritten copy stays for the same 7 days as the old one and the disk of the laptop pays twice. A table with one partition column is compacted 5 days at a time (`BATCH_PARTITIONS`), oldest first, and the run stops after the batch that crosses the budget; a day that is already compacted costs nothing, so each weekly run goes on where the last one stopped and the old small files go away over a few weeks. A table that cannot be split is compacted whole only if its small files fit in what is left. A table left for later is not a failure: the log line carries `optimize_rewritten_bytes` and `optimize_deferred`, and the table still gets its `VACUUM`. Reason: on 22 Dec 2026 one weekly run compacted the two big IBM label tables (24 000 small files) in one go and cost about 30 GB.
+
 ### 3.5 Version set for Spark 3.5
 
 The version set decided for Spark 3.5, following Delta Lake's official compatibility table.
