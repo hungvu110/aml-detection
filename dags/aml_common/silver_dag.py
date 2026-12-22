@@ -20,7 +20,7 @@ from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG
 
 from aml_common.bronze_dag import IDENTITY, NAMESPACE, SPARK_POD
-from aml_common.spark_app import spark_application
+from aml_common.spark_app import FEW_FILES_CONF, spark_application
 
 
 def static_task_id(source: str) -> str:
@@ -103,6 +103,7 @@ def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, 
                 main_file="local:///opt/aml/bronze_to_silver_transaction.py",
                 arguments=transaction_arguments(source, variants),
                 catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # bronze and silver, the labels, and the quality results of the gate
+                spark_conf=FEW_FILES_CONF,
                 driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,
@@ -146,6 +147,7 @@ def build_daily_account_dag(*, dag_id: str, description: str, source: str, first
                 main_file="local:///opt/aml/silver_to_daily.py",
                 arguments=daily_arguments(source),
                 catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # silver, the labels, and the quality results of the gate
+                spark_conf=FEW_FILES_CONF,
                 driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,

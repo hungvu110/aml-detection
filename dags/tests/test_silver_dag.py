@@ -80,5 +80,28 @@ class SilverDagTest(unittest.TestCase):
         self.assertEqual(f["daily_arguments"]("ibm"), ["ibm", "{{ ds }}", "--run-id", "{{ run_id }}"])
 
 
+
+class FewFilesTest(unittest.TestCase):
+    """The jobs that write a day into a table (transaction and daily) must pass FEW_FILES_CONF; the static jobs write one small file and need not."""
+
+    def calls(self):
+        tree = ast.parse((DAGS / "aml_common" / "silver_dag.py").read_text())
+        found = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "spark_application":
+                main_file = next(k.value for k in node.keywords if k.arg == "main_file")
+                if isinstance(main_file, ast.Constant):  # the static DAG passes its file as a variable: it writes one small file and is not checked
+                    found[main_file.value.rsplit("/", 1)[-1]] = {k.arg: ast.unparse(k.value) for k in node.keywords}
+        return found
+
+    def test_the_transaction_and_the_daily_job_write_few_files(self):
+        calls = self.calls()
+        self.assertEqual(calls["bronze_to_silver_transaction.py"].get("spark_conf"), "FEW_FILES_CONF")
+        self.assertEqual(calls["silver_to_daily.py"].get("spark_conf"), "FEW_FILES_CONF")
+
+    def test_the_few_files_conf_comes_from_the_base_template(self):
+        self.assertIn("FEW_FILES_CONF", (DAGS / "aml_common" / "silver_dag.py").read_text().split("spark_application(")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
