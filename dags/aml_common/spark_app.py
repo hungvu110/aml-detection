@@ -34,6 +34,15 @@ BASE_CONF = {
 }
 
 
+# For the jobs that write one day into a table (transaction and daily). Spark splits a write into `spark.sql.shuffle.partitions` tasks and each task writes
+# its own file. Adaptive execution normally merges the small partitions, but not for a DataFrame that was persisted, and the silver jobs persist their
+# base once and read it for several tables. Measured with a local Spark on 22 Dec 2026: the same data gave 196 files with 200 partitions and 4 files with
+# 4. In the cluster the default of 200 gave about 166 files of 1 MB for each IBM day and 230 files of 8 KB for each AMLGentex day: 280 000 small files.
+# The jobs run on 2 executors of 2 cores, so more than 4 partitions only adds files. It is a setting of the job, not of the base template: a job that
+# shuffles a lot of data may need more.
+FEW_FILES_CONF = {"spark.sql.shuffle.partitions": "4"}
+
+
 def _java_options(name: str, identity: str, role: str, extra: str) -> str:
     """JVM options of a driver or an executor: the log configuration and the three values that every log line carries."""
     base = f"-Dlog4j2.configurationFile={LOG4J_FILE} -Daml.job={name} -Daml.identity={identity} -Daml.role={role}"
