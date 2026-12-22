@@ -64,6 +64,10 @@ airflow:
     # Keycloak's certificate is signed by the local CA (ConfigMap airflow-trust, deploy/k8s/airflow/trust.yaml).
     - name: REQUESTS_CA_BUNDLE
       value: /etc/aml-ca/ca.crt
+    # The same CA for Python's own ssl (urllib): the Keycloak auth manager fetches the keys of the realm (JWKS) through urllib to check the token of a
+    # machine client (the jwt-bearer grant of the disk guard), and without this it answers 503 "Keycloak is unavailable".
+    - name: SSL_CERT_FILE
+      value: /etc/aml-ca/ca.crt
   volumes:
     - name: aml-ca
       configMap: {name: airflow-trust}
