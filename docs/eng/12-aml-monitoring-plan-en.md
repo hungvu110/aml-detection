@@ -81,7 +81,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Spark jobs | kube-state-metrics on the driver pods (names end in `-driver`, labels `spark-role`) and the Spark Operator metrics (chart `spark-operator`, value to enable them) | partly | `C` for the operator |
 | MinIO: drives and nodes offline, free capacity | the MinIO chart `metrics.serviceMonitor`; the cluster endpoint needs `MINIO_PROMETHEUS_AUTH_TYPE=public` or a bearer token | off | `C`: names changed between MinIO releases |
 | Argo CD: application health and sync | chart option `controller.metrics.enabled` and its ServiceMonitor | off | `C` |
-| OPA: decision latency and denials | OPA serves `/metrics` | off | `C` |
+| OPA: decision latency and refused calls | OPA serves `/metrics` on the diagnostic port | on since 22 Dec 2026 (policy change in `authz.rego`) | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metrics on the management port (9000 in Keycloak 26) | off | `C` |
 | Postgres | `postgres-exporter` (built 22 Dec 2026; role `monitoring` with `pg_monitor`, made by `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, locks, deadlocks | `C` |
 | Unity Catalog server | no metrics endpoint known; availability from kube-state-metrics and a readiness probe | none | `C` |
@@ -97,7 +97,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Argo CD | PodMonitor on the ports `metrics` of the controller (8082), the server (8083) and the repo server (8084) | `argocd_app_info` (labels `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
 | Traefik | PodMonitor on the port `metrics` (9100), already open | `traefik_service_requests_total` (labels `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
 | Airflow | statsd-exporter, turned on by `statsd.enabled` on 22 Dec 2026 (the scheduler, api-server, dag-processor and triggerer restarted with the DAGs paused) | 92 names at once, 61 more after the first tasks ran: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (and `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. The counters `airflow_ti_failures` and `airflow_operator_failures` appear after the first failure | the days done and the days left (needs the pipeline exporter) |
-| OPA | none | | `/metrics` answers 401 (also on the diagnostic port): Prometheus needs a grant in the OPA policy, an access-right change that the owner must approve (doc 06) |
+| OPA | PodMonitor `opa`, port `diag` (8282) | `authz.rego` allows `GET /metrics` (approved by the owner; the grant gives no write path and no policy data) | request counts and latency by handler and code (`http_request_duration_seconds`), Go runtime |
 | Keycloak | none | | `metrics-enabled` is a build option of the image: a restart under load is what broke the jobs before (R5); availability comes from kube-state-metrics |
 | Postgres | `postgres-exporter` | `monitoring` role (`pg_monitor`) | built 22 Dec 2026: connections, idle transactions, sizes, deadlocks |
 | Unity Catalog | none | | the server has no metrics endpoint; availability comes from kube-state-metrics |
@@ -194,7 +194,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | W08 | ArgoAppUnhealthy | `argocd_app_info{health_status!="Healthy"} == 1` or `sync_status="OutOfSync"` | 15m | |
 | W09 | MinIOCapacityLow | usable free capacity below 20% | 15m | |
 | W10 | DagImportErrors | Airflow DAG import errors > 0 | 5m | A merged DAG that does not parse |
-| W11 | OpaDenySpike | the rate of OPA denials 5 times the last hour | 10m | A policy change or an attack |
+| W11 | OpaUnauthorizedCalls | `increase(http_request_duration_seconds_count{code="401"}[15m]) > 0` on OPA | 0m | Replaces "OpaDenySpike": a denied decision is a normal answer (HTTP 200) that metrics cannot count, but the API of OPA answers 401 to every caller except Unity Catalog, the probes and Prometheus, so a 401 is a pod that tried something else. Also OpaServerErrors (5xx) and OpaSlow (p99 above 0.5 s) |
 | W12 | RuleEvaluationBehind | a rule group takes more than 80% of its interval, or skips more than half of its evaluations over 15 minutes | 15m | Replaces the stock `PrometheusMissingRuleEvaluations`, which fired on one skipped slot of a 30 s group although every group runs in under 60 ms |
 
 ### 7.5 Alerts for the applications (built on 22 Dec 2026, `deploy/k8s/monitoring/rules-apps.yaml`)

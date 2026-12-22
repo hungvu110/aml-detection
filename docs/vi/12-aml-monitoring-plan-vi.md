@@ -81,7 +81,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Job Spark | kube-state-metrics trên pod driver (tên kết thúc bằng `-driver`, nhãn `spark-role`) và metric của Spark Operator (chart `spark-operator`, giá trị để bật) | một phần | `C` với operator |
 | MinIO: ổ và node ngoại tuyến, dung lượng trống | `metrics.serviceMonitor` của chart MinIO; endpoint cụm cần `MINIO_PROMETHEUS_AUTH_TYPE=public` hoặc bearer token | tắt | `C`: tên đã đổi giữa các bản MinIO |
 | Argo CD: sức khoẻ và đồng bộ ứng dụng | tuỳ chọn chart `controller.metrics.enabled` và ServiceMonitor của nó | tắt | `C` |
-| OPA: độ trễ quyết định và số lần từ chối | OPA có sẵn `/metrics` | tắt | `C` |
+| OPA: độ trễ quyết định và số lần gọi bị từ chối | OPA có sẵn `/metrics` ở cổng chẩn đoán | bật từ 22/12/2026 (đổi chính sách trong `authz.rego`) | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metric ở cổng quản lý (9000 trong Keycloak 26) | tắt | `C` |
 | Postgres | `postgres-exporter` (dựng 22/12/2026; role `monitoring` có `pg_monitor`, tạo bằng `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, khoá, deadlock | `C` |
 | Máy chủ Unity Catalog | chưa biết endpoint metric nào; tính sẵn sàng từ kube-state-metrics và readiness probe | chưa | `C` |
@@ -97,7 +97,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Argo CD | PodMonitor trên các cổng `metrics` của controller (8082), server (8083) và repo server (8084) | `argocd_app_info` (nhãn `name`, `health_status`, `sync_status`), `argocd_app_sync_total`, `argocd_git_request_*` | |
 | Traefik | PodMonitor trên cổng `metrics` (9100), vốn đã mở | `traefik_service_requests_total` (nhãn `service`, `code`), `traefik_service_request_duration_seconds_*`, `traefik_open_connections` | |
 | Airflow | statsd-exporter, bật bằng `statsd.enabled` ngày 22/12/2026 (scheduler, api-server, dag-processor và triggerer khởi động lại khi các DAG đang tạm dừng) | 92 tên ngay lập tức, thêm 61 tên sau khi các task đầu tiên chạy: `airflow_scheduler_heartbeat`, `airflow_dag_processor_heartbeat`, `airflow_pool_open_slots{pool}` (và `_running_slots_spark`, `_queued_slots_spark`), `airflow_task_duration{dag_id,task_id}`, `airflow_operator_successes{operator}`, `airflow_scheduler_orphaned_tasks_*`, `airflow_dag_processing_import_errors`. Bộ đếm `airflow_ti_failures` và `airflow_operator_failures` xuất hiện sau lần lỗi đầu tiên | số ngày đã xong và còn lại (cần pipeline exporter) |
-| OPA | không | | `/metrics` trả 401 (cả cổng chẩn đoán): Prometheus cần một quyền trong chính sách OPA, là thay đổi phân quyền mà chủ dự án phải duyệt (tài liệu 06) |
+| OPA | PodMonitor `opa`, cổng `diag` (8282) | `authz.rego` cho phép `GET /metrics` (chủ dự án đã duyệt; quyền này không mở đường ghi và không lộ dữ liệu chính sách) | số request và độ trễ theo handler và mã (`http_request_duration_seconds`), Go runtime |
 | Keycloak | không | | `metrics-enabled` là tuỳ chọn lúc build image: khởi động lại khi đang tải chính là điều đã làm hỏng job trước đây (R5); tính sẵn sàng lấy từ kube-state-metrics |
 | Postgres | `postgres-exporter` | role `monitoring` (`pg_monitor`) | dựng 22/12/2026: kết nối, giao dịch nhàn rỗi, kích thước, deadlock |
 | Unity Catalog | không | | máy chủ không có endpoint metric; tính sẵn sàng lấy từ kube-state-metrics |
@@ -194,7 +194,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | W08 | ArgoAppUnhealthy | `argocd_app_info{health_status!="Healthy"} == 1` hoặc `sync_status="OutOfSync"` | 15m | |
 | W09 | MinIOCapacityLow | dung lượng trống khả dụng dưới 20% | 15m | |
 | W10 | DagImportErrors | số lỗi nạp DAG của Airflow > 0 | 5m | Một DAG đã merge mà không phân tích được |
-| W11 | OpaDenySpike | tốc độ từ chối của OPA gấp 5 lần giờ trước | 10m | Một thay đổi chính sách hoặc một cuộc tấn công |
+| W11 | OpaUnauthorizedCalls | `increase(http_request_duration_seconds_count{code="401"}[15m]) > 0` của OPA | 0m | Thay cho "OpaDenySpike": một quyết định bị từ chối là câu trả lời bình thường (HTTP 200) mà metric không đếm được, nhưng API của OPA trả 401 cho mọi người gọi trừ Unity Catalog, các probe và Prometheus, nên 401 là một pod đã thử việc khác. Còn có OpaServerErrors (5xx) và OpaSlow (p99 trên 0,5 giây) |
 | W12 | RuleEvaluationBehind | một nhóm quy tắc chạy quá 80% chu kỳ của nó, hoặc bỏ lỡ hơn một nửa số lần đánh giá trong 15 phút | 15m | Thay `PrometheusMissingRuleEvaluations` của chart, vốn nổ chỉ vì một lần bỏ lỡ của nhóm 30 giây dù mọi nhóm chạy dưới 60 ms |
 
 ### 7.5 Cảnh báo cho các ứng dụng (đã dựng ngày 22/12/2026, `deploy/k8s/monitoring/rules-apps.yaml`)
