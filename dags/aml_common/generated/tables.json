@@ -749,6 +749,314 @@
  },
  {
   "catalog": "aml_amlgentex",
+  "schema": "features",
+  "name": "account_counterparty",
+  "comment": "Which counterparty an account already knows, per direction of money: the state that says a counterparty is new (first_date equals the day). Updated by MERGE each day; a day run again does not count twice; a change in the data of an old day needs the state rebuilt. GRAIN: one pair of accounts and one direction of money (current state)",
+  "location": "s3://aml-lake/features/account_counterparty/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Account"
+   },
+   {
+    "name": "cpty_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"cpty_account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Counterparty (another account of the system)"
+   },
+   {
+    "name": "direction",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"direction\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "OUT: the account sent to the counterparty; IN: it received from it"
+   },
+   {
+    "name": "first_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day this counterparty was transacted with"
+   },
+   {
+    "name": "last_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The most recent day"
+   },
+   {
+    "name": "n_tx_total",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_tx_total\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Transactions up to last_date"
+   },
+   {
+    "name": "amt_total",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_total\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total converted amount up to last_date"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "features",
+  "name": "account_daily_agg",
+  "comment": "Transactions totalled per account per day; the 7- and 30-day window features roll up from here instead of re-reading the transactions. Counterparties come from silver.account_edge_daily read as an OUT and an IN view (no stored account_counterparty_daily, decided on 23 Dec 2026). GRAIN: one account on one day",
+  "location": "s3://aml-lake/features/account_daily_agg/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Account"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day"
+   },
+   {
+    "name": "n_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming transactions (a transfer from outside the system or to itself counts)"
+   },
+   {
+    "name": "n_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing transactions (a transfer to outside the system or to itself counts)"
+   },
+   {
+    "name": "amt_in",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_in\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total money in (amount_base)"
+   },
+   {
+    "name": "amt_out",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_out\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total money out (amount_base)"
+   },
+   {
+    "name": "n_cash_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cash_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming cash transactions (payment_type CASH)"
+   },
+   {
+    "name": "n_cash_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cash_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing cash transactions"
+   },
+   {
+    "name": "amt_cash_in",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_cash_in\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total cash in"
+   },
+   {
+    "name": "amt_cash_out",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_cash_out\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total cash out"
+   },
+   {
+    "name": "n_cross_bank_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cross_bank_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming cross-bank transactions"
+   },
+   {
+    "name": "n_cross_bank_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cross_bank_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing cross-bank transactions"
+   },
+   {
+    "name": "n_cpty_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cpty_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Distinct other accounts that sent to this one (not itself, not outside the system)"
+   },
+   {
+    "name": "n_cpty_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cpty_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Distinct other accounts this one sent to"
+   },
+   {
+    "name": "n_new_cpty_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_new_cpty_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Of n_cpty_in, those never seen before this day (features.account_counterparty)"
+   },
+   {
+    "name": "n_new_cpty_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_new_cpty_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Of n_cpty_out, those never seen before this day"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 17,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
   "schema": "silver",
   "name": "account",
   "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",
@@ -2148,6 +2456,314 @@
     "type_json": "{\"name\": \"ingest_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
     "partition_index": 0,
     "comment": "Ingest date"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "features",
+  "name": "account_counterparty",
+  "comment": "Which counterparty an account already knows, per direction of money: the state that says a counterparty is new (first_date equals the day). Updated by MERGE each day; a day run again does not count twice; a change in the data of an old day needs the state rebuilt. GRAIN: one pair of accounts and one direction of money (current state)",
+  "location": "s3://aml-lake/features/account_counterparty/ibm",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Account"
+   },
+   {
+    "name": "cpty_account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"cpty_account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Counterparty (another account of the system)"
+   },
+   {
+    "name": "direction",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"direction\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "OUT: the account sent to the counterparty; IN: it received from it"
+   },
+   {
+    "name": "first_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The first day this counterparty was transacted with"
+   },
+   {
+    "name": "last_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The most recent day"
+   },
+   {
+    "name": "n_tx_total",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_tx_total\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Transactions up to last_date"
+   },
+   {
+    "name": "amt_total",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_total\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total converted amount up to last_date"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "features",
+  "name": "account_daily_agg",
+  "comment": "Transactions totalled per account per day; the 7- and 30-day window features roll up from here instead of re-reading the transactions. Counterparties come from silver.account_edge_daily read as an OUT and an IN view (no stored account_counterparty_daily, decided on 23 Dec 2026). GRAIN: one account on one day",
+  "location": "s3://aml-lake/features/account_daily_agg/ibm",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Account"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "Business day"
+   },
+   {
+    "name": "n_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming transactions (a transfer from outside the system or to itself counts)"
+   },
+   {
+    "name": "n_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing transactions (a transfer to outside the system or to itself counts)"
+   },
+   {
+    "name": "amt_in",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_in\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total money in (amount_base)"
+   },
+   {
+    "name": "amt_out",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_out\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total money out (amount_base)"
+   },
+   {
+    "name": "n_cash_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cash_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming cash transactions (payment_type CASH)"
+   },
+   {
+    "name": "n_cash_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cash_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing cash transactions"
+   },
+   {
+    "name": "amt_cash_in",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_cash_in\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total cash in"
+   },
+   {
+    "name": "amt_cash_out",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"amt_cash_out\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Total cash out"
+   },
+   {
+    "name": "n_cross_bank_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cross_bank_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Incoming cross-bank transactions"
+   },
+   {
+    "name": "n_cross_bank_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cross_bank_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Outgoing cross-bank transactions"
+   },
+   {
+    "name": "n_cpty_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cpty_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Distinct other accounts that sent to this one (not itself, not outside the system)"
+   },
+   {
+    "name": "n_cpty_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_cpty_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Distinct other accounts this one sent to"
+   },
+   {
+    "name": "n_new_cpty_in",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_new_cpty_in\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Of n_cpty_in, those never seen before this day (features.account_counterparty)"
+   },
+   {
+    "name": "n_new_cpty_out",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_new_cpty_out\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Of n_cpty_out, those never seen before this day"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 17,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 19,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
    }
   ]
  },
