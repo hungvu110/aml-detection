@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from aml_governance import contracts as contract_rules, gate as quality, results as dq
+from aml_ingestion.file_count import files_for
 from aml_ingestion.job import contracts_dir, write_dq
 from aml_ingestion.log import Log
 from aml_processing import silver_static as S, silver_transaction as T
@@ -73,7 +74,15 @@ def build(source: str, lines: DataFrame, lookup, rates: DataFrame) -> dict[str, 
 
 
 def replace_day(df: DataFrame, table: str, day: str) -> None:
-    """Replace the day (an overwrite by condition). It never creates, drops or replaces the table (schema_apply creates it)."""
+    """Replace the day (an overwrite by condition). It never creates, drops or replaces the table (schema_apply creates it).
+
+    The jobs persist their frames, so adaptive execution does not merge the 4 shuffle partitions of FEW_FILES_CONF and an AMLGentex day of a few
+    hundred KB came out as 4 files of 50 KB. The file count follows the rows instead (`files_for`). Merging sorted partitions leaves several sorted
+    runs in one file, so a table with an order inside its files (SORT_WITHIN_FILES) is sorted again, and only then: a big IBM day keeps its 4
+    partitions and is not sorted twice."""
+    files = files_for(df.count())
+    if files < df.rdd.getNumPartitions():
+        df = in_file_order(df.coalesce(files), table.rsplit(".", 1)[-1])
     df.writeTo(table).overwrite(F.expr(f"business_date = DATE'{day}'"))
 
 
