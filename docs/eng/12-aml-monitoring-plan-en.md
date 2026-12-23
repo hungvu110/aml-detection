@@ -149,7 +149,7 @@ Airflow alone cannot say "this DAG has not advanced in 6 hours", and a failed da
 | `aml_dag_days_done`, `aml_dag_days_total` | `dag_id` | Days (logical dates) with a successful run, and the days the DAG has to cover (AMLGentex 365, IBM 165) |
 | `aml_dag_last_success_timestamp_seconds` | `dag_id` | End of the latest successful run |
 | `aml_dag_running_runs`, `aml_dag_oldest_running_start_timestamp_seconds` | `dag_id` | Runs running now, and when the oldest started |
-| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Failed runs whose day has not succeeded since (a cleared and re-run day leaves the count) |
+| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Failed runs whose day has not succeeded since (a cleared and re-run day leaves the count; a manual run, or one without a day, leaves it when any later run of its DAG succeeds) |
 | `aml_pipeline_exporter_up` | | 1 when the database answered (0 gives the alert PipelineExporterDown) |
 
 It reads the database and not the REST API of Airflow: no token to keep, one read-only role, and the image of Airflow already holds `psycopg2`, so no image of our own is built. Not exported (not in the metadata of Airflow): rows per day and quality-gate results; a closed gate fails the task, so `PipelineRunFailed` covers it.

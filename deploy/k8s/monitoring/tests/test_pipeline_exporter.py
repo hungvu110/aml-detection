@@ -140,6 +140,13 @@ class QueryTest(unittest.TestCase):
                 self.assertNotIn(word, sql.upper())
 
 
+    def test_a_failed_manual_run_is_resolved_by_any_later_success_of_its_dag(self):
+        # A manual run carries the time it was triggered as its logical date, so no later run ever has the same one: before this rule a failed
+        # manual run of schema_apply (13 Dec 2026) kept PipelineRunFailed critical for 10 days after the DAG had succeeded again.
+        sql = " ".join(exporter.FAILED_SQL.split())
+        self.assertIn("(r.logical_date IS NULL OR r.run_type = 'manual') AND s.end_date > r.end_date", sql)
+
+
 class ManifestTest(unittest.TestCase):
     def test_the_pod_restarts_when_the_script_changes(self):
         annotation = DEPLOYMENT["spec"]["template"]["metadata"]["annotations"]["aml/script-sha256"]

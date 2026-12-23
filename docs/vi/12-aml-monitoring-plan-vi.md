@@ -149,7 +149,7 @@ Riêng Airflow không nói được "DAG này 6 giờ rồi chưa tiến thêm",
 | `aml_dag_days_done`, `aml_dag_days_total` | `dag_id` | Số ngày (logical date) có run thành công, và số ngày DAG phải phủ (AMLGentex 365, IBM 165) |
 | `aml_dag_last_success_timestamp_seconds` | `dag_id` | Lúc kết thúc của run thành công gần nhất |
 | `aml_dag_running_runs`, `aml_dag_oldest_running_start_timestamp_seconds` | `dag_id` | Số run đang chạy, và lúc run cũ nhất bắt đầu |
-| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Số run lỗi mà ngày đó chưa thành công lại (ngày được clear và chạy lại sẽ rời khỏi số đếm) |
+| `aml_dag_failed_runs`, `aml_dag_oldest_failed_end_timestamp_seconds` | `dag_id` | Số run lỗi mà ngày đó chưa thành công lại (ngày được clear và chạy lại sẽ rời khỏi số đếm; run chạy tay, hoặc run không có ngày, rời khỏi số đếm khi DAG đó có một run thành công sau nó) |
 | `aml_pipeline_exporter_up` | | 1 khi cơ sở dữ liệu trả lời (bằng 0 thì cảnh báo PipelineExporterDown nổ) |
 
 Nó đọc cơ sở dữ liệu chứ không đọc REST API của Airflow: không phải giữ token, chỉ cần một role chỉ đọc, và image Airflow đã có `psycopg2` nên không phải dựng image riêng. Chưa xuất (không có trong metadata của Airflow): số dòng mỗi ngày và kết quả cổng chất lượng; cổng đóng làm task lỗi nên `PipelineRunFailed` đã bao phủ.
