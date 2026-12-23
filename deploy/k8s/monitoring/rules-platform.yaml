@@ -47,7 +47,7 @@ spec:
             or
             (kube_statefulset_status_replicas_ready{namespace="platform",statefulset="postgres"} < 1)
             or
-            (kube_statefulset_status_replicas_ready{namespace="aml",statefulset="minio"} < 2)
+            (kube_statefulset_status_replicas_ready{namespace="aml",statefulset="minio"} < 3)
           for: 3m
           labels: {severity: critical}
           annotations:
@@ -63,15 +63,6 @@ spec:
             description: "Container {{ $labels.container }} restarts quietly."
             action: "Read the log of the pod and describe it."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
-        - alert: MinioDegraded
-          expr: kube_statefulset_status_replicas_ready{namespace="aml",statefulset="minio"} < 3
-          for: 10m
-          labels: {severity: warning}
-          annotations:
-            summary: "MinIO has {{ $value }} of 3 pods ready"
-            description: "The data is still served with 2 pods; below that DependencyDown fires."
-            action: "Look at the MinIO pod that is not ready."
-            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
         - alert: NodeMemoryLow
           expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
           for: 10m

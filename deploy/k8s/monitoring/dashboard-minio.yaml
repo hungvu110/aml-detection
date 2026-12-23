@@ -330,7 +330,7 @@ data:
               ]
             }
           },
-          "description": "Logical size of all objects (the disk holds about twice that: erasure coding)."
+          "description": "Logical size of all objects. The disk holds about the same with parity EC:0; objects written before 23 Dec 2026 (EC:3) take twice until rewritten."
         },
         {
           "id": 7,

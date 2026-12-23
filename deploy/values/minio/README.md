@@ -11,7 +11,7 @@ policies defined in docs 06 and 08, plus the ingress.
 | Chart                        | `minio/minio` 5.4.0 from `https://charts.min.io/` (no wrapper chart) |
 | Server image                 | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`                                                       |
 | Client image (bootstrap job) | `pgsty/mc:RELEASE.2026-12-07T07-00-00Z`                                                          |
-| Mode                         | `distributed`, 3 pods (StatefulSet `minio`) x 2 drives, erasure coding EC:3, 60 Gi raw (about 30 Gi usable) |
+| Mode                         | `distributed`, 3 pods (StatefulSet `minio`) x 2 drives, parity EC:0 (each byte stored once; EC:3 until 23 Dec 2026), 60 Gi raw |
 | Ingress controller           | Traefik, values in `../traefik` (namespace `ingress`)                                             |
 
 ## Install
@@ -77,7 +77,7 @@ Everything below is set in `values.yaml` (top-level keys of the upstream chart; 
 | ----------------- | ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Naming            | `fullnameOverride`           | `minio`                                                       | Service is `minio.aml.svc`, as in docs 08 and 09                                                                         |
 | Root login        | `existingSecret`             | `minio-root` (keys `rootUser`, `rootPassword`)                | No password in Git                                                                                                       |
-| Topology          | `mode`, `replicas`, `drivesPerNode` | `distributed`, 3, 2                                    | MinIO needs at least 4 drives, so 3 pods need 2 drives each. EC:3 on 6 drives: survives the loss of one pod; all pods share one node, so it does not survive the node |
+| Topology          | `mode`, `replicas`, `drivesPerNode` | `distributed`, 3, 2                                    | MinIO needs at least 4 drives, so 3 pods need 2 drives each. Parity EC:0 (`MINIO_STORAGE_CLASS_STANDARD`): no copy, so MinIO stops while any pod is down; all drives share one VM disk, so parity never covered that disk |
 | Resources         | requests / limits (per pod)  | 150m CPU, 768 Mi / 1 CPU, 1.5 Gi                              | 3 pods: 2.25 Gi guaranteed, 4.5 Gi at most (doc 08 s10 budgets 3-4 Gi for Postgres, MinIO, Keycloak, UC and OPA together) |
 | Bootstrap job     | requests                     | 128 Mi per step (chart default)                               | Runs on every install and upgrade                                                                                        |
 | Storage           | `persistence`                | 10 Gi per drive x 6 drives = 60 Gi raw, `hostpath`, `ReadWriteOnce` | `size` is per drive. EC:3 leaves about 30 Gi usable: landing 13 Gi now, bronze about 15 later; the host has 92 Gi free |
