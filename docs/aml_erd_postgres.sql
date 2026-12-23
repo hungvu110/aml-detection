@@ -1293,7 +1293,7 @@ CREATE TABLE dq.dq_result (
     checked_at                         timestamp        NOT NULL,
     PRIMARY KEY (table_name, business_date, run_id, rule_id)
 );
-COMMENT ON TABLE dq.dq_result IS 'Data quality results from the GX gate and the project-specific checks; feeds the quality dashboard and DataHub assertions. GRAIN: one check on one table in one run. PARTITION: business_date';
+COMMENT ON TABLE dq.dq_result IS 'Data quality results from the GX gate and the project-specific checks; feeds the quality dashboard and DataHub assertions. GRAIN: one check on one table in one run. PARTITION: none (auto compaction)';
 COMMENT ON COLUMN dq.dq_result.table_name IS 'Full name of the checked table, catalog.schema.table';
 COMMENT ON COLUMN dq.dq_result.business_date IS 'The business day that was checked';
 COMMENT ON COLUMN dq.dq_result.run_id IS 'Id of the Airflow run that ran the check';

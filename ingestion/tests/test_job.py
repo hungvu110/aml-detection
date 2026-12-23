@@ -209,7 +209,7 @@ def test_write_dq_replaces_the_rows_of_one_run_and_keeps_the_others(spark):
     from aml_governance.results import COLUMNS, schema
 
     spark.sql("DROP TABLE IF EXISTS default.dq_test")
-    spark.createDataFrame([], schema()).write.format("delta").partitionBy("business_date").saveAsTable("default.dq_test")
+    spark.createDataFrame([], schema()).write.format("delta").saveAsTable("default.dq_test")  # no partition, as the contract (one file a run)
 
     def rows_of(run_id, n):
         base = ["aml_ibm.bronze.trans", dt.date(2022, 9, 1), run_id, "r", "IBM", "bronze.trans", "1.0.0", "schema", "gx", "BLOCK", True, "x", "y", None, True,
@@ -226,3 +226,24 @@ def test_write_dq_replaces_the_rows_of_one_run_and_keeps_the_others(spark):
 
 def test_write_dq_with_nothing_to_write_is_a_no_op():
     job.write_dq([])
+
+
+def test_write_dq_writes_one_file_even_when_spark_splits_the_rows(spark, monkeypatch):
+    """In the cluster `createDataFrame` splits a list over the 4 executor cores, so one run wrote up to 4 files of a few KB (about 22 a day)."""
+    from aml_governance.results import schema
+
+    spark.sql("DROP TABLE IF EXISTS default.dq_files")
+    spark.createDataFrame([], schema()).write.format("delta").saveAsTable("default.dq_files")
+    split = spark.createDataFrame
+    monkeypatch.setattr(spark, "createDataFrame", lambda rows, kind: split(rows, kind).repartition(4))
+    base = ["aml_ibm.bronze.trans", dt.date(2022, 9, 1), "run-1", "r", "IBM", "bronze.trans", "1.0.0", "schema", "gx", "BLOCK", True, "x", "y", None, True,
+            dt.datetime(2026, 12, 23)]
+    job.write_dq([tuple(base[:3] + [f"rule{i}"] + base[4:]) for i in range(20)], table="default.dq_files")
+    assert spark.sql("DESCRIBE DETAIL default.dq_files").first()["numFiles"] == 1
+    assert spark.table("default.dq_files").count() == 20
+
+
+def test_files_for_gives_one_file_per_million_rows_and_at_most_four():
+    from aml_ingestion.file_count import files_for
+
+    assert [files_for(n) for n in (0, 1, 1_000_000, 1_000_001, 3_500_000, 50_000_000)] == [1, 1, 1, 2, 4, 4]

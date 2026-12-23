@@ -84,5 +84,38 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual((delta.created, len(catalog.created)), ([], 1))
 
 
+class DeltaStoreTest(unittest.TestCase):
+    """The empty log of a new table carries the table properties of its contract (deltalake is replaced by a fake that records the call)."""
+
+    def _create(self, table):
+        import types
+
+        calls = []
+        fake = types.ModuleType("deltalake")
+        fake.DeltaTable = type("DeltaTable", (), {"create": staticmethod(lambda location, **kwargs: calls.append((location, kwargs)))})
+        fake.Field = lambda name, kind, nullable: (name, kind, nullable)
+        fake.Schema = list
+        schema = types.ModuleType("deltalake.schema")
+        schema.PrimitiveType, schema.ArrayType = str, (lambda element, contains_null: ("array", element))
+        saved = {name: sys.modules.get(name) for name in ("deltalake", "deltalake.schema")}
+        sys.modules.update({"deltalake": fake, "deltalake.schema": schema})
+        try:
+            from aml_common.uc_apply import DeltaStore
+
+            DeltaStore("http://minio:9000", "id", "key").create(table)
+        finally:
+            for name, module in saved.items():
+                sys.modules.pop(name) if module is None else sys.modules.__setitem__(name, module)
+        return calls[0]
+
+    def test_the_log_gets_the_table_properties(self):
+        wanted = {"delta.autoOptimize.autoCompact": "true"}
+        location, kwargs = self._create({**TABLE, "properties": wanted})
+        self.assertEqual((location, kwargs["configuration"], kwargs["partition_by"]), (TABLE["location"], wanted, ["d"]))
+
+    def test_a_table_without_properties_gets_none(self):
+        self.assertIsNone(self._create(TABLE)[1]["configuration"])
+
+
 if __name__ == "__main__":
     unittest.main()

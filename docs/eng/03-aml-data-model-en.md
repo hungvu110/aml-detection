@@ -228,7 +228,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | Table | Grain: one row is | Key | Partition | Source | Use case |
 | --- | --- | --- | --- | --- | --- |
 | `cross_domain_eval` | One model evaluated on one pair of train and test sources | model_name, train_source, test_source, feature_set | (none) | Shared | UC6 |
-| `dq_result` | One check on one table in one run | table_name, business_date, run_id, rule_id | business_date | Shared | Every job |
+| `dq_result` | One check on one table in one run | table_name, business_date, run_id, rule_id | (none: every run adds a few rows, so day partitions held thousands of 5 KB files; auto compaction instead, doc 08 s3.4) | Shared | Every job |
 | `dq_quarantine_<table>` | One row set aside from one write (only when the contract turns quarantine on) | (none) | business_date | Shared | Every job |
 | `v_rule_performance` | Same as the underlying table, plus a source_system column | (view) | (none) | Shared | UC6 |
 | `v_typology_coverage` | Same as the underlying table, plus a source_system column | (view) | (none) | Shared | UC6 |

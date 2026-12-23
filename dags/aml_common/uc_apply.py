@@ -140,7 +140,8 @@ class DeltaStore:
         columns = sorted(table["columns"], key=lambda c: c["position"])
         schema = Schema([Field(c["name"], delta_type(_spark_type(c)), nullable=c["nullable"]) for c in columns])
         partitions = [c["name"] for c in sorted(columns, key=lambda c: c.get("partition_index", 0)) if "partition_index" in c]
-        DeltaTable.create(table["location"], schema=schema, partition_by=partitions or None, storage_options=self.options)
+        DeltaTable.create(table["location"], schema=schema, partition_by=partitions or None, configuration=table.get("properties") or None,
+                          storage_options=self.options)
 
 
 def main() -> dict:

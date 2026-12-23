@@ -66,6 +66,30 @@ class TablesTest(unittest.TestCase):
         with self.assertRaises(ContractError):
             tables_of(contract(customProperties=[]))
 
+    def test_table_properties_of_the_contract_go_with_the_table(self):
+        wanted = {"delta.autoOptimize.autoCompact": "true"}
+        spec = contract(customProperties=contract()["customProperties"] + [{"property": "tableProperties", "value": wanted}])
+        self.assertEqual([t["properties"] for t in tables_of(spec)], [wanted, wanted])
+        self.assertNotIn("properties", tables_of(contract())[0])
+
+    def test_a_table_property_that_is_not_a_delta_setting_or_not_text_is_refused(self):
+        for bad in ({"owner": "me"}, {"delta.autoOptimize.autoCompact": True}, ["delta.x"]):
+            spec = contract(customProperties=contract()["customProperties"] + [{"property": "tableProperties", "value": bad}])
+            with self.assertRaises(ContractError):
+                tables_of(spec)
+
+
+class DqResultTest(unittest.TestCase):
+    """dq_result gets a few rows from every job run: a day partition held about 22 files of 5 KB (9 123 files for 62 MiB on 23 Dec 2026)."""
+
+    def test_dq_result_has_no_partition_and_compacts_itself(self):
+        import yaml
+
+        path = Path(__file__).resolve().parents[2] / "contracts" / "dq" / "dq_result.odcs.yaml"
+        table = tables_of(yaml.safe_load(path.read_text()))[0]
+        self.assertEqual([c["name"] for c in table["columns"] if "partition_index" in c], [])
+        self.assertEqual(table["properties"]["delta.autoOptimize.autoCompact"], "true")
+
 
 if __name__ == "__main__":
     unittest.main()

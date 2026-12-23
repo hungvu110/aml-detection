@@ -560,7 +560,7 @@ Schema `dq` (thêm ngày 10/12/2026, thiết kế ở tài liệu 08, mục 8):
 
 | Bảng | Khoá | Partition | Cột |
 | --- | --- | --- | --- |
-| `dq_result` | table\_name, business\_date, run\_id, rule\_id | business\_date | source\_system, contract\_id, contract\_version, check\_type, engine (`gx`, `aml`), level (`BLOCK`, `WARN`), success, observed\_value, expected, unexpected\_count, published, checked\_at |
+| `dq_result` | table\_name, business\_date, run\_id, rule\_id | (không: mỗi lần chạy chỉ thêm vài dòng, nên phân vùng theo ngày đã sinh hàng nghìn tệp 5 KB; thay bằng auto compaction, tài liệu 08 mục 3.4) | source\_system, contract\_id, contract\_version, check\_type, engine (`gx`, `aml`), level (`BLOCK`, `WARN`), success, observed\_value, expected, unexpected\_count, published, checked\_at |
 | `dq_quarantine_<table>` | (không) | business\_date | Mọi cột của bảng gốc, cộng run\_id, failed\_rule\_ids (ARRAY), quarantined\_at |
 
 `dq_result` ghi một dòng cho mỗi quy tắc của contract ODCS ở mỗi lần chạy, kể cả khi đạt; job ghi bảng này rồi mới quyết định có ghi partition hay không (cột `published`). `dq_quarantine_<table>` chỉ tạo cho bảng nào bật quarantine trong contract; mặc định không bật.
