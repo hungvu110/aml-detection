@@ -135,7 +135,7 @@ Ghi chú:
 
 | Danh tính | Landing | Bronze | Silver | PII | Features | Gold: phát hiện | Gold: case | Gold: số đo | Nhãn | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `svc-pipeline` | R | RW | W | W | W | — | — | — | W | R | — | — |
+| `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
 | `svc-detect` | — | — | R | **— (che)** | RW | W | — | — | **— (che)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
