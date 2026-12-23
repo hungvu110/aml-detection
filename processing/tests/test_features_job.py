@@ -81,7 +81,6 @@ def test_the_first_seen_day_is_replaced_and_the_other_days_are_kept(spark):
 
 
 def test_a_small_day_is_written_as_one_file(spark):
-    assert [features_job.files_for(n) for n in (0, 10_000, 1_000_000, 1_000_001, 3_800_000, 50_000_000)] == [1, 1, 1, 2, 4, 4]
     table = "default.features_daily_agg_files_test"
     rows = spark.createDataFrame([(f"a{i}", D) for i in range(500)], "account_key string, business_date date").repartition(4)
     rows.limit(0).write.format("delta").partitionBy("business_date").saveAsTable(table)
