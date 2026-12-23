@@ -38,7 +38,9 @@ Two throwaway catalogs `aml_ibm` and `aml_labels` were created by the admin, tes
 | OPA stopped | create a catalog: 503; list catalogs: empty | fails closed (doc 06 T20) |
 
 **People** (checked on 14 Dec 2026 with the flow of the web UI: PKCE, Keycloak login form, token exchange to a session cookie): `analyst1` sees all five catalogs; `investigator1` sees none;
-`admin1` sees none, because `BROWSE` only shows with `include_browse=true`, which the UI does not send. The other roles are covered by the OPA tests only.
+`admin1` sees none, because `BROWSE` only shows with `include_browse=true`, which the upstream UI does not send. The other roles are covered by the OPA tests only.
+On 23 Dec 2026 the API with `include_browse=true` gave `admin1` the five catalogs, their schemas and tables, each marked `browse_only` (reading a table: 403); our UI now sends it
+(`../unity-catalog-ui/README.md`), so the admin role browses the names without reading data (doc 06 s3).
 
 ## Catalogs, schemas and MinIO
 
