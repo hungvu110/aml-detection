@@ -102,3 +102,25 @@ def test_replace_day_replaces_only_its_day(spark):
     transaction_job.replace_day(spark.createDataFrame([("c", dt.date(2025, 1, 5), "x"), ("d", dt.date(2025, 1, 5), "x")], "k string, business_date date, source_system string"),
                                 "default.silver_day_test", "2025-01-05")
     assert sorted(r["k"] for r in spark.table("default.silver_day_test").collect()) == ["b", "c", "d"]
+
+
+def test_replace_day_writes_a_small_day_as_one_file(spark):
+    """The jobs persist their frames and run with 4 shuffle partitions, so an AMLGentex day of a few hundred KB came out as 4 files of 50 KB."""
+    spark.sql("DROP TABLE IF EXISTS default.silver_small_day_test")
+    schema = "k string, business_date date, source_system string"
+    spark.createDataFrame([], schema).write.format("delta").partitionBy("business_date").saveAsTable("default.silver_small_day_test")
+    day = spark.createDataFrame([(f"r{i}", dt.date(2025, 1, 5), "x") for i in range(40)], schema).repartition(4)
+    transaction_job.replace_day(day, "default.silver_small_day_test", "2025-01-05")
+    assert spark.sql("DESCRIBE DETAIL default.silver_small_day_test").first()["numFiles"] == 1
+    assert spark.table("default.silver_small_day_test").count() == 40
+
+
+def test_replace_day_keeps_the_rows_of_an_account_together_when_it_merges_partitions(spark):
+    """Merging 4 sorted partitions into one file would leave 4 sorted runs; the transaction table is sorted again inside the file."""
+    spark.sql("DROP TABLE IF EXISTS default.transaction")
+    schema = "from_account_key string, business_date date, source_system string"
+    spark.createDataFrame([], schema).write.format("delta").partitionBy("business_date").saveAsTable("default.transaction")
+    keys = [f"ibm|A{(i * 7) % 30:02d}" for i in range(30)]
+    day = transaction_job.in_file_order(spark.createDataFrame([(k, dt.date(2025, 1, 5), "IBM") for k in keys], schema).repartition(4), "transaction")
+    transaction_job.replace_day(day, "default.transaction", "2025-01-05")
+    assert [r["from_account_key"] for r in spark.table("default.transaction").collect()] == sorted(keys)
