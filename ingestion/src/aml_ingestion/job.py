@@ -79,7 +79,8 @@ def write_dq(rows: list[tuple], table: str = dq.TABLE) -> None:
     spark = SparkSession.getActiveSession()
     first = dict(zip(dq.COLUMNS, rows[0]))
     condition = f"table_name = '{first['table_name']}' AND business_date = DATE'{first['business_date']}' AND run_id = '{first['run_id']}'"
-    df = spark.createDataFrame(rows, dq.schema())
+    # one file: createDataFrame splits the list over the executor cores, which gave up to 4 files of a few KB for each run
+    df = spark.createDataFrame(rows, dq.schema()).coalesce(1)
     df.writeTo(table).overwrite(F.expr(condition))
 
 

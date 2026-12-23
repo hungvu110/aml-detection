@@ -75,6 +75,7 @@ def tables_of(contract: dict) -> list[dict]:
     if not catalogs:
         raise ContractError(f"{contract.get('id')}: customProperties.catalogs is missing")
     schema_name = contract["id"].split(".")[0]
+    table_properties = _table_properties(contract, properties)
     tables = []
     for entry in contract["schema"]:
         columns = [_column(i, p) for i, p in enumerate(entry.get("properties", []))]
@@ -82,10 +83,21 @@ def tables_of(contract: dict) -> list[dict]:
         if not columns or len(set(names)) != len(names):
             raise ContractError(f"{contract['id']}: columns are missing or named twice: {names}")
         for catalog in catalogs:
-            tables.append({"catalog": catalog, "schema": schema_name, "name": entry["name"],
-                           "comment": contract.get("description", {}).get("purpose", ""),
-                           "location": location(catalog, schema_name, entry["name"]), "columns": columns})
+            table = {"catalog": catalog, "schema": schema_name, "name": entry["name"],
+                     "comment": contract.get("description", {}).get("purpose", ""),
+                     "location": location(catalog, schema_name, entry["name"]), "columns": columns}
+            if table_properties:
+                table["properties"] = table_properties
+            tables.append(table)
     return tables
+
+
+def _table_properties(contract: dict, properties: dict) -> dict:
+    """The Delta settings the empty log of the table starts with (customProperties.tableProperties), such as auto compaction."""
+    wanted = properties.get("tableProperties") or {}
+    if not isinstance(wanted, dict) or not all(isinstance(k, str) and k.startswith("delta.") and isinstance(v, str) for k, v in wanted.items()):
+        raise ContractError(f"{contract.get('id')}: tableProperties must map delta.* settings to text values")
+    return dict(wanted)
 
 
 def generate(contracts: Path = CONTRACTS) -> str:

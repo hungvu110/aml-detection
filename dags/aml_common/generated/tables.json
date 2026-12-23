@@ -1475,7 +1475,6 @@
     "position": 1,
     "nullable": false,
     "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
-    "partition_index": 0,
     "comment": "The business day that was checked"
    },
    {
@@ -1604,7 +1603,11 @@
     "type_json": "{\"name\": \"checked_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
     "comment": "When the check ran"
    }
-  ]
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
  },
  {
   "catalog": "aml_ibm",

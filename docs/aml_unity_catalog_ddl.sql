@@ -1026,7 +1026,7 @@ CREATE TABLE IF NOT EXISTS aml_analysis.dq.dq_result (
     CONSTRAINT pk_dq_result PRIMARY KEY (table_name, business_date, run_id, rule_id)
 )
 USING DELTA
-PARTITIONED BY (business_date)
+TBLPROPERTIES ('delta.autoOptimize.autoCompact' = 'true', 'delta.logRetentionDuration' = 'interval 7 days')
 COMMENT 'Data quality results from the GX gate and the project-specific checks; feeds the quality dashboard and DataHub assertions. GRAIN: one check on one table in one run';
 
 -- CHECK constraints: Databricks accepts them only via ALTER TABLE, not inside CREATE TABLE.

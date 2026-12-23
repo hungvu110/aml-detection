@@ -16,6 +16,7 @@ from typing import Callable
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from aml_governance import contracts as contract_rules, gate as quality, results as dq
+from aml_ingestion.file_count import files_for
 from aml_ingestion.job import contracts_dir, write_dq
 from aml_ingestion.log import Log
 from aml_processing import silver_static as S
@@ -54,8 +55,8 @@ def _outputs(source: str) -> tuple[dict[str, str], list[Output]]:
 
 def write_table(df: DataFrame, table: str) -> None:
     """Replace every row of the table (an overwrite by condition: a plain `true` is a truncate, which Delta refuses on this path). It never
-    creates, drops or replaces the table (schema_apply creates it)."""
-    df.writeTo(table).overwrite(F.col("source_system").isin(*S.SOURCE_SYSTEM.values()))
+    creates, drops or replaces the table (schema_apply creates it). The frame was persisted, so its file count is set here (IBM `bank` was 200 files)."""
+    df.coalesce(files_for(df.count())).writeTo(table).overwrite(F.col("source_system").isin(*S.SOURCE_SYSTEM.values()))
 
 
 def run(spark, source: str, business_date: str, run_id: str, read=None, write=write_table, record=write_dq, log: Log | None = None,

@@ -79,3 +79,13 @@ def test_write_table_replaces_the_whole_table_and_leaves_it_in_place(spark):
     static_job.write_table(spark.createDataFrame([("a", 1, "IBM"), ("b", 2, "IBM")], "k string, n int, source_system string"), "default.silver_account_test")
     static_job.write_table(spark.createDataFrame([("c", 3, "IBM"), ("d", 4, "IBM")], "k string, n int, source_system string"), "default.silver_account_test")
     assert sorted(r["k"] for r in spark.table("default.silver_account_test").collect()) == ["c", "d"]
+
+
+def test_write_table_writes_few_files_whatever_the_partitions_of_its_frame(spark):
+    """The job persists its frames, so adaptive execution does not merge Spark's 200 partitions: IBM silver.bank came out as 200 files of 40 KB."""
+    spark.sql("DROP TABLE IF EXISTS default.silver_bank_test")
+    spark.createDataFrame([], "k string, n int, source_system string").write.format("delta").saveAsTable("default.silver_bank_test")
+    frame = spark.createDataFrame([(f"b{i}", i, "IBM") for i in range(40)], "k string, n int, source_system string").repartition(8)
+    static_job.write_table(frame, "default.silver_bank_test")
+    assert spark.sql("DESCRIBE DETAIL default.silver_bank_test").first()["numFiles"] == 1
+    assert spark.table("default.silver_bank_test").count() == 40
