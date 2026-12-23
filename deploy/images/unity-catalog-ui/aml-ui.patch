@@ -1,0 +1,50 @@
+Edits of upstream Unity Catalog UI v0.8.0 files, applied by the Dockerfile with git apply (a new upstream version that no longer
+matches fails the build). client.ts: ask for BROWSE-only objects too (include_browse=true). auth-context.tsx: signing out
+also ends the Keycloak session (signOutOfKeycloak in KeycloakAuthButton.tsx).
+
+--- a/ui/src/context/client.ts
++++ b/ui/src/context/client.ts
+@@ -11,3 +11,12 @@
+     'X-Requested-With': 'XMLHttpRequest',
+   },
+ });
++
++// AML: list and show the objects a user may only BROWSE too (OPA gives the admin role BROWSE and no data right).
++// The server leaves them out unless the request asks with include_browse=true; they come back marked browse_only.
++const BROWSABLE = /^\/(catalogs|schemas|tables|volumes|functions|models)(\/|$)/;
++CLIENT.interceptors.request.use((config) =>
++  config.method === 'get' && BROWSABLE.test(config.url ?? '')
++    ? { ...config, params: { ...config.params, include_browse: true } }
++    : config,
++);
+--- a/ui/src/context/auth-context.tsx
++++ b/ui/src/context/auth-context.tsx
+@@ -6,6 +6,7 @@
+   UserInterface,
+ } from '../hooks/user';
+ import { GrantType, TokenType } from '../types/api/control.gen';
++import { signOutOfKeycloak } from '../components/login/KeycloakAuthButton';
+ import { useNotification } from '../utils/NotificationContext';
+ 
+ interface AuthContextProps {
+@@ -58,9 +59,8 @@
+     return logoutUser.mutate(
+       {},
+       {
+-        onSuccess: () => {
+-          refetch();
+-        },
++        // AML: end the Keycloak session too, else the next sign-in would silently reuse it (same user)
++        onSuccess: () => signOutOfKeycloak(),
+         onError: () => {
+           setNotification(
+             'Logout failed. Please contact your system administrator.',
+@@ -69,7 +69,7 @@
+         },
+       },
+     );
+-  }, [refetch, logoutUser, setNotification]);
++  }, [logoutUser, setNotification]);
+ 
+   const value = useMemo(
+     () => ({

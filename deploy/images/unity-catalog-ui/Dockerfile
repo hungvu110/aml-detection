@@ -14,6 +14,9 @@ RUN set -eu; \
     sed -i "s/^const authEnabled = process.env.REACT_APP_GOOGLE_AUTH_ENABLED === 'true';$/const authEnabled = process.env.REACT_APP_KEYCLOAK_AUTH_ENABLED === 'true';/" src/App.tsx; \
     grep -q "{keycloakEnabled && <KeycloakAuthButton />}" src/pages/Login.tsx; \
     sed -i "s/{keycloakEnabled \&\& <KeycloakAuthButton \/>}/{keycloakEnabled \&\& <KeycloakAuthButton onSignIn={handleGoogleSignIn} \/>}/" src/pages/Login.tsx
+# Two more edits, kept as a patch: show BROWSE-only objects (include_browse) and end the Keycloak session on sign-out.
+COPY aml-ui.patch /tmp/aml-ui.patch
+RUN git -C /src apply /tmp/aml-ui.patch
 RUN bun install --frozen-lockfile
 ENV REACT_APP_KEYCLOAK_AUTH_ENABLED=true \
     REACT_APP_KEYCLOAK_URL=https://keycloak.platform.localhost \

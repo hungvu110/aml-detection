@@ -31,9 +31,19 @@ async function startSignIn() {
     state,
     code_challenge: base64Url(new Uint8Array(digest)),
     code_challenge_method: 'S256',
-    prompt: 'login', // ask for the password each time, so that signing out of the UI really allows another user
+    // No `prompt: 'login'`: the browser has one Keycloak session for every app of the realm. A forced login form offers
+    // "Restart login", which ends that session and leaves Airflow with a dead token (403 on every page). To change user,
+    // sign out (signOutOfKeycloak below) or use another browser window.
   });
   window.location.assign(`${realm}/auth?${query}`);
+}
+
+// Ends the Keycloak session of this browser (RP-initiated logout), so that the next sign-in asks for a user again.
+// It signs the browser out of the other apps of realm `aml` too: that is what signing out of single sign-on means.
+// Keycloak asks to confirm, because no id token is kept to pass as id_token_hint.
+export function signOutOfKeycloak() {
+  const query = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: redirectUri() });
+  window.location.assign(`${realm}/logout?${query}`);
 }
 
 async function idTokenFor(code: string, verifier: string): Promise<string> {
