@@ -39,6 +39,17 @@ def bronze_tables(source: str) -> dict[str, str]:
     raise SystemExit(f"unknown source {source!r}")
 
 
+# The order of the rows inside each file of a day. The rows of one account side by side compress far better: one IBM day (2022-09-15) of
+# silver.transaction in ZSTD is 178 MiB in arrival order and 137 MiB sorted by from_account_key (284 MiB in Snappy before). business_date comes
+# first because the writer needs the rows grouped by the partition column: with it as the prefix the writer keeps this order instead of sorting again.
+SORT_WITHIN_FILES = {"transaction": ("business_date", "from_account_key")}
+
+
+def in_file_order(frame: DataFrame, name: str) -> DataFrame:
+    order = SORT_WITHIN_FILES.get(name)
+    return frame.sortWithinPartitions(*order) if order else frame
+
+
 def silver_tables(source: str) -> dict[str, str]:
     return {"transaction": f"aml_{source}.silver.transaction", "transaction_ext": f"aml_{source}.silver.transaction_ext",
             "txn_label": f"aml_labels.{source}.txn_label", "account": f"aml_{source}.silver.account"}
@@ -106,7 +117,8 @@ def run(spark, source: str, business_date: str, run_id: str, variants: list[str]
         for name, frame in frames.items():
             contract = contract_rules.load(os.path.join(contracts_dir(), f"{'labels' if name == 'txn_label' else 'silver'}/{_contract_name(name, source)}"))
             columns = [p["name"] for p in contract["schema"][0]["properties"]]
-            built = S.with_control(frame, source=source, run_id=run_id, loaded_at=loaded_at, schema_version=str(contract["version"])).select(*columns).persist()
+            controlled = S.with_control(frame, source=source, run_id=run_id, loaded_at=loaded_at, schema_version=str(contract["version"])).select(*columns)
+            built = in_file_order(controlled, name).persist()
             outputs.append((names[name], contract, built))
             log.info("silver table built", table=names[name], contract=contract["id"], version=contract["version"], columns=len(columns))
         return _gate_and_write(spark, outputs, source, business_date, day, run_id, source_rows, names, read, write, record, log, started)

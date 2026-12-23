@@ -31,6 +31,10 @@ BASE_CONF = {
     "spark.hadoop.fs.s3a.path.style.access": "true",
     "spark.hadoop.fs.s3a.connection.ssl.enabled": "false",
     "spark.hadoop.fs.s3a.aws.credentials.provider": "com.amazonaws.auth.EnvironmentVariableCredentialsProvider",
+    # Parquet files (Delta tables included) in ZSTD instead of Spark's default Snappy. Measured on one IBM day (2022-09-15, 3.8 million rows) on
+    # 23 Dec 2026: silver.transaction 284 -> 178 MiB, transaction_ext 141 -> 84, txn_label 118 -> 67, bronze trans 111 -> 79. Snappy hardly
+    # compresses the 32 hex characters of txn_id, which made up two thirds of silver. Level 9 saved only 1-3 more points, so the default level 3 stays.
+    "spark.sql.parquet.compression.codec": "zstd",
 }
 
 

@@ -46,6 +46,18 @@ def test_an_amlgentex_day_fills_the_three_tables(spark):
     assert len(recorded) == 3 and all(row[-2] is True for rows in recorded for row in rows)
 
 
+def test_silver_transaction_is_written_in_the_order_of_the_sending_account(spark):
+    # 30 accounts in a scrambled order, one minute apart: the txn_id window sorts by time first, so only the file order can sort them by account
+    senders = [f"A{(i * 7) % 30:02d}" for i in range(30)]
+    tables = ibm_tables(spark, [ibm_row(account=a, ts=f"2022-09-01 00:{i:02d}:00") for i, a in enumerate(senders)])
+    keys = [(f"ibm|HI-Small|10|{a}",) for a in senders] + [("ibm|HI-Small|220|B",)]
+    tables["aml_ibm.silver.account"] = spark.createDataFrame(keys, "account_key string")
+    code, written, _ = run_job(spark, "ibm", IBM_DAY, tables, ["HI-Small"])
+    assert code == 0
+    written_keys = [r["from_account_key"] for r in written["aml_ibm.silver.transaction"]]
+    assert written_keys == sorted(f"ibm|HI-Small|10|{a}" for a in senders)
+
+
 def test_a_transaction_of_an_account_that_does_not_exist_closes_the_gate(spark):
     code, written, recorded = run_job(spark, "amlgentex", DAY, amlgentex_tables(spark, accounts=(1,)))  # account 2 is missing
     assert code == 1 and written == {}
