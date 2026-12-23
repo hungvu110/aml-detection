@@ -39,12 +39,11 @@ def empty_state(spark) -> DataFrame:
 
 def write_features(df: DataFrame, table: str, business_date: str) -> None:
     """Replace day D: `first_date` in the first-seen table, `business_date` elsewhere. Never creates, drops or replaces the table.
-    The built frames are persisted for the gate, so the file count is set here (`files_for`): an AMLGentex day is one file, not four of 50 KB."""
-    sized = df.coalesce(files_for(df.count()))
+    The built frames are persisted for the gate, so the file count follows the rows (`files_for`; `replace_day` does it for the day tables)."""
     if table.endswith(f".{STATE}"):
-        sized.writeTo(table).overwrite(F.col("first_date") == F.lit(business_date).cast("date"))
+        df.coalesce(files_for(df.count())).writeTo(table).overwrite(F.col("first_date") == F.lit(business_date).cast("date"))
     else:
-        replace_day(sized, table, business_date)
+        replace_day(df, table, business_date)
 
 
 def run(spark, source: str, business_date: str, run_id: str, read=None, write=write_features, record=write_dq, log: Log | None = None) -> int:
