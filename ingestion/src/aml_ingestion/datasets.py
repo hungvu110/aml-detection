@@ -27,6 +27,7 @@ class Dataset:
     contract_file: str = ""       # the data contract of the table, relative to the contracts folder: its rules are the quality gate
     source_system: str | None = None  # what goes into dq_result.source_system
     partitioned_by_day: bool = True   # False for the static sets (loaded once, from the first day): the table is not partitioned
+    sort_within_files: tuple[str, ...] = ()  # table columns that order the rows inside each written file (partition columns first), or none
 
     @property
     def file_schema(self) -> T.StructType:
@@ -47,9 +48,11 @@ class Dataset:
 
 S, D = T.StringType(), T.DoubleType()
 
+# Sorted by the sending account inside each file: one IBM day (2022-09-15) in ZSTD is 79 MiB in arrival order and 63 MiB sorted (111 in Snappy).
 IBM_TRANS = Dataset(
     source="ibm", name="trans", table="aml_ibm.bronze.trans", has_variant=True,
     contract_file="bronze/trans.ibm.odcs.yaml", source_system="IBM",
+    sort_within_files=("ingest_date", "variant", "from_account_raw"),
     columns=(
         Column("variant", "variant", S),
         Column("Timestamp", "ts", T.TimestampNTZType()),  # no time zone in the file; the job reads it as UTC

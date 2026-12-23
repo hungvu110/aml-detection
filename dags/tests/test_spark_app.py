@@ -32,6 +32,9 @@ class SparkApplicationTest(unittest.TestCase):
         self.assertEqual(conf["spark.sql.catalog.spark_catalog"], "org.apache.spark.sql.delta.catalog.DeltaCatalog")
         self.assertEqual(conf["spark.hadoop.fs.s3.impl"], "org.apache.hadoop.fs.s3a.S3AFileSystem")  # UC locations are s3://
 
+    def test_every_job_writes_parquet_with_zstd(self):
+        self.assertEqual(build()["spec"]["sparkConf"]["spark.sql.parquet.compression.codec"], "zstd")
+
     def test_a_job_cannot_switch_the_event_log_off(self):
         with self.assertRaises(ValueError):
             build(spark_conf={"spark.eventLog.enabled": "false"})

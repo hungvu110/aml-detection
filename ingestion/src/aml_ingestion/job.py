@@ -60,8 +60,10 @@ def sha256_of(spark, uri: str) -> str:
 
 def write_delta(bronze, dataset: datasets.Dataset, business_date: str, variant: str | None) -> None:
     """Replace the partition(s) of the day (an overwrite by condition). It never creates, drops or replaces the table:
-    `saveAsTable(mode="overwrite")` would replace it, which Unity Catalog refuses to this identity and which is wrong anyway."""
-    bronze.writeTo(dataset.table).overwrite(F.expr(dataset.replace_where(business_date, variant)))
+    `saveAsTable(mode="overwrite")` would replace it, which Unity Catalog refuses to this identity and which is wrong anyway.
+    The rows go in the dataset's `sort_within_files` order inside each file (no shuffle: each file is sorted on its own)."""
+    ordered = bronze.sortWithinPartitions(*dataset.sort_within_files) if dataset.sort_within_files else bronze
+    ordered.writeTo(dataset.table).overwrite(F.expr(dataset.replace_where(business_date, variant)))
 
 
 def contracts_dir() -> str:

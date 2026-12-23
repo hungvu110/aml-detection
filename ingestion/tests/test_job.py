@@ -131,6 +131,26 @@ def test_write_delta_replaces_only_its_own_day_and_variant_and_leaves_the_table_
     assert spark.sql(f"DESCRIBE DETAIL {ds.table}").first()["partitionColumns"] == ["ingest_date", "variant"]
 
 
+def test_write_delta_writes_ibm_trans_in_the_order_of_the_sending_account(spark):
+    import dataclasses
+    from aml_ingestion.transform import to_bronze, with_source_file
+
+    ds = dataclasses.replace(DS, table="default.bronze_trans_order_test")
+    empty = to_bronze(with_source_file(spark.createDataFrame([], DS.file_schema)), ds, business_date="2022-09-01", run_id="x", loaded_at=dt.datetime(2026, 1, 1))
+    empty.write.format("delta").partitionBy("ingest_date", "variant").saveAsTable(ds.table)
+    raw = [(*r[:3], account, *r[4:]) for account, r in zip(["Z9", "M5", "A1"], rows(3, dt.date(2022, 9, 1)))]  # reverse order
+    frame = to_bronze(with_source_file(spark.createDataFrame(raw, DS.file_schema).coalesce(1)), ds, business_date="2022-09-01", run_id="r",
+                      loaded_at=dt.datetime(2026, 1, 1))
+    job.write_delta(frame, ds, "2022-09-01", "HI-Small")
+    assert [r["from_account_raw"] for r in spark.table(ds.table).collect()] == ["A1", "M5", "Z9"]
+
+
+def test_the_sort_order_of_a_dataset_names_columns_of_its_table():
+    for ds in datasets.DATASETS.values():
+        table_columns = {c.table for c in ds.columns} | {"ingest_date", "variant"}
+        assert set(ds.sort_within_files) <= table_columns, ds.name
+
+
 def test_run_loads_a_tx_log_day_whose_files_have_no_date_column(spark, tmp_path, tx_row):
     tx = datasets.TX_LOG
     folder = tmp_path / "business_date=2025-01-01"
