@@ -1,3 +1,3 @@
 # Written by the workflow uc-ui-image after each build.
 image:
-  tag: sha-87cde35
+  tag: sha-287fdf4
