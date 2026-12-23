@@ -158,7 +158,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `account_daily_agg` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_daily_agg_ext` | mở rộng | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
 | `account_counterparty_daily` | lõi | Một cặp tài khoản và chiều tiền trong một ngày: không lưu, đọc từ `silver.account_edge_daily` | account\_key, cpty\_account\_key, direction, business\_date | (view) | Cả hai |
-| `account_counterparty` | lõi | Một cặp tài khoản và chiều tiền (trạng thái hiện tại) | account\_key, cpty\_account\_key, direction | không | Cả hai |
+| `account_counterparty` | lõi | Một cặp tài khoản và chiều tiền: ngày lần đầu gặp | account\_key, cpty\_account\_key, direction | first\_date | Cả hai |
 | `account_txn_window_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_graph_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_profile_daily_ext` | mở rộng | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
@@ -468,11 +468,11 @@ Feature store áp dụng cùng nguyên tắc lõi và mở rộng: bảng lõi c
 | `account_daily_agg` | Lõi | account\_key, business\_date | n\_in, n\_out, amt\_in, amt\_out, n\_cash\_in, n\_cash\_out, amt\_cash\_in, amt\_cash\_out, n\_cross\_bank\_in, n\_cross\_bank\_out, n\_cpty\_in, n\_cpty\_out, n\_new\_cpty\_in, n\_new\_cpty\_out | Cả hai |
 | `account_daily_agg_ext` | Mở rộng | account\_key, business\_date | balance\_open, balance\_close, balance\_min, amt\_income, amt\_spending, days\_in\_bank, phone\_changes | AMLGentex |
 | `account_counterparty_daily` | Lõi, không lưu (đọc từ `silver.account_edge_daily`) | account\_key, cpty\_account\_key, direction, business\_date | n\_tx, amt\_base | Cả hai |
-| `account_counterparty` | Lõi, bảng trạng thái | account\_key, cpty\_account\_key, direction | first\_date, last\_date, n\_tx\_total, amt\_total | Cả hai |
+| `account_counterparty` | Lõi, chỉ ghi thêm | account\_key, cpty\_account\_key, direction | first\_date | Cả hai |
 
-`account_counterparty` cập nhật bằng MERGE mỗi ngày và cho biết đối tác nào là mới (first\_date = ngày đang tính). Vì đây là bảng trạng thái, chạy lại một ngày cũ phải dựng lại từ `silver.account_edge_daily` thay vì MERGE tiếp.
+`account_counterparty` chỉ ghi ngày lần đầu gặp mỗi cặp (`first_date`, mỗi ngày một phân vùng, chạy lại ngày đó thì thay đúng phân vùng đó, không bao giờ cập nhật) và cho biết đối tác nào là mới: một cặp là mới ở ngày D khi không có dòng nào trước D.
 
-**Đối tác được đọc từ các cạnh (quyết định ngày 23/12/2026).** `account_counterparty_daily` không được lưu. Job features đọc `silver.account_edge_daily` (một dòng cho mỗi cặp tài khoản mỗi ngày, có thời điểm giao dịch đầu và cuối mà UC4 cần) thành một dòng OUT cho bên gửi và một dòng IN cho bên nhận. Lưu thêm một bản sẽ tốn gấp đôi số dòng của các cạnh. Giao dịch tự chuyển cho chính mình và giao dịch có một đầu ở ngoài hệ thống được tính vào các tổng tiền của `account_daily_agg` (`n_*`, `amt_*`) nhưng không tính là đối tác, nên không bao giờ làm một đối tác thành "mới" cho luật R3. `account_counterparty` được MERGE mỗi ngày một lần; chạy lại một ngày không bị cộng hai lần, còn khi dữ liệu của một ngày cũ thay đổi thì phải dựng lại bảng trạng thái từ `account_edge_daily`.
+**Đối tác được đọc từ các cạnh (quyết định ngày 23/12/2026).** `account_counterparty_daily` không được lưu. Job features đọc `silver.account_edge_daily` (một dòng cho mỗi cặp tài khoản mỗi ngày, có thời điểm giao dịch đầu và cuối mà UC4 cần) thành một dòng OUT cho bên gửi và một dòng IN cho bên nhận. Lưu thêm một bản sẽ tốn gấp đôi số dòng của các cạnh. Giao dịch tự chuyển cho chính mình và giao dịch có một đầu ở ngoài hệ thống được tính vào các tổng tiền của `account_daily_agg` (`n_*`, `amt_*`) nhưng không tính là đối tác, nên không bao giờ làm một đối tác thành "mới" cho luật R3. MERGE hằng ngày các cột `last_date` và tổng sẽ ghi lại gần hết bảng mỗi ngày, vì các cặp của một ngày nằm rải trong mọi tệp; các cột đó được tính từ `account_edge_daily` khi cần.
 
 
 ### Bảng feature

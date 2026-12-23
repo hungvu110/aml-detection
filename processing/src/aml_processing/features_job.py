@@ -2,12 +2,13 @@
 
     silver_to_features.py <source> <business_date> --run-id <id>
 
-Reads the silver `transaction` and `account_edge_daily` of the day and the state `features.account_counterparty`, builds `account_daily_agg` for the
-day and the state rows of the pairs of the day, opens the quality gate on both, and only when both gates are open replaces the day of
-`account_daily_agg` and then merges the state. Re-running a day gives the same tables. Run as svc-pipeline, without the catalog `aml_labels`:
+Reads the silver `transaction` and `account_edge_daily` of the day and the pairs `features.account_counterparty` saw before the day, builds
+`account_daily_agg` for the day and the pairs first seen on the day, opens the quality gate on both, and only when both gates are open replaces
+day D of `account_daily_agg` (business_date) and of `account_counterparty` (first_date). Re-running a day gives the same tables. Run as svc-pipeline, without the catalog `aml_labels`:
 nothing here may see a label (doc 08 principle 3).
 """
 import argparse
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -20,9 +21,12 @@ from aml_ingestion.log import Log
 from aml_processing import features_daily as FD, silver_static as S
 from aml_processing.transaction_job import _gate_and_write, replace_day
 
-STATE_SCHEMA = ("account_key string, cpty_account_key string, direction string, first_date date, last_date date, n_tx_total int, "
-                "amt_total decimal(18,4)")
+STATE_SCHEMA = "account_key string, cpty_account_key string, direction string, first_date date"
 STATE = "account_counterparty"
+# One file for each million rows, at most 4 (the 4 tasks of FEW_FILES_CONF): an AMLGentex day (about 10 000 accounts) is one file, not four of 50 KB.
+# The built frames are persisted for the gate, which keeps adaptive execution from merging small partitions (doc 08 s3.4).
+ROWS_PER_FILE = 1_000_000
+MAX_FILES = 4
 
 
 def tables(source: str) -> dict[str, str]:
@@ -37,18 +41,17 @@ def empty_state(spark) -> DataFrame:
     return spark.createDataFrame([], STATE_SCHEMA)
 
 
-def merge_state(df: DataFrame, table: str) -> None:
-    """Insert the pairs the state does not know and replace the rows of those it knows (the rows already hold the day)."""
-    df.createOrReplaceTempView("_counterparty_updates")
-    on = " AND ".join(f"t.{c} = s.{c}" for c in FD.KEY)
-    df.sparkSession.sql(f"MERGE INTO {table} t USING _counterparty_updates s ON {on} WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *")
+def files_for(rows: int) -> int:
+    return max(1, min(MAX_FILES, math.ceil(rows / ROWS_PER_FILE)))
 
 
 def write_features(df: DataFrame, table: str, business_date: str) -> None:
+    """Replace day D: `first_date` in the first-seen table, `business_date` elsewhere. Never creates, drops or replaces the table."""
+    sized = df.coalesce(files_for(df.count()))
     if table.endswith(f".{STATE}"):
-        merge_state(df, table)
+        sized.writeTo(table).overwrite(F.col("first_date") == F.lit(business_date).cast("date"))
     else:
-        replace_day(df, table, business_date)
+        replace_day(sized, table, business_date)
 
 
 def run(spark, source: str, business_date: str, run_id: str, read=None, write=write_features, record=write_dq, log: Log | None = None) -> int:
@@ -63,16 +66,14 @@ def run(spark, source: str, business_date: str, run_id: str, read=None, write=wr
 
     log.section("1/6 job")
     log.info("silver to the daily features started", source=source, business_date=business_date, run_id=run_id)
-    log.section("2/6 read silver and the counterparty state")
+    log.section("2/6 read silver and the pairs seen before")
     transaction = read(names["transaction"]).where(on_day).persist()
-    pairs = FD.directed_pairs(read(names["account_edge_daily"]).where(on_day)).persist()
-    state = read(names[STATE])
+    pairs = FD.with_is_new(FD.directed_pairs(read(names["account_edge_daily"]).where(on_day)), FD.known_before(read(names[STATE]), day)).persist()
     source_rows = transaction.count()
     log.info("silver transactions of the day", rows=source_rows, pairs=pairs.count())
 
     log.section("3/6 build the features")
-    frames = {"account_daily_agg": FD.account_daily_agg(transaction, FD.with_is_new(pairs, state, day)),
-              STATE: FD.counterparty_state(state, pairs, day)}  # in this order: the day is replaced before the state moves on
+    frames = {"account_daily_agg": FD.account_daily_agg(transaction, pairs), STATE: FD.new_pairs(pairs, day)}
     outputs = []
     try:
         for name, frame in frames.items():

@@ -1,9 +1,9 @@
 """DAGs of the daily features (doc 03 `features`, doc 08 s3.1), phase A: `account_daily_agg` and the state `account_counterparty`. Imports Airflow.
 
 `build_features_daily_dag` makes the DAG of one source: for each day D one Spark job reads the silver `transaction` and `account_edge_daily` of D and
-the counterparty state, and replaces day D of `account_daily_agg` and merges the state. It waits (a sensor that frees its worker) until the daily
+the pairs seen before D, and replaces day D of `account_daily_agg` (business_date) and of `account_counterparty` (first_date). It waits (a sensor that frees its worker) until the daily
 silver DAG of the source (`silver_daily_<source>`, which writes `account_edge_daily`) has finished day D. The days run in order, one at a time,
-because the state of day D is the state after D-1. The job runs without the catalog `aml_labels` (doc 08 principle 3: no path for labels into
+because a pair is new on day D only if no earlier day saw it. The job runs without the catalog `aml_labels` (doc 08 principle 3: no path for labels into
 features).
 """
 from datetime import datetime, timedelta
