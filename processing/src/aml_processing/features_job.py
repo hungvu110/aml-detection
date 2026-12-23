@@ -8,7 +8,6 @@ day D of `account_daily_agg` (business_date) and of `account_counterparty` (firs
 nothing here may see a label (doc 08 principle 3).
 """
 import argparse
-import math
 import os
 import time
 from datetime import datetime, timezone
@@ -16,6 +15,7 @@ from datetime import datetime, timezone
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from aml_governance import contracts as contract_rules
+from aml_ingestion.file_count import files_for
 from aml_ingestion.job import contracts_dir, write_dq
 from aml_ingestion.log import Log
 from aml_processing import features_daily as FD, silver_static as S
@@ -23,10 +23,6 @@ from aml_processing.transaction_job import _gate_and_write, replace_day
 
 STATE_SCHEMA = "account_key string, cpty_account_key string, direction string, first_date date"
 STATE = "account_counterparty"
-# One file for each million rows, at most 4 (the 4 tasks of FEW_FILES_CONF): an AMLGentex day (about 10 000 accounts) is one file, not four of 50 KB.
-# The built frames are persisted for the gate, which keeps adaptive execution from merging small partitions (doc 08 s3.4).
-ROWS_PER_FILE = 1_000_000
-MAX_FILES = 4
 
 
 def tables(source: str) -> dict[str, str]:
@@ -41,12 +37,9 @@ def empty_state(spark) -> DataFrame:
     return spark.createDataFrame([], STATE_SCHEMA)
 
 
-def files_for(rows: int) -> int:
-    return max(1, min(MAX_FILES, math.ceil(rows / ROWS_PER_FILE)))
-
-
 def write_features(df: DataFrame, table: str, business_date: str) -> None:
-    """Replace day D: `first_date` in the first-seen table, `business_date` elsewhere. Never creates, drops or replaces the table."""
+    """Replace day D: `first_date` in the first-seen table, `business_date` elsewhere. Never creates, drops or replaces the table.
+    The built frames are persisted for the gate, so the file count is set here (`files_for`): an AMLGentex day is one file, not four of 50 KB."""
     sized = df.coalesce(files_for(df.count()))
     if table.endswith(f".{STATE}"):
         sized.writeTo(table).overwrite(F.col("first_date") == F.lit(business_date).cast("date"))
