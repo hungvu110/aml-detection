@@ -43,10 +43,13 @@ mcImage:
   repository: pgsty/mc
   tag: RELEASE.2026-12-07T07-00-00Z
 
-# Distributed (erasure coded): 3 pods x 2 drives = 6 drives, StatefulSet `minio`. MinIO needs at least 4 drives,
-# so 3 pods need 2 drives each. Default parity on 6 drives is EC:3, so the cluster survives the loss of any
-# one pod (2 drives) and keeps reading with 3 drives gone. All 3 pods share one Docker Desktop node, so this
-# protects against a pod or a disk-file failure, not against the node dying.
+# Distributed: 3 pods x 2 drives = 6 drives, StatefulSet `minio`. MinIO needs at least 4 drives, so 3 pods need
+# 2 drives each. Parity is EC:0 (MINIO_STORAGE_CLASS_STANDARD below): every object is cut into 6 pieces, one per
+# drive, with no parity, so the disk holds each byte once. The default on 6 drives was EC:3 (3 data + 3 parity,
+# every byte twice), which survived the loss of one pod; but all 6 drives sit on the one Docker Desktop VM disk,
+# so it never protected against that disk, and it cost half of it. The owner chose EC:0 on 23 Dec 2026.
+# Consequence: MinIO serves nothing while any one pod or drive is missing (alerts DependencyDown, MinioDriveOffline),
+# and a damaged drive file loses data. Rotate or restart the three pods together, with the DAGs paused.
 mode: distributed
 replicas: 3
 drivesPerNode: 2
@@ -60,7 +63,7 @@ resources:
   limits: { cpu: "1", memory: 1536Mi }
 
 # Storage: 60 Gi RAW in total = 6 volumes x 10 Gi (3 pods x 2 drives). `persistence.size` is PER DRIVE.
-# With EC:3 on 6 drives the usable space is about half, roughly 30 Gi. Estimate from the generated data:
+# With EC:0 the usable space is all of it (it was about half with EC:3). Estimate from the generated data:
 # landing about 15 Gi (IBM trans 11 + snapshot 2.5), bronze about 15; if that is not enough, raise the size
 # (hostpath cannot expand a claim: delete the PVCs and replay). The host has 92 Gi free; hostpath does not
 # enforce the size.
@@ -101,6 +104,12 @@ environment:
   MINIO_BROWSER_REDIRECT_URL: https://minio-console.aml.localhost
   # Do NOT set MINIO_SERVER_URL to the public name: the console backend calls this URL from inside the pod,
   # where *.localhost is the pod's own loopback, so every console login fails with "network error".
+  # Parity, see the topology above. It applies to objects written after the change; older objects keep EC:3 until
+  # they are rewritten. RRS (the REDUCED_REDUNDANCY class) must not be above STANDARD, so it is 0 too.
+  # Checked on 23 Dec 2026 with this image on 6 drives: it starts (warning "standard parity is set to 0"),
+  # `mc admin info` says EC:0, and a 5.7 MiB object takes 6 x 996 KiB.
+  MINIO_STORAGE_CLASS_STANDARD: "EC:0"
+  MINIO_STORAGE_CLASS_RRS: "EC:0"
 
 # Buckets: doc 08 s4.2 and doc 06 s6.2 (one bucket per security group).
 buckets:

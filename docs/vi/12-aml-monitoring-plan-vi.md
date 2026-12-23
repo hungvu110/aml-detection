@@ -176,7 +176,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | A06 | SparkPoolStalled | số slot trống của pool `spark` `== 0` và không có driver Spark nào ở pha Running | 20m | Một task giữ slot với pod đã chết (R2) |
 | A07 | PodCrashLooping | `kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",namespace=~"aml\|platform\|argocd"} == 1` | 5m | Đọc log của pod (R4) |
 | A08 | PodEvicted | `sum(kube_pod_status_reason{reason="Evicted"}) > 0` | 5m | Áp lực đĩa hoặc bộ nhớ (R1) |
-| A09 | DependencyDown | `kube_deployment_status_replicas_available{deployment=~"unitycatalog-server\|opa\|keycloak"} < 1` hoặc StatefulSet `postgres` sẵn sàng `< 1` hoặc StatefulSet `minio` sẵn sàng `< 2` (ba pod; mất một là cảnh báo warning `MinioDegraded`) | 3m | Job cần các thành phần này để khởi động (R5) |
+| A09 | DependencyDown | `kube_deployment_status_replicas_available{deployment=~"unitycatalog-server\|opa\|keycloak"} < 1` hoặc StatefulSet `postgres` sẵn sàng `< 1` hoặc StatefulSet `minio` sẵn sàng `< 3` (ba pod và parity EC:0: mất một là MinIO dừng) | 3m | Job cần các thành phần này để khởi động (R5) |
 | A10 | PipelineStalled | `time() - aml_dag_last_success_timestamp{dag_id=~"silver_.*"} > 6*3600 and aml_dag_paused == 0` | 10m | Một DAG không tiến thêm trong 6 giờ (R6) |
 | A11 | MonitoringBroken | `up == 0` của các target Prometheus trong `monitoring`, hoặc `increase(alertmanager_notifications_failed_total{integration="telegram"}[15m]) > 0` | 5m | Nếu Telegram lỗi thì không ai được báo: sửa trước (tài liệu 13, mục 8) |
 
@@ -205,7 +205,8 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | SparkJobSlow (W04) | warning | một driver chạy quá 15 phút | một ngày thường mất 2,5 đến 4 phút |
 | SparkOperatorDown | critical | deployment của controller không sẵn sàng trong 3 phút | không job nào khởi động |
 | MinioUnhealthy | critical | `minio_cluster_health_status` dưới 1 trong 5 phút | dữ liệu có thể không đọc được |
-| MinioDriveOffline / MinioNodeOffline | warning | một ổ hoặc một node ngoại tuyến 5 phút | mất một vẫn giữ được quorum |
+| MinioDriveOffline | critical | một ổ ngoại tuyến 5 phút | parity EC:0: không đọc được gì cho tới khi ổ trở lại |
+| MinioNodeOffline | warning | một node ngoại tuyến 5 phút | DependencyDown cũng báo |
 | MinioCapacityLow | warning | dung lượng trống khả dụng dưới 20% trong 15 phút | trước khi đĩa máy ảo quyết định |
 | MinioS3Errors | warning | lỗi S3 phía máy chủ trên 0,1 mỗi giây trong 10 phút | job đọc và ghi phải thử lại |
 | ArgoAppUnhealthy | warning | một ứng dụng Degraded, Missing hoặc Suspended trong 15 phút | |

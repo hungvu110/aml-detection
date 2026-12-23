@@ -176,7 +176,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | A06 | SparkPoolStalled | pool `spark` open slots `== 0` and no Spark driver in phase Running | 20m | A task holds the slot with a dead pod (R2) |
 | A07 | PodCrashLooping | `kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",namespace=~"aml\|platform\|argocd"} == 1` | 5m | Read the pod log (R4) |
 | A08 | PodEvicted | `sum(kube_pod_status_reason{reason="Evicted"}) > 0` | 5m | Disk or memory pressure (R1) |
-| A09 | DependencyDown | `kube_deployment_status_replicas_available{deployment=~"unitycatalog-server\|opa\|keycloak"} < 1` or the `postgres` StatefulSet ready `< 1` or the `minio` StatefulSet ready `< 2` (three pods; one lost is a warning, `MinioDegraded`) | 3m | A job needs these to start (R5) |
+| A09 | DependencyDown | `kube_deployment_status_replicas_available{deployment=~"unitycatalog-server\|opa\|keycloak"} < 1` or the `postgres` StatefulSet ready `< 1` or the `minio` StatefulSet ready `< 3` (three pods and parity EC:0: one lost stops MinIO) | 3m | A job needs these to start (R5) |
 | A10 | PipelineStalled | `time() - aml_dag_last_success_timestamp{dag_id=~"silver_.*"} > 6*3600 and aml_dag_paused == 0` | 10m | A DAG made no progress in 6 h (R6) |
 | A11 | MonitoringBroken | `up == 0` of Prometheus targets in `monitoring`, or `increase(alertmanager_notifications_failed_total{integration="telegram"}[15m]) > 0` | 5m | If Telegram fails, nobody is told: fix it first (document 13, section 8) |
 
@@ -205,7 +205,8 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | SparkJobSlow (W04) | warning | a driver runs longer than 15 minutes | a day takes 2.5 to 4 minutes |
 | SparkOperatorDown | critical | the controller deployment is not available for 3 minutes | no job starts |
 | MinioUnhealthy | critical | `minio_cluster_health_status` below 1 for 5 minutes | the data may be unreadable |
-| MinioDriveOffline / MinioNodeOffline | warning | a drive or a node offline for 5 minutes | quorum is still kept with one lost |
+| MinioDriveOffline | critical | a drive offline for 5 minutes | parity EC:0: nothing can be read until it is back |
+| MinioNodeOffline | warning | a node offline for 5 minutes | DependencyDown fires as well |
 | MinioCapacityLow | warning | usable free capacity under 20% for 15 minutes | before the VM disk decides |
 | MinioS3Errors | warning | server-side S3 errors over 0.1 per second for 10 minutes | the jobs read and write with retries |
 | ArgoAppUnhealthy | warning | an application Degraded, Missing or Suspended for 15 minutes | |

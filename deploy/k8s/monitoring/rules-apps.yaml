@@ -60,10 +60,10 @@ spec:
         - alert: MinioDriveOffline
           expr: max(minio_cluster_drive_offline_total) > 0
           for: 5m
-          labels: {severity: warning}
+          labels: {severity: critical}
           annotations:
             summary: "{{ $value }} MinIO drive(s) offline"
-            description: "A drive does not answer. The data is still served while the erasure set keeps its quorum."
+            description: "A drive does not answer. With parity EC:0 every object has a piece on every drive, so nothing can be read until it is back."
             action: "Look at the MinIO pod of that drive and its volume."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
         - alert: MinioNodeOffline
