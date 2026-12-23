@@ -157,7 +157,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | --- | --- | --- | --- | --- | --- |
 | `account_daily_agg` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_daily_agg_ext` | mở rộng | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
-| `account_counterparty_daily` | lõi | Một cặp tài khoản và chiều tiền trong một ngày | account\_key, cpty\_account\_key, direction, business\_date | business\_date | Cả hai |
+| `account_counterparty_daily` | lõi | Một cặp tài khoản và chiều tiền trong một ngày: không lưu, đọc từ `silver.account_edge_daily` | account\_key, cpty\_account\_key, direction, business\_date | (view) | Cả hai |
 | `account_counterparty` | lõi | Một cặp tài khoản và chiều tiền (trạng thái hiện tại) | account\_key, cpty\_account\_key, direction | không | Cả hai |
 | `account_txn_window_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_graph_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
@@ -203,7 +203,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 
 ### Ba grain hay bị nhầm
 
-- `account_counterparty_daily` có grain **cặp tài khoản × chiều × ngày**, còn `account_daily_agg` có grain **tài khoản × ngày**. Bảng đầu lớn hơn nhiều và chỉ dùng để đếm số đối tác khác nhau.
+- `account_counterparty_daily` có grain **cặp tài khoản × chiều × ngày**, còn `account_daily_agg` có grain **tài khoản × ngày**. Cái đầu lớn hơn nhiều, chỉ dùng để đếm số đối tác khác nhau, và không được lưu: nó được đọc từ `silver.account_edge_daily`.
 - `alert_raw` có grain **alert**, không phải giao dịch. Một alert tham chiếu nhiều giao dịch qua mảng `txn_ids`.
 - `rule_performance` có thêm cột `level` trong khoá vì cùng một rule được đo ở hai cấp: giao dịch và tài khoản. Thiếu cột này thì hai con số khác nhau sẽ đè lên nhau.
 - Bảng nào có dòng ở ngày nào: `account_label_daily` là bảng thưa, một tài khoản chỉ có dòng ở ngày nó tham gia giao dịch bị gắn nhãn (ở bên gửi hoặc bên nhận), nên mô hình coi thiếu dòng là không có nhãn. `account_edge_daily` giữ giao dịch tự chuyển (Reinvestment của IBM) và không có cạnh cho giao dịch có một đầu nằm ngoài hệ thống. Với IBM, `screening_truth` có dòng cho mọi tài khoản của thực thể bị cấy tên, vì việc cấy tên tính theo thực thể.
@@ -467,10 +467,13 @@ Feature store áp dụng cùng nguyên tắc lõi và mở rộng: bảng lõi c
 | --- | --- | --- | --- | --- |
 | `account_daily_agg` | Lõi | account\_key, business\_date | n\_in, n\_out, amt\_in, amt\_out, n\_cash\_in, n\_cash\_out, amt\_cash\_in, amt\_cash\_out, n\_cross\_bank\_in, n\_cross\_bank\_out, n\_cpty\_in, n\_cpty\_out, n\_new\_cpty\_in, n\_new\_cpty\_out | Cả hai |
 | `account_daily_agg_ext` | Mở rộng | account\_key, business\_date | balance\_open, balance\_close, balance\_min, amt\_income, amt\_spending, days\_in\_bank, phone\_changes | AMLGentex |
-| `account_counterparty_daily` | Lõi | account\_key, cpty\_account\_key, direction, business\_date | n\_tx, amt\_base | Cả hai |
+| `account_counterparty_daily` | Lõi, không lưu (đọc từ `silver.account_edge_daily`) | account\_key, cpty\_account\_key, direction, business\_date | n\_tx, amt\_base | Cả hai |
 | `account_counterparty` | Lõi, bảng trạng thái | account\_key, cpty\_account\_key, direction | first\_date, last\_date, n\_tx\_total, amt\_total | Cả hai |
 
-`account_counterparty` cập nhật bằng MERGE mỗi ngày và cho biết đối tác nào là mới (first\_date = ngày đang tính). Vì đây là bảng trạng thái, chạy lại một ngày cũ phải dựng lại từ `account_counterparty_daily` thay vì MERGE tiếp.
+`account_counterparty` cập nhật bằng MERGE mỗi ngày và cho biết đối tác nào là mới (first\_date = ngày đang tính). Vì đây là bảng trạng thái, chạy lại một ngày cũ phải dựng lại từ `silver.account_edge_daily` thay vì MERGE tiếp.
+
+**Đối tác được đọc từ các cạnh (quyết định ngày 23/12/2026).** `account_counterparty_daily` không được lưu. Job features đọc `silver.account_edge_daily` (một dòng cho mỗi cặp tài khoản mỗi ngày, có thời điểm giao dịch đầu và cuối mà UC4 cần) thành một dòng OUT cho bên gửi và một dòng IN cho bên nhận. Lưu thêm một bản sẽ tốn gấp đôi số dòng của các cạnh. Giao dịch tự chuyển cho chính mình và giao dịch có một đầu ở ngoài hệ thống được tính vào các tổng tiền của `account_daily_agg` (`n_*`, `amt_*`) nhưng không tính là đối tác, nên không bao giờ làm một đối tác thành "mới" cho luật R3. `account_counterparty` được MERGE mỗi ngày một lần; chạy lại một ngày không bị cộng hai lần, còn khi dữ liệu của một ngày cũ thay đổi thì phải dựng lại bảng trạng thái từ `account_edge_daily`.
+
 
 ### Bảng feature
 

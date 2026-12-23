@@ -1,0 +1,145 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: features.account_counterparty
+name: features_account_counterparty
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'Which counterparty an account already knows, per direction of money: the state that says a counterparty is new (first_date equals the day).
+    Updated by MERGE each day; a day run again does not count twice; a change in the data of an old day needs the state rebuilt. GRAIN: one pair of accounts
+    and one direction of money (current state)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: account_counterparty
+  physicalName: account_counterparty
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Account
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: cpty_account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Counterparty (another account of the system)
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: direction
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'OUT: the account sent to the counterparty; IN: it received from it'
+    primaryKey: true
+    primaryKeyPosition: 3
+    quality:
+    - id: direction_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - IN
+        - OUT
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: first_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The first day this counterparty was transacted with
+  - name: last_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The most recent day
+  - name: n_tx_total
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Transactions up to last_date
+  - name: amt_total
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total converted amount up to last_date
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+
+      columns: [account_key, cpty_account_key]
+
+
+      parent: account
+
+
+      parent_column: account_key
+
+      '
+    severity: error
+  - id: first_date_not_after_last_date
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE first_date > last_date
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: n_tx_total_positive
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_tx_total < 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: not_itself
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE account_key = cpty_account_key
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

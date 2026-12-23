@@ -1,0 +1,181 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: features.account_daily_agg
+name: features_account_daily_agg
+version: 1.0.0
+status: active
+domain: aml-core
+description:
+  purpose: 'Transactions totalled per account per day; the 7- and 30-day window features roll up from here instead of re-reading the transactions. Counterparties
+    come from silver.account_edge_daily read as an OUT and an IN view (no stored account_counterparty_daily, decided on 23 Dec 2026). GRAIN: one account
+    on one day'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: core
+schema:
+- name: account_daily_agg
+  physicalName: account_daily_agg
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Account
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Business day
+    primaryKey: true
+    primaryKeyPosition: 2
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: n_in
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Incoming transactions (a transfer from outside the system or to itself counts)
+  - name: n_out
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Outgoing transactions (a transfer to outside the system or to itself counts)
+  - name: amt_in
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total money in (amount_base)
+  - name: amt_out
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total money out (amount_base)
+  - name: n_cash_in
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Incoming cash transactions (payment_type CASH)
+  - name: n_cash_out
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Outgoing cash transactions
+  - name: amt_cash_in
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total cash in
+  - name: amt_cash_out
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Total cash out
+  - name: n_cross_bank_in
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Incoming cross-bank transactions
+  - name: n_cross_bank_out
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Outgoing cross-bank transactions
+  - name: n_cpty_in
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Distinct other accounts that sent to this one (not itself, not outside the system)
+  - name: n_cpty_out
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Distinct other accounts this one sent to
+  - name: n_new_cpty_in
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Of n_cpty_in, those never seen before this day (features.account_counterparty)
+  - name: n_new_cpty_out
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Of n_cpty_out, those never seen before this day
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+
+      columns: [account_key]
+
+
+      parent: account
+
+
+      parent_column: account_key
+
+      '
+    severity: error
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_in < 0 OR n_out < 0 OR n_cash_in < 0 OR n_cash_out < 0 OR n_cross_bank_in < 0 OR n_cross_bank_out < 0 OR
+      n_cpty_in < 0 OR n_cpty_out < 0 OR n_new_cpty_in < 0 OR n_new_cpty_out < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: a_row_has_a_transaction
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_in + n_out < 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: parts_within_totals
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_cash_in > n_in OR n_cash_out > n_out OR n_cross_bank_in > n_in OR n_cross_bank_out > n_out OR n_cpty_in
+      > n_in OR n_cpty_out > n_out OR n_new_cpty_in > n_cpty_in OR n_new_cpty_out > n_cpty_out
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

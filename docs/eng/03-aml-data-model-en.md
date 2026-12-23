@@ -174,7 +174,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | --- | --- | --- | --- | --- | --- |
 | `account_daily_agg` | One account on one day | account_key, business_date | business_date | Both | UC3, UC6 |
 | `account_daily_agg_ext` | One account on one day | account_key, business_date | business_date | AMLGentex | UC3 (rule R2) |
-| `account_counterparty_daily` | One pair of accounts and one direction of money on one day | account_key, cpty_account_key, direction, business_date | business_date | Both | UC3 |
+| `account_counterparty_daily` | One pair of accounts and one direction of money on one day: not stored, read from `silver.account_edge_daily` (see below) | account_key, cpty_account_key, direction, business_date | (view) | Both | UC3 |
 | `account_counterparty` | One pair of accounts and one direction of money (current state) | account_key, cpty_account_key, direction | (none) | Both | UC3 |
 | `account_txn_window_daily` | One account on one day | account_key, business_date | business_date | Both | UC3, UC5, UC6 |
 | `account_graph_daily` | One account on one day | account_key, business_date | business_date | Both | UC4, UC5 |
@@ -182,6 +182,8 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `alert_features` | One alert | alert_id | business_date | Both | UC5, UC6 |
 | `feature_stats_daily` | One feature on one day | feature_name, business_date | business_date | Both | UC6 |
 
+
+**Counterparties are read from the edges (decided on 23 Dec 2026).** `account_counterparty_daily` is not stored. The features job reads `silver.account_edge_daily` (one row per pair of accounts per day, with the times of the first and the last transfer that UC4 needs) as an OUT row for the sender and an IN row for the receiver. A stored copy would hold twice the rows of the edges. A transfer to itself and a transfer with an end outside the system count in the money totals of `account_daily_agg` (`n_*`, `amt_*`) but not as a counterparty, so they never make a counterparty "new" for rule R3. `account_counterparty` is merged once a day; a day run again does not count twice, and a change in the data of an old day needs the state rebuilt from `account_edge_daily`.
 
 ### `gold`
 
