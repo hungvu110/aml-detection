@@ -123,6 +123,13 @@ test_svc_pipeline_reads_and_writes_silver if {
 	ask("svc-pipeline@aml.local", "MODIFY", table("aml_amlgentex", "silver", "account_ext"))
 }
 
+# The features job reads its own tables (the counterparty state, and the daily totals for the windows) and replaces their days; Unity Catalog asks
+# SELECT to find a table even to write it. Decided on 23 Dec 2026 (doc 06 s4.2).
+test_svc_pipeline_reads_and_writes_features if {
+	ask("svc-pipeline@aml.local", "SELECT", table("aml_ibm", "features", "account_counterparty"))
+	ask("svc-pipeline@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily_agg"))
+}
+
 # The label job (silver `txn_label` and the like) replaces label tables, and Unity Catalog asks SELECT to find them; only svc-pipeline and the readers of
 # doc 06 have any right on aml_labels, and the identities that build features have none.
 test_svc_pipeline_reads_and_writes_the_label_tables if {

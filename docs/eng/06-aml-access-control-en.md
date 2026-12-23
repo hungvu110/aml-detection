@@ -135,7 +135,7 @@ Notes:
 
 | Identity | Landing | Bronze | Silver | PII | Features | Gold: detection | Gold: case | Gold: measures | Labels | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `svc-pipeline` | R | RW | W | W | W | — | — | — | W | R | — | — |
+| `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
 | `svc-detect` | — | — | R | **— (masked)** | RW | W | — | — | **— (masked)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
