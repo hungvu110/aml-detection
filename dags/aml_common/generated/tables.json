@@ -751,7 +751,7 @@
   "catalog": "aml_amlgentex",
   "schema": "features",
   "name": "account_counterparty",
-  "comment": "Which counterparty an account already knows, per direction of money: the state that says a counterparty is new (first_date equals the day). Updated by MERGE each day; a day run again does not count twice; a change in the data of an old day needs the state rebuilt. GRAIN: one pair of accounts and one direction of money (current state)",
+  "comment": "The day each pair of accounts was first seen, per direction of money: a counterparty is new on day D when the pair has no row with first_date before D. Written once per day (the partition first_date = D, replaced when the day runs again) and never updated: a daily MERGE of totals would rewrite most of the table every day (decided on 23 Dec 2026). Totals and the last day of a pair come from silver.account_edge_daily when needed. GRAIN: one pair of accounts and one direction of money",
   "location": "s3://aml-lake/features/account_counterparty/amlgentex",
   "columns": [
    {
@@ -788,42 +788,14 @@
     "position": 3,
     "nullable": false,
     "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "The first day this counterparty was transacted with"
-   },
-   {
-    "name": "last_date",
-    "type_name": "DATE",
-    "type_text": "date",
-    "position": 4,
-    "nullable": false,
-    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "The most recent day"
-   },
-   {
-    "name": "n_tx_total",
-    "type_name": "INT",
-    "type_text": "int",
-    "position": 5,
-    "nullable": false,
-    "type_json": "{\"name\": \"n_tx_total\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "Transactions up to last_date"
-   },
-   {
-    "name": "amt_total",
-    "type_name": "DECIMAL",
-    "type_text": "decimal(18,4)",
-    "position": 6,
-    "nullable": false,
-    "type_json": "{\"name\": \"amt_total\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
-    "type_precision": 18,
-    "type_scale": 4,
-    "comment": "Total converted amount up to last_date"
+    "partition_index": 0,
+    "comment": "The day the pair was first seen (the day of the run that wrote the row)"
    },
    {
     "name": "source_system",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 7,
+    "position": 4,
     "nullable": false,
     "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "AMLGENTEX or IBM"
@@ -832,7 +804,7 @@
     "name": "run_id",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 8,
+    "position": 5,
     "nullable": false,
     "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Id of the Airflow run that wrote this row"
@@ -841,7 +813,7 @@
     "name": "loaded_at",
     "type_name": "TIMESTAMP",
     "type_text": "timestamp",
-    "position": 9,
+    "position": 6,
     "nullable": false,
     "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
     "comment": "When the row was written"
@@ -850,7 +822,7 @@
     "name": "schema_version",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 10,
+    "position": 7,
     "nullable": false,
     "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Version of the table definition in code"
@@ -2463,7 +2435,7 @@
   "catalog": "aml_ibm",
   "schema": "features",
   "name": "account_counterparty",
-  "comment": "Which counterparty an account already knows, per direction of money: the state that says a counterparty is new (first_date equals the day). Updated by MERGE each day; a day run again does not count twice; a change in the data of an old day needs the state rebuilt. GRAIN: one pair of accounts and one direction of money (current state)",
+  "comment": "The day each pair of accounts was first seen, per direction of money: a counterparty is new on day D when the pair has no row with first_date before D. Written once per day (the partition first_date = D, replaced when the day runs again) and never updated: a daily MERGE of totals would rewrite most of the table every day (decided on 23 Dec 2026). Totals and the last day of a pair come from silver.account_edge_daily when needed. GRAIN: one pair of accounts and one direction of money",
   "location": "s3://aml-lake/features/account_counterparty/ibm",
   "columns": [
    {
@@ -2500,42 +2472,14 @@
     "position": 3,
     "nullable": false,
     "type_json": "{\"name\": \"first_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "The first day this counterparty was transacted with"
-   },
-   {
-    "name": "last_date",
-    "type_name": "DATE",
-    "type_text": "date",
-    "position": 4,
-    "nullable": false,
-    "type_json": "{\"name\": \"last_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "The most recent day"
-   },
-   {
-    "name": "n_tx_total",
-    "type_name": "INT",
-    "type_text": "int",
-    "position": 5,
-    "nullable": false,
-    "type_json": "{\"name\": \"n_tx_total\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "Transactions up to last_date"
-   },
-   {
-    "name": "amt_total",
-    "type_name": "DECIMAL",
-    "type_text": "decimal(18,4)",
-    "position": 6,
-    "nullable": false,
-    "type_json": "{\"name\": \"amt_total\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
-    "type_precision": 18,
-    "type_scale": 4,
-    "comment": "Total converted amount up to last_date"
+    "partition_index": 0,
+    "comment": "The day the pair was first seen (the day of the run that wrote the row)"
    },
    {
     "name": "source_system",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 7,
+    "position": 4,
     "nullable": false,
     "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "AMLGENTEX or IBM"
@@ -2544,7 +2488,7 @@
     "name": "run_id",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 8,
+    "position": 5,
     "nullable": false,
     "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Id of the Airflow run that wrote this row"
@@ -2553,7 +2497,7 @@
     "name": "loaded_at",
     "type_name": "TIMESTAMP",
     "type_text": "timestamp",
-    "position": 9,
+    "position": 6,
     "nullable": false,
     "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
     "comment": "When the row was written"
@@ -2562,7 +2506,7 @@
     "name": "schema_version",
     "type_name": "STRING",
     "type_text": "string",
-    "position": 10,
+    "position": 7,
     "nullable": false,
     "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Version of the table definition in code"

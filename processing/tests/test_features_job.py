@@ -69,13 +69,21 @@ def test_an_account_that_silver_does_not_know_closes_the_gate(spark):
     assert recorded
 
 
-def test_merge_state_inserts_new_pairs_and_updates_known_ones(spark):
-    table = "default.features_state_merge_test"
-    state = features_job.empty_state(spark)
-    columns = state.columns
-    first = spark.createDataFrame([("x", "y", "OUT", dt.date(2025, 1, 1), dt.date(2025, 1, 1), 1, Decimal("1"))], state.schema)
-    first.write.format("delta").saveAsTable(table)
-    updates = spark.createDataFrame([("x", "y", "OUT", dt.date(2025, 1, 1), D, 3, Decimal("6")), ("x", "z", "IN", D, D, 1, Decimal("2"))], state.schema)
-    features_job.merge_state(updates, table)
-    rows = {(r["cpty_account_key"], r["direction"]): tuple(r[c] for c in columns[3:]) for r in spark.table(table).collect()}
-    assert rows == {("y", "OUT"): (dt.date(2025, 1, 1), D, 3, Decimal("6")), ("z", "IN"): (D, D, 1, Decimal("2"))}
+def test_the_first_seen_day_is_replaced_and_the_other_days_are_kept(spark):
+    table = "default.account_counterparty"  # the write is chosen by the name of the table
+    schema = features_job.empty_state(spark).schema
+    spark.createDataFrame([("x", "y", "OUT", dt.date(2025, 1, 1)), ("x", "z", "IN", D)], schema).write.format("delta").partitionBy("first_date").saveAsTable(table)
+    day = spark.createDataFrame([("x", "w", "OUT", D), ("x", "v", "IN", D)], schema)
+    features_job.write_features(day, table, DAY)
+    features_job.write_features(day, table, DAY)  # the same day again
+    rows = sorted((r["cpty_account_key"], r["first_date"]) for r in spark.table(table).collect())
+    assert rows == [("v", D), ("w", D), ("y", dt.date(2025, 1, 1))]  # z (an earlier run of the day) is gone, 1 Jan is kept
+
+
+def test_a_small_day_is_written_as_one_file(spark):
+    assert [features_job.files_for(n) for n in (0, 10_000, 1_000_000, 1_000_001, 3_800_000, 50_000_000)] == [1, 1, 1, 2, 4, 4]
+    table = "default.features_daily_agg_files_test"
+    rows = spark.createDataFrame([(f"a{i}", D) for i in range(500)], "account_key string, business_date date").repartition(4)
+    rows.limit(0).write.format("delta").partitionBy("business_date").saveAsTable(table)
+    features_job.write_features(rows, table, DAY)
+    assert spark.sql(f"DESCRIBE DETAIL {table}").first()["numFiles"] == 1

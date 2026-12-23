@@ -8,7 +8,7 @@ from aml_processing.silver_daily import account_edge_daily
 DAY = dt.date(2025, 1, 5)
 TRANSACTION = ("txn_id string, business_date date, txn_ts timestamp, from_account_key string, to_account_key string, is_cross_bank boolean, "
                "amount_base decimal(18,4), payment_type string")
-STATE = "account_key string, cpty_account_key string, direction string, first_date date, last_date date, n_tx_total int, amt_total decimal(18,4)"
+SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
 KEY = ("account_key", "cpty_account_key", "direction")
 
 
@@ -27,9 +27,9 @@ def transactions(spark):
     ], TRANSACTION)
 
 
-def known_state(spark):
-    """a sent to b on earlier days; nobody else is known."""
-    return spark.createDataFrame([("a", "b", "OUT", dt.date(2025, 1, 1), dt.date(2025, 1, 4), 3, Decimal("30"))], STATE)
+def first_seen(spark):
+    """a sent to b on 1 Jan; the partition of the day itself holds a pair from an earlier run of the day."""
+    return spark.createDataFrame([("a", "b", "OUT", dt.date(2025, 1, 1)), ("b", "a", "IN", DAY)], SEEN)
 
 
 def pairs(spark):
@@ -47,39 +47,39 @@ def test_each_edge_gives_an_out_row_and_an_in_row_and_a_transfer_to_itself_gives
     assert (rows[("b", "a", "IN")]["n_tx"], rows[("b", "a", "IN")]["amt_base"]) == (2, Decimal("15"))  # the same money seen by b
 
 
-def test_a_pair_is_new_when_the_state_does_not_know_it(spark):
-    flagged = by_key(FD.with_is_new(pairs(spark), known_state(spark), DAY).collect())
-    assert {k: r["is_new"] for k, r in flagged.items()} == {("a", "b", "OUT"): False, ("b", "a", "IN"): True, ("b", "a", "OUT"): True,
-                                                          ("a", "b", "IN"): True}
+def flagged(spark, seen=None):
+    return FD.with_is_new(pairs(spark), FD.known_before(seen if seen is not None else first_seen(spark), DAY))
 
 
-def test_the_state_adds_the_day_to_a_known_pair_and_starts_a_new_one(spark):
-    state = by_key(FD.counterparty_state(known_state(spark), pairs(spark), DAY).collect())
-    known = state[("a", "b", "OUT")]
-    assert (known["first_date"], known["last_date"], known["n_tx_total"], known["amt_total"]) == (dt.date(2025, 1, 1), DAY, 5, Decimal("45"))
-    new = state[("b", "a", "OUT")]
-    assert (new["first_date"], new["last_date"], new["n_tx_total"], new["amt_total"]) == (DAY, DAY, 1, Decimal("1"))
-    assert len(state) == 4  # only the pairs of the day
+def test_a_pair_is_new_when_it_was_not_seen_before_the_day(spark):
+    rows = by_key(flagged(spark).collect())
+    assert {k: r["is_new"] for k, r in rows.items()} == {("a", "b", "OUT"): False, ("b", "a", "IN"): True, ("b", "a", "OUT"): True,
+                                                       ("a", "b", "IN"): True}  # b<-a was only in the day's own partition
 
 
-def test_running_the_same_day_again_changes_neither_the_state_nor_the_features(spark):
-    once = FD.counterparty_state(known_state(spark), pairs(spark), DAY)
-    after = spark.createDataFrame(once.collect(), STATE)
-    twice = by_key(FD.counterparty_state(after, pairs(spark), DAY).collect())
-    assert {k: tuple(r) for k, r in twice.items()} == {k: tuple(r) for k, r in by_key(once.collect()).items()}
-    first = {r["account_key"]: tuple(r) for r in FD.account_daily_agg(transactions(spark), FD.with_is_new(pairs(spark), known_state(spark), DAY)).collect()}
-    again = {r["account_key"]: tuple(r) for r in FD.account_daily_agg(transactions(spark), FD.with_is_new(pairs(spark), after, DAY)).collect()}
-    assert again == first  # a pair first seen on the day stays new on that day
+def test_the_day_partition_holds_only_the_pairs_first_seen_on_the_day(spark):
+    rows = FD.new_pairs(flagged(spark), DAY).collect()
+    assert sorted(tuple(r[k] for k in KEY) for r in rows) == [("a", "b", "IN"), ("b", "a", "IN"), ("b", "a", "OUT")]
+    assert {r["first_date"] for r in rows} == {DAY}
 
 
-def test_an_older_day_run_again_keeps_the_totals(spark):
-    later = spark.createDataFrame([("a", "b", "OUT", dt.date(2025, 1, 1), dt.date(2025, 1, 9), 9, Decimal("90"))], STATE)
-    row = by_key(FD.counterparty_state(later, pairs(spark), DAY).collect())[("a", "b", "OUT")]
-    assert (row["first_date"], row["last_date"], row["n_tx_total"], row["amt_total"]) == (dt.date(2025, 1, 1), dt.date(2025, 1, 9), 9, Decimal("90"))
+def test_running_the_same_day_again_gives_the_same_partition_and_the_same_features(spark):
+    once = FD.new_pairs(flagged(spark), DAY).collect()
+    seen_after = spark.createDataFrame([("a", "b", "OUT", dt.date(2025, 1, 1))] + [tuple(r) for r in once], SEEN)  # the day's partition replaced
+    twice = FD.new_pairs(flagged(spark, seen_after), DAY).collect()
+    assert sorted(map(tuple, twice)) == sorted(map(tuple, once))
+    first = {r["account_key"]: tuple(r) for r in FD.account_daily_agg(transactions(spark), flagged(spark)).collect()}
+    again = {r["account_key"]: tuple(r) for r in FD.account_daily_agg(transactions(spark), flagged(spark, seen_after)).collect()}
+    assert again == first
+
+
+def test_a_pair_seen_on_a_later_day_does_not_hide_a_new_pair(spark):
+    later = spark.createDataFrame([("b", "a", "OUT", dt.date(2025, 1, 9))], SEEN)  # only after the day: still new on the day
+    assert by_key(flagged(spark, later).collect())[("b", "a", "OUT")]["is_new"] is True
 
 
 def test_the_daily_totals_count_every_transaction_and_the_counterparties_only_other_accounts(spark):
-    agg = {r["account_key"]: r for r in FD.account_daily_agg(transactions(spark), FD.with_is_new(pairs(spark), known_state(spark), DAY)).collect()}
+    agg = {r["account_key"]: r for r in FD.account_daily_agg(transactions(spark), flagged(spark)).collect()}
     assert set(agg) == {"a", "b", "c"}
     a = agg["a"]
     assert (a["n_in"], a["amt_in"], a["n_out"], a["amt_out"]) == (2, Decimal("4"), 3, Decimal("17"))  # t3, t5 in; t1, t2, t6 out

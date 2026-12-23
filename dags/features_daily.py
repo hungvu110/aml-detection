@@ -1,4 +1,4 @@
-"""Silver to the daily features (doc 03 `features`), phase A: `account_daily_agg` and `account_counterparty`, one day at a time.
+"""Silver to the daily features (doc 03 `features`), phase A: `account_daily_agg` and the first-seen pairs `account_counterparty`, one day at a time.
 
 One DAG for each source, over the same days as its daily silver DAG, which each day waits for. Paused when it first appears.
 How it works: `aml_common/features_dag.py`.
