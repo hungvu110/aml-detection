@@ -34,14 +34,16 @@ data:
     """
 
     # A failed run counts until the same day succeeds (a cleared run becomes 'queued', so it leaves the count at once). A run without a
-    # logical date (a DAG with no schedule) counts until a later run succeeds.
+    # logical date (a DAG with no schedule) and a manual run count until a later run succeeds: a manual run carries the time it was
+    # triggered as its logical date, so no other run ever has the same one (a failed manual schema_apply of 13 Dec 2026 stayed counted).
     FAILED_SQL = """
     SELECT r.dag_id, count(*), extract(epoch FROM min(r.end_date))
     FROM dag_run r
     WHERE r.state = 'failed'
       AND NOT EXISTS (SELECT 1 FROM dag_run s
                       WHERE s.dag_id = r.dag_id AND s.state = 'success'
-                        AND (s.logical_date = r.logical_date OR (r.logical_date IS NULL AND s.end_date > r.end_date)))
+                        AND (s.logical_date = r.logical_date
+                             OR ((r.logical_date IS NULL OR r.run_type = 'manual') AND s.end_date > r.end_date)))
     GROUP BY r.dag_id
     """
 
@@ -170,7 +172,7 @@ spec:
       annotations:
         # The script is read once at start, so a new script needs a new pod. This is the first 12 characters of the SHA-256 of
         # exporter.py above; the test in deploy/k8s/monitoring/tests fails until it is updated (it prints the right value).
-        aml/script-sha256: "2868a508ab48"
+        aml/script-sha256: "1fe38530a783"
     spec:
       securityContext:
         runAsNonRoot: true
