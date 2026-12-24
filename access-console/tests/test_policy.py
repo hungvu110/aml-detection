@@ -82,3 +82,56 @@ def test_role_sources_are_kept_with_the_version_but_never_sent_to_opa():
     assert content.to_data()["role_sources"] == {"analyst": {"group": "grp_analyst"}}
     assert set(content.bundle_data()) == set(policy.ROOTS)
     assert content.bundle_data({"analyst": ["x@aml.local"]})["roles"] == {"analyst": ["x@aml.local"]}
+
+
+
+def test_the_fixed_denies_of_git_are_dropped_from_the_seed_and_refused_in_the_console(seed):
+    assert "fixed_denies" in seed and "fixed_denies" not in policy.from_seed(seed).to_data()
+    with pytest.raises(policy.PolicyError, match="fixed_denies"):
+        policy.parse({**_data(), "fixed_denies": []})
+
+
+def test_a_deny_of_the_console():
+    deny = {"name": "gold", "roles": ["*"], "except_roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold",
+            "privileges": ["SELECT"]}
+    content = policy.parse(_data(denies=[deny]))
+    assert content.bundle_data()["denies"] == [{**deny, "why": ""}]
+    assert policy.parse(_data(denies=[{**deny, "privileges": ["*"]}])).denies[0].privileges == ["*"]
+
+
+@pytest.mark.parametrize(("deny", "message"), [
+    ({"roles": ["ghost"]}, "ghost"),
+    ({"except_roles": ["ghost"]}, "ghost"),
+    ({"privileges": ["select"]}, "upper-case"),
+    ({"schema": "Gold!"}, "schema"),
+])
+def test_an_invalid_deny_is_refused(deny, message):
+    base = {"name": "d", "roles": ["*"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(denies=[{**base, **deny}]))
+
+
+def test_two_denies_with_one_name_are_refused():
+    deny = {"name": "d", "roles": ["*"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with pytest.raises(policy.PolicyError, match="same name"):
+        policy.parse(_data(denies=[deny, deny]))
+
+
+def _grant(**dates):
+    return {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"], **dates}
+
+
+def test_a_grant_may_have_an_end_date_with_its_time_zone():
+    content = policy.parse(_data(grants=[_grant(valid_until="2027-01-22T00:00:00Z")]))
+    assert content.bundle_data()["grants"][0]["valid_until"] == "2027-01-22T00:00:00Z"
+    assert "valid_from" not in content.bundle_data()["grants"][0]  # no date, no key: the Rego sees it as always started
+
+
+@pytest.mark.parametrize(("dates", "message"), [
+    ({"valid_until": "2027-01-22"}, "time zone"),
+    ({"valid_until": "next week"}, "RFC 3339"),
+    ({"valid_from": "2027-02-01T00:00:00Z", "valid_until": "2027-01-01T00:00:00Z"}, "before"),
+])
+def test_a_wrong_date_is_refused(dates, message):
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(grants=[_grant(**dates)]))

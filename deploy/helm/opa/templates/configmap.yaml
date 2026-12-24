@@ -14,9 +14,11 @@ data:
   authz.rego: |
     {{- .Files.Get "files/authz.rego" | nindent 4 }}
 {{- if .Values.bundle.enabled }}
-  # The policy data comes from the AML Access Console (doc 14); only the break-glass admin stays here, in Git.
+  # The policy data comes from the AML Access Console (doc 14); the break-glass admin and the fixed denies of doc 06 stay here,
+  # in Git, where the console cannot change them (doc 14 s16.1).
+  {{- $git := .Files.Get "files/data.json" | fromJson }}
   bootstrap.json: |
-    {{- dict "bootstrap_admin" (.Files.Get "files/data.json" | fromJson).bootstrap_admin | toJson | nindent 4 }}
+    {{- dict "bootstrap_admin" $git.bootstrap_admin "fixed_denies" $git.fixed_denies | toJson | nindent 4 }}
   bundle.yaml: |
     {{- .Files.Get "files/bundle.yaml" | nindent 4 }}
 {{- else }}

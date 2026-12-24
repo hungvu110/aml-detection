@@ -493,5 +493,79 @@
     "CREATE_EXTERNAL_TABLE"
    ]
   }
+ ],
+ "fixed_denies": [
+  {
+   "name": "labels-read",
+   "why": "doc 06 P4: only these read the labels",
+   "roles": [
+    "*"
+   ],
+   "except_roles": [
+    "svc-pipeline",
+    "svc-eval",
+    "svc-mlops",
+    "analyst",
+    "validator"
+   ],
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "name": "labels-write",
+   "why": "doc 06 P4: only svc-pipeline writes the labels",
+   "roles": [
+    "*"
+   ],
+   "except_roles": [
+    "svc-pipeline"
+   ],
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "name": "bronze",
+   "why": "doc 06 s2.3: bronze holds labels, only svc-pipeline reads or writes it",
+   "roles": [
+    "*"
+   ],
+   "except_roles": [
+    "svc-pipeline"
+   ],
+   "catalogs": [
+    "aml_ibm",
+    "aml_amlgentex"
+   ],
+   "schema": "bronze",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "name": "investigator",
+   "why": "doc 06 P7: investigators stay out of the lakehouse",
+   "roles": [
+    "investigator"
+   ],
+   "except_roles": [],
+   "catalogs": [
+    "*"
+   ],
+   "schema": "*",
+   "privileges": [
+    "*"
+   ]
+  }
  ]
 }

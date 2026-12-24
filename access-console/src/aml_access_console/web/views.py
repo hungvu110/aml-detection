@@ -19,7 +19,7 @@ def console_role(groups: list[str]) -> str | None:
 
 def _grant_key(grant: dict) -> tuple:
     return (grant["role"], tuple(grant.get("catalogs", grant.get("locations", []))), grant.get("schema", ""),
-            tuple(grant["privileges"]))
+            tuple(grant["privileges"]), grant.get("valid_from") or "", grant.get("valid_until") or "")
 
 
 def filter_grants(content: PolicyContent, role: str = "", catalog: str = "", privilege: str = "") -> list[dict]:
@@ -41,6 +41,12 @@ def diff_versions(old: PolicyContent, new: PolicyContent) -> dict:
         return {_grant_key(g): g for g in content.to_data()[key]}
 
     result = {}
+    old_denies = {d["name"]: d for d in old.to_data().get("denies", [])}
+    new_denies = {d["name"]: d for d in new.to_data().get("denies", [])}
+    result["denies"] = {"added": [new_denies[n] for n in sorted(set(new_denies) - set(old_denies))],
+                        "removed": [old_denies[n] for n in sorted(set(old_denies) - set(new_denies))],
+                        "changed": [new_denies[n] for n in sorted(set(old_denies) & set(new_denies))
+                                    if old_denies[n] != new_denies[n]]}
     for key in ("grants", "location_grants"):
         a, b = grants(old, key), grants(new, key)
         result[key] = {"added": [b[k] for k in sorted(set(b) - set(a))], "removed": [a[k] for k in sorted(set(a) - set(b))]}

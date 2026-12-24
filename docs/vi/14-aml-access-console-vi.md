@@ -201,7 +201,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo
 
 | # | Guard | Làm gì |
 |---|---|---|
-| G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, `deploy/helm/opa/tests/golden.json` (34 câu ở phase 1, CI kiểm bằng `golden_test.rego`) (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
+| G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, `deploy/helm/opa/tests/golden.json` (38 câu từ phase 3a, CI kiểm bằng `golden_test.rego`) (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
 | G2 | Khóa danh tính máy | Từ chối bản nháp gỡ một quyền mà danh tính `svc-*` đã dùng trong 7 ngày qua (theo decision log), trừ khi admin xác nhận job không còn cần |
 | G3 | Tự cấp quyền | Admin không được thêm quyền cho role mà chính mình thuộc về; phải để admin khác làm (tách nhiệm vụ, tài liệu 06 P3) |
 | G4 | Admin khẩn cấp | Không sửa được `bootstrap_admin` từ console |
@@ -286,11 +286,24 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 - Các luật cứng của tài liệu 06 trở thành **deny cố định trong Git**, cạnh `bootstrap_admin`, nên console không gỡ được. Ví dụ: không `svc-*` nào ngoài `svc-pipeline`, `svc-eval` và `svc-mlops` được đọc `aml_labels`, và `svc-detect` không bao giờ được đọc nhãn. Deny trong console dành cho các trường hợp còn lại.
 - Câu hỏi mẫu (G1) vẫn chạy trên mọi bản nháp; một deny làm đổi đáp án nào trong đó bị từ chối giống như grant.
 
+**Đã xây ở phase 3a** (24/12/2026). `uc.rego` chỉ cho phép khi có grant phủ yêu cầu và không có deny nào phủ nó. Admin khởi tạo vẫn đứng trên tất cả. Kiểm thử: `deploy/helm/opa/tests/denies_test.rego` và thêm bốn câu hỏi mẫu. Bốn deny cố định nằm trong `deploy/helm/opa/files/data.json`; chart biến chúng thành `bootstrap.json` cạnh `bootstrap_admin`:
+
+| Tên | Từ chối | Với | Ngoại lệ |
+|---|---|---|---|
+| `labels-read` | SELECT trên `aml_labels.*` | mọi người | `svc-pipeline`, `svc-eval`, `svc-mlops`, `analyst`, `validator` (P4) |
+| `labels-write` | MODIFY trên `aml_labels.*` | mọi người | `svc-pipeline` (P4) |
+| `bronze` | SELECT và MODIFY trên `aml_ibm.bronze`, `aml_amlgentex.bronze` | mọi người | `svc-pipeline` (bronze chứa nhãn, mục 2.3) |
+| `investigator` | mọi quyền trên mọi catalog | `investigator` | không (P7) |
+
+`labels-write` lấy đi quyền MODIFY trên `aml_labels` mà phiên bản 1 đã cấp cho `svc-eval`; ma trận của tài liệu 06 (mục 4.2) chỉ cho nó quyền R trên nhãn, và hiện chưa có job nào chạy bằng `svc-eval`. Quyền SELECT nhãn của nó là một grant cần thêm trên console (phase 3b).
+
 ### 16.2 Grant có thời hạn (phase 3)
 
 - Một grant có thể mang `valid_until` (và `valid_from`). Rego so với thời điểm ra quyết định, nên grant hết tác dụng đúng lúc đó **mà không cần phiên bản mới**.
 - Dùng điển hình: auditor hoặc validator được cấp quyền trong 7 ngày, bắt buộc ghi lý do.
 - Console hiện các grant sắp hết hạn trong 7 ngày. Một kiểm tra hằng ngày cảnh báo các grant đã hết hạn mà vẫn còn trong danh sách, để có người gỡ chúng ở một phiên bản mới.
+
+**Đã xây ở phase 3a:** `valid_from` và `valid_until` trên grant và location grant, theo RFC 3339 có múi giờ, được console kiểm tra và Rego đọc bằng `time.parse_rfc3339_ns`. Danh sách grant sắp hết hạn và kiểm tra hằng ngày làm cùng trình sửa (phase 3b).
 
 ### 16.3 Policy theo phân loại (phase 5)
 

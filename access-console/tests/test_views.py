@@ -36,3 +36,14 @@ def test_a_question_needs_a_resource():
     assert views.resource(location="aml-lake")["type"] == "EXTERNAL_LOCATION"
     assert views.resource(metastore=True)["type"] == "METASTORE"
     assert views.resource(catalog="c", schema="s")["parents"] == [{"id": "c", "type": "CATALOG", "name": "c"}]
+
+
+
+def test_the_diff_shows_denies_added_removed_and_changed(seed):
+    old = policy.from_seed(seed)
+    deny = {"name": "gold", "roles": ["*"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    new = policy.parse({**old.to_data(), "denies": [deny]})
+    assert [d["name"] for d in views.diff_versions(old, new)["denies"]["added"]] == ["gold"]
+    changed = policy.parse({**old.to_data(), "denies": [{**deny, "except_roles": ["auditor"]}]})
+    assert [d["name"] for d in views.diff_versions(new, changed)["denies"]["changed"]] == ["gold"]
+    assert [d["name"] for d in views.diff_versions(new, old)["denies"]["removed"]] == ["gold"]

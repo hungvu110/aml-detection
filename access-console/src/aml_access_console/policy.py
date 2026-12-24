@@ -1,7 +1,8 @@
 """The policy data that the console owns and serves to OPA (doc 14 s8).
 
 It is the part of deploy/helm/opa/files/data.json that OPA reads from the bundle: `roles`, `grants` and
-`location_grants`. `bootstrap_admin` is not here: it stays in Git, so the console can never lock everyone out (guard G4).
+`location_grants` and `denies`. `bootstrap_admin` and `fixed_denies` are not here: they stay in Git, so the console can never
+lock everyone out (guard G4) nor lift a hard rule of doc 06 (doc 14 s16.1).
 `role_sources` (doc 14 s7) says where the members of each role come from in Keycloak: a group, or the service account of a
 client. It is kept with the version but never sent to OPA, whose bundle owns only ROOTS.
 """
@@ -11,13 +12,16 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 # Keys of data.json that the bundle owns: OPA's bundle roots.
-ROOTS = ("roles", "grants", "location_grants")
+ROOTS = ("roles", "grants", "location_grants", "denies")
 BOOTSTRAP_ADMIN = "bootstrap_admin"
+FIXED_DENIES = "fixed_denies"
+GIT_ONLY = (BOOTSTRAP_ADMIN, FIXED_DENIES)
 
 _NAME = re.compile(r"^[a-z][a-z0-9_-]*$")  # roles, catalogs and schemas: analyst, svc-pipeline, aml_ibm
 _PRIVILEGE = re.compile(r"^[A-Z][A-Z_]*$")  # SELECT, CREATE_EXTERNAL_TABLE
@@ -49,11 +53,44 @@ def _name_or_star(value: str, what: str) -> str:
     return value
 
 
+def _rfc3339(value: str | None) -> str | None:
+    """An instant with its time zone (the Rego reads it with time.parse_rfc3339_ns), e.g. 2027-01-22T00:00:00Z."""
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(f"{value!r} is not an RFC 3339 time such as 2027-01-22T00:00:00Z") from error
+    if parsed.tzinfo is None:
+        raise ValueError(f"{value!r} has no time zone: write Z or +07:00")
+    return value
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
 
 
-class Grant(_Strict):
+class _Dated(_Strict):
+    """valid_from and valid_until (doc 14 s16.2): a grant stops at its end date without a new version."""
+
+    valid_from: str | None = None
+    valid_until: str | None = None
+
+    @field_validator("valid_from", "valid_until")
+    @classmethod
+    def _check_time(cls, value: str | None) -> str | None:
+        return _rfc3339(value)
+
+    @model_validator(mode="after")
+    def _check_order(self):
+        if self.valid_from and self.valid_until and \
+                datetime.fromisoformat(self.valid_from.replace("Z", "+00:00")) >= \
+                datetime.fromisoformat(self.valid_until.replace("Z", "+00:00")):
+            raise ValueError("valid_from must be before valid_until")
+        return self
+
+
+class Grant(_Dated):
     """Role → catalogs → one schema (`*` for every schema) → privileges."""
 
     role: str
@@ -95,7 +132,7 @@ def default_role_sources(roles: dict[str, list[str]]) -> dict[str, RoleSource]:
     return {role: RoleSource(client=role) if role.startswith("svc-") else RoleSource(group=f"grp_{role}") for role in roles}
 
 
-class LocationGrant(_Strict):
+class LocationGrant(_Dated):
     """Role → storage locations (bucket names) → privileges on external locations."""
 
     role: str
@@ -113,12 +150,41 @@ class LocationGrant(_Strict):
         return _privileges(values)
 
 
+class Deny(_Strict):
+    """Refuses `privileges` on catalogs/schema to `roles` ("*": everyone), unless one of the principal's roles is in except_roles
+    (doc 14 s16.1). A deny beats every grant."""
+
+    name: str
+    why: str = ""
+    roles: list[str]
+    except_roles: list[str] = Field(default_factory=list)
+    catalogs: list[str]
+    schema_: str = Field(alias="schema")
+    privileges: list[str]
+
+    @field_validator("roles", "catalogs", "privileges")
+    @classmethod
+    def _check_lists(cls, values: list[str]) -> list[str]:
+        return _distinct(values, "a deny list")
+
+    @field_validator("schema_")
+    @classmethod
+    def _check_schema(cls, value: str) -> str:
+        return _name_or_star(value, "schema")
+
+    @field_validator("privileges")
+    @classmethod
+    def _check_privileges(cls, values: list[str]) -> list[str]:
+        return values if values == ["*"] else _privileges(values)
+
+
 class PolicyContent(_Strict):
     """One version of the policy data: exactly what goes into the bundle."""
 
     roles: dict[str, list[str]]
     grants: list[Grant]
     location_grants: list[LocationGrant]
+    denies: list[Deny] = Field(default_factory=list)
     role_sources: dict[str, RoleSource] | None = None
 
     @field_validator("roles")
@@ -142,6 +208,13 @@ class PolicyContent(_Strict):
         for role in self.role_sources or {}:
             if role not in self.roles:
                 raise ValueError(f"role_sources names the role {role!r}, which is not in roles")
+        for deny in self.denies:
+            for role in [*deny.roles, *deny.except_roles]:
+                if role != "*" and role not in self.roles:
+                    raise ValueError(f"the deny {deny.name!r} names the role {role!r}, which is not in roles")
+        names = [deny.name for deny in self.denies]
+        if len(set(names)) != len(names):
+            raise ValueError("two denies have the same name")
         return self
 
     def to_data(self) -> dict[str, Any]:
@@ -152,7 +225,7 @@ class PolicyContent(_Strict):
         """data.json of the bundle: exactly ROOTS. `roles` replaces the members written in the version (the Keycloak sync)."""
         data = self.to_data()
         return {"roles": roles if roles is not None else data["roles"], "grants": data["grants"],
-                "location_grants": data["location_grants"]}
+                "location_grants": data["location_grants"], "denies": data.get("denies", [])}
 
     def with_role_sources(self, sources: dict[str, RoleSource]) -> PolicyContent:
         return self.model_copy(update={"role_sources": sources})
@@ -167,9 +240,10 @@ def canonical_json(value: Any) -> bytes:
 
 
 def parse(data: dict[str, Any]) -> PolicyContent:
-    """Validate policy data. `bootstrap_admin` is refused: it lives in Git only."""
-    if BOOTSTRAP_ADMIN in data:
-        raise PolicyError(f"{BOOTSTRAP_ADMIN} cannot be part of the console's policy (it stays in Git)")
+    """Validate policy data. `bootstrap_admin` and `fixed_denies` are refused: they live in Git only."""
+    for key in GIT_ONLY:
+        if key in data:
+            raise PolicyError(f"{key} cannot be part of the console's policy (it stays in Git)")
     try:
         return PolicyContent.model_validate(data)
     except ValidationError as error:
@@ -178,7 +252,7 @@ def parse(data: dict[str, Any]) -> PolicyContent:
 
 def from_seed(data: dict[str, Any]) -> PolicyContent:
     """The console's part of a full data.json (the seed of version 1): drops `bootstrap_admin`, keeps the bundle roots."""
-    unknown = set(data) - set(ROOTS) - {BOOTSTRAP_ADMIN, "role_sources"}
+    unknown = set(data) - set(ROOTS) - set(GIT_ONLY) - {"role_sources"}
     if unknown:
         raise PolicyError(f"unknown keys in the seed: {sorted(unknown)}")
     return parse({key: data[key] for key in (*ROOTS, "role_sources") if key in data})
