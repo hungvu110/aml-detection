@@ -1,6 +1,6 @@
 # AML Access Console — giao diện quản trị chính sách cho OPA
 
-Trạng thái: **đã xây xong phase 1, 2, 3a và 3b** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`); phiên bản 1 chính là `data.json` trước đây. Thành viên của mỗi role lấy từ Keycloak (phase 2a, phần 7), và các trang ở https://access.aml.localhost (phase 2b, phần 9). Deny và grant có thời hạn nằm trong Rego (phase 3a, phần 16), và admin sửa policy ngay trên console (phase 3b, phần 6 và 10). Trang Resource (phase 3c) và phase 4 tới 8 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
+Trạng thái: **đã xây xong phase 1, 2, 3a, 3b và 3c** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`); phiên bản 1 chính là `data.json` trước đây. Thành viên của mỗi role lấy từ Keycloak (phase 2a, phần 7), và các trang ở https://access.aml.localhost (phase 2b, phần 9). Deny và grant có thời hạn nằm trong Rego (phase 3a, phần 16), và admin sửa policy ngay trên console (phase 3b, phần 6 và 10). Trang Resource hiện cây Unity Catalog và ai được làm gì trên mỗi nút (phase 3c, phần 9). Các màn hình policy kiểu Ranger (phase 3d) và phase 4 tới 8 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 
@@ -190,7 +190,14 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 
 Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle; trạng thái bundle trong decision log sẽ có ở phase 4.
 
-**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript; Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
+**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript. Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
+
+**Đã xây ở phase 3c:** trang Resource (admin và auditor), bố cục như Ranger bày các resource của một service. Cây Unity Catalog nằm bên trái, có ô tìm; catalog, schema và bảng mở ngay tại chỗ. Nút đang chọn nằm bên phải, gồm hai phần:
+
+- **Ai được làm gì:** mỗi role một dòng, mỗi quyền của cấp đó một dấu ✓. Mỗi câu trả lời được hỏi từ chính Rego bằng binary `opa` trong image, cho một principal chỉ giữ role đó; một schema hiện quyền mà các bảng của nó cho phép.
+- **Policy trên nút này:** các grant và deny nêu tên nút đó. Deny cố định của Git được đánh dấu 🔒 Git; admin có đường dẫn sang bản nháp.
+
+Tên được đọc bằng **danh tính lookup** của console, tức "lookup user" của Ranger. Đó là service account của client Keycloak `access-console`: provisioner của chart Keycloak đặt cho nó email `access-console@aml.local`, là một user đã đăng ký trong Unity Catalog. `uc.rego` cho `data.console_lookup` đúng quyền BROWSE trên mọi catalog, schema, bảng, đứng trên các deny, để không deny nào giấu mất một tên mà trang cần hiện. Danh tính này không đọc được dòng nào, không dùng được catalog, không chạm metastore hay external location. Nó nằm trong Git cạnh `bootstrap_admin`, nên console không nới được (ba câu hỏi mẫu và ba test Rego giữ điều này). Cây được giữ 5 phút, và "refresh" đọc lại. Nếu Unity Catalog không trả lời, trang giữ cây gần nhất kèm tuổi của nó, hoặc hiện các tên viết trong policy, có ghi chú rõ.
 
 **Đã xây ở phase 3b:** trang Draft (chỉ admin) liệt kê grant, location grant và deny của bản nháp, mỗi dòng có sửa và gỡ, kèm form thêm cho từng loại. Một ngày trơn trong form nghĩa là nửa đêm giờ Hà Nội (`+07:00`). Sau đó trang hiện diff với bản live, tác động, kết quả câu hỏi mẫu, các guard, và nút Apply kèm lý do. Trang Chính sách liệt kê thêm deny và các grant có thời hạn sắp hết trong 7 ngày hoặc đã hết; Lịch sử có "Restore into a draft". Các trang vẫn không cần JavaScript (form POST thường, kèm token CSRF của phiên), nên không cần HTMX. Kiểm tra quyền chỉ hỏi OPA đang chạy; hỏi trên một bản nháp để sau. Trong CI, `admin1` dùng các form này để thêm SELECT trên `aml_labels` cho `svc-eval`, với Keycloak và OPA thật. Apply tạo v3, OPA cho phép, còn grant cho chính role của `admin1` bị từ chối.
 
@@ -227,7 +234,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đá
 
 - Đăng nhập bằng Keycloak (OIDC, PKCE). Cookie phiên `HttpOnly`, `Secure`, `SameSite=Lax`; mỗi form có token CSRF. ID token được kiểm: chữ ký RS256 theo khóa của realm, issuer, audience, hạn dùng và nonce. Tham số `next` sau khi đăng nhập chỉ nhận đường dẫn của console, nên không thành open redirect.
 - Ingress chỉ mở `/`, `/ui` và `/auth`. Bundle của OPA, `/metrics` và các probe không có đường vào từ ngoài cụm. Dùng `Lax` chứ không phải `Strict`: trình duyệt không gửi cookie `Strict` khi Keycloak chuyển hướng về callback.
-- Console đọc Keycloak bằng quyền chỉ đọc và đọc Unity Catalog bằng một danh tính chỉ đọc; chỉ ghi vào database của mình và `aml-audit`.
+- Console đọc Keycloak bằng quyền chỉ đọc và đọc Unity Catalog bằng danh tính lookup, chỉ được BROWSE tên (phần 9, trong Git); chỉ ghi vào database của mình và `aml-audit`.
 - OPA xác thực với console bằng bearer token; console kiểm token ở endpoint bundle và decision log.
 - Bundle có chữ ký (RS256). Người gọi được cổng của console cũng không làm OPA nạp được một chính sách mà console không ký.
 - Một NetworkPolicy chỉ cho console gọi Keycloak, Unity Catalog, Postgres và MinIO, và chỉ cho OPA và Ingress gọi console.
@@ -256,7 +263,7 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 | 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |
 | 8 (tùy chọn) | Delegated admin theo catalog, thuộc tính user từ Keycloak trong row filter, xuất bản sao mỗi đêm (16.6) | Delegated admin chỉ sửa được catalog của mình |
 
-Phase 3 đi ba pull request. 3a gồm deny, deny cố định và ngày hiệu lực trong Rego. 3b gồm trình sửa, các kiểm tra, Apply, Restore và các guard. 3c, còn phải làm, gồm trang Resource, cần một danh tính đọc Unity Catalog.
+Phase 3 đi bốn pull request. 3a gồm deny, deny cố định và ngày hiệu lực trong Rego. 3b gồm trình sửa, các kiểm tra, Apply, Restore và các guard. 3c gồm danh tính lookup và trang Resource. 3d, còn phải làm, gồm các màn hình policy kiểu Ranger (phần 15).
 
 ## 15. Quyết định và câu hỏi còn mở
 
@@ -270,6 +277,8 @@ Chủ dự án đã quyết định ngày 24/12/2026:
 6. Extension đó hỏi OPA dùng chung trước; OPA cạnh mỗi driver là lựa chọn sau này.
 7. Cổng truy vấn cho người dùng là Kyuubi, làm sau extension.
 8. Thứ tự các tính năng là phase 3 tới 8 ở phần 14.
+9. Trang Resource đọc Unity Catalog bằng một danh tính lookup riêng, giữ trong Git, chỉ có BROWSE (`access-console@aml.local`). Cách này được chọn thay vì dùng token của chính người đăng nhập (auditor sẽ không thấy catalog nhãn), và thay vì mượn `svc-metadata`.
+10. Các trang phải dễ dùng như Ranger, và lấy policy làm trung tâm. Policy được liệt kê theo resource, với các dòng Allow (role → quyền, ngày hết hạn) và các dòng Deny kèm ngoại lệ. Form chọn resource từ cây Unity Catalog, và thanh "Draft: N thay đổi · Review & Apply" luôn ở trên cùng. Dữ liệu bên dưới vẫn là grant và deny. Đây là phase 3d, sau 3c.
 
 Cần kiểm chứng ở phase 1:
 

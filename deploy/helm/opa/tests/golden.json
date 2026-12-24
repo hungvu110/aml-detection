@@ -314,6 +314,31 @@
    "catalog": "aml_labels",
    "allow": false,
    "why": "fixed deny investigator: P7, nothing in the lakehouse"
+  },
+  {
+   "principal": "access-console@aml.local",
+   "privilege": "BROWSE",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": true,
+   "why": "the console's lookup identity finds the names of the labels (doc 14 s9)"
+  },
+  {
+   "principal": "access-console@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": false,
+   "why": "the console's lookup identity never reads a row"
+  },
+  {
+   "principal": "access-console@aml.local",
+   "privilege": "USE_CATALOG",
+   "catalog": "aml_ibm",
+   "allow": false,
+   "why": "the console's lookup identity does not use a catalog"
   }
  ]
 }

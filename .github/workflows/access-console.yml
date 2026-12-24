@@ -6,10 +6,10 @@ name: access-console
 # admin signs in, edits a draft, the golden questions run with the real opa binary, and Apply reaches OPA).
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", ".github/workflows/access-console.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", ".github/workflows/access-console.yml"]
 permissions:
   contents: read
 jobs:

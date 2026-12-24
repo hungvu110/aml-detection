@@ -13,6 +13,8 @@ PROVISION (JSON, from values): [{"realm": "aml", "clientId": "access-console",
 `protocolMappers` are created or updated by name (never removed), e.g. the groups claim that the sign-in of the console reads.
 `defaultClientScopes` are added to the client (never removed): Keycloak 26.8 accepts a token on its admin API only when it
 carries the audience of the scope kc-admin-api, which admin-cli has and a client made through the API does not.
+`serviceAccountEmail` is set (verified) on the client's service account: Unity Catalog maps a token to its registered user by
+the e-mail claim, as for the svc-* clients of the realm file (the console's lookup identity, doc 14 s9).
 KEYCLOAK_URL, KEYCLOAK_ADMIN_USER, KEYCLOAK_ADMIN_PASSWORD: the bootstrap admin of the realm master.
 Never prints a secret. Standard library only (python:3.12-alpine).
 """
@@ -142,6 +144,14 @@ def ensure_default_scopes(kc: Http, realm: str, client_uuid: str, names: list[st
             print(f"client scope {name} added")
 
 
+def ensure_service_account_email(kc: Http, realm: str, client_uuid: str, email: str) -> None:
+    user = kc.call("GET", f"/admin/realms/{realm}/clients/{client_uuid}/service-account-user")
+    if user.get("email") == email and user.get("emailVerified"):
+        return
+    kc.call("PUT", f"/admin/realms/{realm}/users/{user['id']}", {**user, "email": email, "emailVerified": True})
+    print(f"service account of {user.get('username')}: e-mail {email}")
+
+
 def ensure_service_account_roles(kc: Http, realm: str, client_uuid: str, wanted: dict[str, list[str]]) -> None:
     user = kc.call("GET", f"/admin/realms/{realm}/clients/{client_uuid}/service-account-user")
     for owner, names in wanted.items():
@@ -178,6 +188,8 @@ def main() -> int:
             ensure_mappers(kc, spec["realm"], client_uuid, spec["protocolMappers"])
         if spec.get("serviceAccountRoles"):
             ensure_service_account_roles(kc, spec["realm"], client_uuid, spec["serviceAccountRoles"])
+        if spec.get("serviceAccountEmail"):
+            ensure_service_account_email(kc, spec["realm"], client_uuid, spec["serviceAccountEmail"])
     return 0
 
 

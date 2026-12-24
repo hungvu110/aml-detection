@@ -20,8 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 # Keys of data.json that the bundle owns: OPA's bundle roots.
 ROOTS = ("roles", "grants", "location_grants", "denies")
 BOOTSTRAP_ADMIN = "bootstrap_admin"
+CONSOLE_LOOKUP = "console_lookup"   # the console's own UC identity: BROWSE only (uc.rego), so it is not the console's to give
 FIXED_DENIES = "fixed_denies"
-GIT_ONLY = (BOOTSTRAP_ADMIN, FIXED_DENIES)
+GIT_ONLY = (BOOTSTRAP_ADMIN, CONSOLE_LOOKUP, FIXED_DENIES)
 
 _NAME = re.compile(r"^[a-z][a-z0-9_-]*$")  # roles, catalogs and schemas: analyst, svc-pipeline, aml_ibm
 _PRIVILEGE = re.compile(r"^[A-Z][A-Z_]*$")  # SELECT, CREATE_EXTERNAL_TABLE

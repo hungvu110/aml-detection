@@ -25,6 +25,15 @@ default allow := false
 # The break-glass admin of Git (data.bootstrap_admin) is above everything, denies included.
 allow if input.principal.email == data.bootstrap_admin
 
+# The lookup identity of the AML Access Console (data.console_lookup, in Git like the admin; doc 14 s9, Ranger's "lookup user")
+# finds the names of catalogs, schemas and tables for the Resources page: BROWSE only, so it never reads a row nor uses a
+# catalog. A deny does not hide a name from it, or the console could not show what the deny covers.
+allow if {
+	input.principal.email == data.console_lookup
+	input.privilege == "BROWSE"
+	scope.catalog
+}
+
 # Everyone else needs a grant, and no deny (doc 14 s16.1, Ranger's order): a deny that covers the request refuses it unless one
 # of the principal's roles is among its except_roles, whatever the grants say.
 allow if {

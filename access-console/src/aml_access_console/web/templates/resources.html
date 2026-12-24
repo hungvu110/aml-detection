@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_diff.html" import where, dates %}
+{% macro link(c, s='', t='') %}/ui/resources?catalog={{ c | urlencode }}{% if s %}&schema={{ s | urlencode }}{% endif %}{% if t %}&table={{ t | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}{% endmacro %}
+{% block body %}
+<h1>Resources</h1>
+{% if tree.source == 'policy' %}<div class="flag">Unity Catalog could not be read ({{ tree.error }}): the names below come from the policy only, without tables.</div>
+{% elif tree.error %}<div class="flag">Unity Catalog did not answer the last read ({{ tree.error }}): this tree is {{ age }} old.</div>{% endif %}
+<div class="split">
+  <div class="tree">
+    <form method="get" class="inline" style="margin-bottom:8px">
+      <input name="q" value="{{ q }}" placeholder="find a catalog, schema or table" size="26">
+      <button>Find</button>
+    </form>
+    <div class="muted" style="margin-bottom:6px">{{ tree.counts.catalogs }} catalogs · {{ tree.counts.schemas }} schemas · {{ tree.counts.tables }} tables ·
+      read {{ age }}{% if tree.source == 'unity-catalog' %} · <a href="/ui/resources?refresh=1{% if chosen.catalog %}&catalog={{ chosen.catalog | urlencode }}{% endif %}{% if chosen.schema %}&schema={{ chosen.schema | urlencode }}{% endif %}{% if chosen.table %}&table={{ chosen.table | urlencode }}{% endif %}">refresh</a>{% endif %}</div>
+    {% for c in catalogs %}
+      <details {{ 'open' if q or c.name == chosen.catalog }}>
+        <summary>🗄 <a href="{{ link(c.name) }}" class="{{ 'on' if c.name == chosen.catalog and not chosen.schema }}">{{ c.name }}</a> <span class="muted">{{ c.schemas | length }}</span></summary>
+        {% for s in c.schemas %}
+          <details {{ 'open' if q or (c.name == chosen.catalog and s.name == chosen.schema) }}>
+            <summary>📁 <a href="{{ link(c.name, s.name) }}" class="{{ 'on' if c.name == chosen.catalog and s.name == chosen.schema and not chosen.table }}">{{ s.name }}</a> <span class="muted">{{ s.tables | length }}</span></summary>
+            {% for t in s.tables %}<div class="leaf">▦ <a href="{{ link(c.name, s.name, t.name) }}" class="{{ 'on' if c.name == chosen.catalog and s.name == chosen.schema and t.name == chosen.table }}">{{ t.name }}</a></div>
+            {% else %}<div class="leaf muted">no table</div>{% endfor %}
+          </details>
+        {% endfor %}
+      </details>
+    {% else %}<p class="muted">{{ 'Nothing matches.' if q else 'No catalog.' }}</p>{% endfor %}
+  </div>
+
+  <div style="flex:1; min-width:0">
+  {% if not detail %}
+    <div class="card"><p>Pick a catalog, a schema or a table on the left to see <b>who may do what</b> on it, and the policies that decide it.</p>
+      <p class="muted">The names are read from Unity Catalog by the console's lookup identity, which may only browse names (uc.rego, in Git). The rights are asked of the same Rego as the cluster's OPA, with the live version.</p></div>
+  {% else %}
+    {% set n = detail.node %}
+    <div class="crumb"><a href="{{ link(chosen.catalog) }}">{{ chosen.catalog }}</a>{% if chosen.schema %} › <a href="{{ link(chosen.catalog, chosen.schema) }}">{{ chosen.schema }}</a>{% endif %}{% if chosen.table %} › {{ chosen.table }}{% endif %}</div>
+    <h2 style="margin-top:0">{{ {'catalog': '🗄 Catalog', 'schema': '📁 Schema', 'table': '▦ Table'}[detail.level] }} {{ n.name }}
+      {% if n.missing %}<span class="chip deny">not in Unity Catalog</span>{% endif %}
+      {% if n.type %}<span class="chip off">{{ n.type }}{% if n.format %} · {{ n.format }}{% endif %}</span>{% endif %}</h2>
+    {% if n.comment %}<p class="muted">{{ n.comment }}</p>{% endif %}
+
+    <div class="card"><h2 style="margin-top:0">Who may do what</h2>
+      {% if detail.effective.error %}<div class="flag">{{ detail.effective.error }}</div>
+      {% else %}
+      {% macro rows(list) %}
+        {% for r in list %}
+        <tr><td><b>{{ r.role }}</b></td>
+          <td>{% if r.members %}<span title="{{ r.members | join(', ') }}">{{ r.members | length }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+          {% for p in detail.effective.privileges %}<td>{% if r.allowed[p] %}<span class="chip">✓</span>{% else %}<span class="chip off">–</span>{% endif %}</td>{% endfor %}</tr>
+        {% endfor %}
+      {% endmacro %}
+      {% set with_rights = [] %}{% set without = [] %}
+      {% for r in detail.effective.roles %}{% if r.allowed.values() | select | list %}{% set _ = with_rights.append(r) %}{% else %}{% set _ = without.append(r) %}{% endif %}{% endfor %}
+      <table><tr><th>Role</th><th>Members</th>{% for p in detail.effective.privileges %}<th>{{ p }}{% if detail.level == 'schema' and p in ['SELECT', 'MODIFY'] %} <span class="muted">(tables)</span>{% endif %}</th>{% endfor %}</tr>
+        {{ rows(with_rights) }}
+        {% if not with_rights %}<tr><td colspan="9" class="muted">No role has a right here.</td></tr>{% endif %}
+      </table>
+      {% if without %}<details><summary class="muted">{{ without | length }} roles have no right here: {{ without | map(attribute='role') | join(', ') }}</summary>
+        <table>{{ rows(without) }}</table></details>{% endif %}
+      <p class="muted">Each row is a principal holding only that role, asked of the real Rego (the bootstrap admin and the console's lookup identity are not roles and are not shown). A user with several roles gets the sum, minus the denies.</p>
+      {% endif %}
+    </div>
+
+    <div class="card"><h2 style="margin-top:0">Policies on this {{ detail.level }}</h2>
+      <table><tr><th>Allow</th><th>On</th><th>Privileges</th><th>Dates</th></tr>
+        {% for g in detail.covering.grants %}<tr><td><b>{{ g.role }}</b></td><td class="mono">{{ where(g) }}</td><td>{% for p in g.privileges %}<span class="chip">{{ p }}</span>{% endfor %}</td><td class="mono">{{ dates(g) }}</td></tr>
+        {% else %}<tr><td colspan="4" class="muted">No grant names this {{ detail.level }}.</td></tr>{% endfor %}
+      </table>
+      <table><tr><th>Deny</th><th>Roles</th><th>Except</th><th>On</th><th>Privileges</th></tr>
+        {% for d in detail.covering.denies %}<tr><td><b>{{ d.name }}</b>{% if d.fixed %} <span class="chip off" title="fixed deny of doc 06: in Git (ConfigMap opa-policy), not editable here">🔒 Git</span>{% endif %}<div class="muted">{{ d.why }}</div></td>
+          <td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ where(d) }}</td><td>{% for p in d.privileges %}<span class="chip deny">{{ p }}</span>{% endfor %}</td></tr>
+        {% else %}<tr><td colspan="5" class="muted">No deny covers this {{ detail.level }}.</td></tr>{% endfor %}
+      </table>
+      {% if user.role == 'admin' %}<p><a href="/ui/draft">Change these in a draft →</a></p>{% endif %}
+    </div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

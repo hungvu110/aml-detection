@@ -1,7 +1,7 @@
 import io
 import json
 
-from aml_access_console import cli
+from aml_access_console import cli, policy
 
 
 def test_import_makes_version_1_from_a_full_data_json(store, seed, monkeypatch, capsys):
@@ -26,10 +26,10 @@ def test_import_of_an_invalid_seed_changes_nothing(store, monkeypatch, capsys):
     assert store.live() is None
 
 
-def test_export_gives_back_the_imported_data_without_the_bootstrap_admin(store, seed, capsys):
+def test_export_gives_back_the_imported_data_without_what_stays_in_git(store, seed, capsys):
     cli.import_seed(store, seed, "owner", "first")
     assert cli.main(["export"], store=store) == 0
-    assert json.loads(capsys.readouterr().out) == {**{k: v for k, v in seed.items() if k not in ("bootstrap_admin", "fixed_denies")},
+    assert json.loads(capsys.readouterr().out) == {**{k: v for k, v in seed.items() if k not in policy.GIT_ONLY},
                                                    "denies": []}
 
 

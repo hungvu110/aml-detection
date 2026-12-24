@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **phases 1, 2, 3a and 3b built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the pages are at https://access.aml.localhost (phase 2b, section 9). Denies and dated grants are in the Rego (phase 3a, section 16), and admins edit the policy in the console (phase 3b, sections 6 and 10). The Resources page (phase 3c) and phases 4 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
+Status: **phases 1, 2, 3a, 3b and 3c built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the pages are at https://access.aml.localhost (phase 2b, section 9). Denies and dated grants are in the Rego (phase 3a, section 16), and admins edit the policy in the console (phase 3b, sections 6 and 10). The Resources page shows the tree of Unity Catalog and who may do what on each node (phase 3c, section 9). The Ranger-like policy screens (phase 3d) and phases 4 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
@@ -182,7 +182,7 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | Page | Shows |
 |---|---|
 | Policies | Grants of the live version by catalog and schema, filters by role and privilege, a drawer to edit, the checks, the impact and Apply |
-| Resources | Catalogs → schemas → tables from Unity Catalog, and for each: who has which right |
+| Resources | Catalogs → schemas → tables from Unity Catalog, and for each: who has which right (built in phase 3c) |
 | Users & groups | Keycloak users, groups and clients, the role each maps to, the last sync and its age |
 | Access check | User + privilege + resource → allow or deny, with the grant that allowed it; on the live version or on a draft |
 | History | Versions, who and why, the diff between any two, Rollback |
@@ -190,7 +190,14 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 
 The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA; the bundle status in the decision logs comes with phase 4.
 
-**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript; The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
+**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
+
+**Built in phase 3c:** the Resources page (admins and auditors), laid out as Ranger lays out the resources of a service. The tree of Unity Catalog is on the left, with a finder; catalogs, schemas and tables open in place. The chosen node is on the right, in two parts:
+
+- **Who may do what:** one row per role, a ✓ per privilege of that level. Each answer is asked of the real Rego with the `opa` binary of the image, for a principal holding only that role; a schema shows what its tables allow.
+- **Policies on this node:** the grants and denies that name it. The fixed denies of Git are marked 🔒 Git; an admin has a link to the draft.
+
+The names are read as the console's **lookup identity**, Ranger's "lookup user". It is the service account of the Keycloak client `access-console`: the Keycloak chart's provisioner gives it the e-mail `access-console@aml.local`, which is a registered Unity Catalog user. `uc.rego` gives `data.console_lookup` BROWSE only, on any catalog, schema or table, above the denies, so that a deny never hides a name the page must show. That identity cannot read a row, use a catalog, or touch the metastore and the external locations. It lives in Git next to `bootstrap_admin`, so the console cannot widen it (three golden questions and three Rego tests hold this). The tree is kept for 5 minutes, and "refresh" reads it again. If Unity Catalog does not answer, the page keeps the last tree with its age, or shows the names written in the policy, marked as such.
 
 **Built in phase 3b:** the Draft page (admins only) lists the draft's grants, location grants and denies, each with edit and remove, and has a form to add each kind. A bare date in a form means midnight in Hanoi (`+07:00`). The page then shows the diff with the live version, the impact, the golden result, the guards, and Apply with its reason. Policies also lists the denies and the dated grants that end within 7 days or have ended, and History has "Restore into a draft". The pages still need no JavaScript (plain POST forms with the session's CSRF token), so HTMX was not needed. The access check asks the live OPA only; asking it about a draft is left for later. In CI, `admin1` adds SELECT on `aml_labels` for `svc-eval` through these forms against a real Keycloak and OPA. Apply makes v3, OPA allows it, and a grant to `admin1`'s own role is refused.
 
@@ -227,7 +234,7 @@ Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirma
 
 - Sign-in with Keycloak (OIDC, PKCE). Session cookie `HttpOnly`, `Secure`, `SameSite=Lax`; a CSRF token on every form. The ID token is checked: RS256 signature from the realm's keys, issuer, audience, expiry and nonce. `next` after the sign-in accepts only a path of the console, so it cannot be an open redirect.
 - The Ingress opens only `/`, `/ui` and `/auth`. The bundle of OPA, `/metrics` and the probes have no route from outside the cluster. `Lax`, not `Strict`: the browser does not send a `Strict` cookie when Keycloak redirects back to the callback.
-- The console reads Keycloak with read-only roles and Unity Catalog with a read-only identity; it writes only to its own database and to `aml-audit`.
+- The console reads Keycloak with read-only roles and Unity Catalog with its lookup identity, which may only BROWSE names (section 9, in Git); it writes only to its own database and to `aml-audit`.
 - OPA authenticates to the console with a bearer token; the console checks it on the bundle and decision log endpoints.
 - Bundles are signed (RS256). Someone who can reach the console's port still cannot make OPA load a policy that the console did not sign.
 - A NetworkPolicy lets the console reach only Keycloak, Unity Catalog, Postgres and MinIO, and lets only OPA and the Ingress reach the console.
@@ -256,7 +263,7 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
 | 8 (optional) | Delegated admin per catalog, user attributes from Keycloak in row filters, a nightly export (16.6) | A delegated admin can edit only their catalog |
 
-Phase 3 goes in three pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c, still to do, holds the Resources page, which needs a read identity on Unity Catalog.
+Phase 3 goes in four pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c holds the lookup identity and the Resources page. 3d, still to do, holds the Ranger-like policy screens (section 15).
 
 ## 15. Decisions and open questions
 
@@ -270,6 +277,8 @@ Decided by the owner on 24 Dec 2026:
 6. That extension asks the shared OPA first; an OPA next to each driver is a later option.
 7. The query gateway for people is Kyuubi, built after the extension.
 8. The order of the features is phases 3 to 8 of section 14.
+9. The Resources page reads Unity Catalog with a lookup identity of its own, kept in Git with BROWSE only (`access-console@aml.local`). This was chosen over the signed-in user's own token, which would show an auditor no labels catalog, and over borrowing `svc-metadata`.
+10. The pages are to be as easy as Ranger's, and policy-centric. Policies are listed by resource, with Allow rows (role → privileges, end date) and Deny rows with exceptions. The forms pick the resource from the Unity Catalog tree, and a "Draft: N changes · Review & Apply" bar stays on top. The data underneath stays grants and denies. This is phase 3d, after 3c.
 
 To verify in phase 1:
 
