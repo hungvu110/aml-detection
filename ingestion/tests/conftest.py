@@ -15,6 +15,12 @@ def spark(tmp_path_factory):
     builder = (SparkSession.builder.master("local[1]").appName("aml-ingestion-tests")
                .config("spark.sql.session.timeZone", "UTC").config("spark.ui.enabled", "false")
                .config("spark.sql.shuffle.partitions", "1")
+               # Speed only, for tiny test tables (CI showed 28-63 s per Delta maintenance test): Delta rebuilds a table's state
+               # with 50 partitions by default, i.e. 50 tasks on one core at every read of the log; VACUUM's listing of files
+               # takes the parallelism of partition discovery. Neither changes a result, and the jobs in the cluster keep the defaults.
+               .config("spark.databricks.delta.snapshotPartitions", "1")
+               .config("spark.sql.sources.parallelPartitionDiscovery.parallelism", "1")
+               .config("spark.ui.showConsoleProgress", "false")
                .config("spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("warehouse")))
                .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
                .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"))
