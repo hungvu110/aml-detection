@@ -192,3 +192,20 @@ spec:
             description: "OPA polls every 5 to 10 s. It decides with the last bundle it has, so a change in the console does not reach it."
             action: "Look at the log of the pod opa (bundle plugin) and at the Secret access-console-opa-token."
             runbook: "docs/eng/14-aml-access-console-en.md section 11"
+        - alert: AccessConsoleSensitiveChange
+          expr: increase(access_console_sensitive_changes_total[15m]) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: "An admin applied a policy change that touches aml_labels"
+            description: "Guard G5 of doc 14: the sealed labels (doc 06 P4) got or lost a grant or a deny. OPA already serves it; this is for the auditor."
+            action: "Read the last version in the console (History: who, why, the diff and the golden result) and check that it was agreed."
+            runbook: "docs/eng/14-aml-access-console-en.md section 10, G5"
+        - alert: AccessConsoleGrantsEnded
+          expr: access_console_grants_ended > 0
+          for: 24h
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $value }} dated grants have ended and are still in the live version"
+            description: "A grant with valid_until stopped by itself on that date (OPA reads the date, doc 14 s16.2), so nobody has that right any more; the row only clutters the policy."
+            action: "Open Policies in the console (Dated grants), then remove the ended rows in a draft, or renew one that is still needed."
+            runbook: "docs/eng/14-aml-access-console-en.md section 16.2"

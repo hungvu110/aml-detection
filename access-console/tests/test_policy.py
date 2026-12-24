@@ -128,10 +128,20 @@ def test_a_grant_may_have_an_end_date_with_its_time_zone():
 
 
 @pytest.mark.parametrize(("dates", "message"), [
-    ({"valid_until": "2027-01-22"}, "time zone"),
+    ({"valid_until": "2027-01-22T00:00:00"}, "RFC 3339"),
     ({"valid_until": "next week"}, "RFC 3339"),
     ({"valid_from": "2027-02-01T00:00:00Z", "valid_until": "2027-01-01T00:00:00Z"}, "before"),
 ])
 def test_a_wrong_date_is_refused(dates, message):
     with pytest.raises(policy.PolicyError, match=message):
         policy.parse(_data(grants=[_grant(**dates)]))
+
+
+@pytest.mark.parametrize("value", ["2027-01-31T00:00+07:00", "2027-01-31 00:00:00+07:00", "2027-01-31T00:00:00+0700",
+                                   "2027-01-31", "2027-01-31t00:00:00z"])
+def test_a_time_that_opa_cannot_parse_is_refused(seed, value):
+    """time.parse_rfc3339_ns returns undefined for these, and such a grant would never end."""
+    data = policy.from_seed(seed).to_data()
+    data["grants"][0] = {**data["grants"][0], "valid_until": value}
+    with pytest.raises(policy.PolicyError, match="RFC 3339"):
+        policy.parse(data)

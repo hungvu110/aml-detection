@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from aml_access_console.policy import PolicyContent
+import hashlib
+from datetime import datetime, timedelta
+
+from aml_access_console.policy import PolicyContent, canonical_json
 
 ADMIN_GROUP, AUDITOR_GROUP = "grp_admin", "grp_auditor"
 
@@ -88,3 +91,29 @@ def age(seconds_ago: float | None) -> str:
     if seconds_ago < 5400:
         return f"{seconds_ago / 60:.0f} min ago"
     return f"{seconds_ago / 3600:.1f} h ago"
+
+
+def entry_id(entry: dict) -> str:
+    """Names one grant, location grant or deny in a form: the hash of its content, so a stale page never removes another."""
+    return hashlib.sha256(canonical_json(entry)).hexdigest()[:12]
+
+
+def _instant(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def ending(content: PolicyContent, now: datetime, days: int = 7) -> dict[str, list[dict]]:
+    """Dated grants (doc 14 s16.2): those that end within `days`, and those already ended (OPA ignores them; tidy them up)."""
+    soon, ended = [], []
+    for kind in ("grants", "location_grants"):
+        for entry in content.to_data()[kind]:
+            if not entry.get("valid_until"):
+                continue
+            until = _instant(entry["valid_until"])
+            row = {**entry, "kind": kind}
+            if until <= now:
+                ended.append(row)
+            elif until <= now + timedelta(days=days):
+                soon.append(row)
+    return {"soon": sorted(soon, key=lambda r: _instant(r["valid_until"])),
+            "ended": sorted(ended, key=lambda r: _instant(r["valid_until"]))}

@@ -1,6 +1,17 @@
 {% extends "base.html" %}
+{% from "_diff.html" import where, dates %}
 {% block body %}
 <h1>Policies{% if live %} · v{{ live.version }}{% endif %}</h1>
+{% if user.role == 'admin' and live %}
+  {% if has_draft %}<p><a href="/ui/draft">Continue your draft</a></p>
+  {% else %}<form method="post" action="/ui/draft/open"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Edit: start a draft from v{{ live.version }}</button></form>{% endif %}
+{% endif %}
+{% if ending and (ending.soon or ending.ended) %}
+<div class="card"><h2>Dated grants</h2>
+  {% for g in ending.soon %}<div>ends soon: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} until {{ g.valid_until }}</div>{% endfor %}
+  {% for g in ending.ended %}<div class="muted">ended: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} on {{ g.valid_until }}</div>{% endfor %}
+</div>
+{% endif %}
 <form method="get" class="inline">
   <label>Role<select name="role"><option value="">any</option>{% for r in roles %}<option {{ 'selected' if r == chosen.role }}>{{ r }}</option>{% endfor %}</select></label>
   <label>Catalog<input name="catalog" value="{{ chosen.catalog }}" placeholder="aml_ibm"></label>
@@ -8,13 +19,18 @@
   <button type="submit">Filter</button>
 </form>
 <table>
-  <tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th></tr>
-  {% for g in grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">No grant matches.</td></tr>{% endfor %}
+  <tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th>Dates</th></tr>
+  {% for g in grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No grant matches.</td></tr>{% endfor %}
 </table>
 <h2>Location grants</h2>
-<table><tr><th>Role</th><th>Locations</th><th>Privileges</th></tr>
-  {% for g in location_grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td></tr>{% endfor %}
+<table><tr><th>Role</th><th>Locations</th><th>Privileges</th><th>Dates</th></tr>
+  {% for g in location_grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td></tr>{% endfor %}
 </table>
-<p class="muted">Read-only in phase 2; editing comes in phase 3 (doc 14 s14).</p>
+<h2>Denies</h2>
+<p class="muted">A deny beats every grant. The fixed denies of doc 06 stay in Git (ConfigMap opa-policy, bootstrap.json).</p>
+<table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema</th><th>Privileges</th></tr>
+  {% for d in denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}</td><td class="mono">{{ d.privileges | join(', ') }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}
+</table>
 {% endblock %}

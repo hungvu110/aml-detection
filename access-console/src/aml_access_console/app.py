@@ -6,7 +6,7 @@ GET /bundles/aml-policy.tar.gz   OPA only (bearer token). 200 with the live vers
 GET /healthz                     the process answers (liveness)
 GET /readyz                      a bundle can be served (readiness); shows its revision
 GET /metrics                     Prometheus text: versions, bundle requests, the sync (counts and times only, no policy)
-/ui, /auth                       the read-only pages and their Keycloak sign-in, when `ui` is given (web/ui.py)
+/ui, /auth                       the pages, the editor and their Keycloak sign-in, when `ui` is given (web/ui.py)
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 from collections import Counter
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, Header, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -35,6 +36,7 @@ class BundleCache:
         self._store, self._key, self._use_snapshots = store, private_key_pem, use_snapshots
         self._lock = threading.Lock()
         self.current: bundle.Bundle | None = None
+        self.content = None  # the PolicyContent of the bundle served now (for the metrics on dated grants)
 
     def get(self) -> bundle.Bundle | None:
         try:
@@ -53,6 +55,7 @@ class BundleCache:
                 if snapshot is not None:
                     roles = {role: snapshot.membership.get(role, members) for role, members in live.content.roles.items()}
                 self.current = bundle.build(live.content, live.version, self._key, roles=roles, snapshot=key[1])
+                self.content = live.content
                 log.info("bundle %s built (content sha256 %s)", self.current.revision, live.content_sha256[:12])
             return self.current
 
@@ -62,8 +65,9 @@ class Metrics:
         self.status = status
         self.requests: Counter[int] = Counter()
         self.last_request = 0.0
+        self.editor = None  # web.editor.EditorMetrics, when the pages are on
 
-    def render(self, current: bundle.Bundle | None) -> str:
+    def render(self, current: bundle.Bundle | None, content=None) -> str:
         lines = []
 
         def metric(name: str, kind: str, help_: str, samples: list[tuple[str, float]]) -> None:
@@ -90,6 +94,21 @@ class Metrics:
                    [("", s.changes_total)])
             metric("access_console_sync_flags", "gauge", "Flags of the last read (missing source, disabled user).",
                    [("", len(s.flags))])
+        if content is not None:
+            from aml_access_console.web.views import ending
+
+            dated = ending(content, datetime.now(timezone.utc))
+            metric("access_console_grants_ending_soon", "gauge", "Dated grants of the live version that end within 7 days.",
+                   [("", len(dated["soon"]))])
+            metric("access_console_grants_ended", "gauge", "Dated grants of the live version that have ended (to tidy up).",
+                   [("", len(dated["ended"]))])
+        if self.editor is not None:
+            e = self.editor
+            metric("access_console_applies_total", "counter", "Versions applied from the editor.", [("", e.applies_total)])
+            metric("access_console_sensitive_changes_total", "counter", "Applied versions that touch aml_labels (G5).",
+                   [("", e.sensitive_changes_total)])
+            metric("access_console_apply_refused_total", "counter", "Apply refused by a check or a missing reason.",
+                   [("", e.refused_total)])
         return "\n".join(lines) + "\n"
 
 
@@ -117,7 +136,7 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
 
     @app.get("/metrics")
     def metrics_text() -> PlainTextResponse:
-        return PlainTextResponse(metrics.render(cache.current), media_type="text/plain; version=0.0.4")
+        return PlainTextResponse(metrics.render(cache.current, cache.content), media_type="text/plain; version=0.0.4")
 
     @app.get(BUNDLE_PATH)
     def get_bundle(

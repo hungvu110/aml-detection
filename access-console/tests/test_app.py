@@ -97,4 +97,5 @@ def test_metrics_show_the_served_revision_and_the_requests_of_opa(client, store,
     assert "access_console_live_version 1" in text
     assert 'access_console_bundle_requests_total{code="200"} 1' in text
     assert 'access_console_bundle_requests_total{code="401"} 1' in text
-    assert "grants" not in text and "@aml.local" not in text
+    # Counts and times only: no role, catalog or member of the policy.
+    assert "aml_" not in text.replace("access_console_", "") and "@aml.local" not in text and "svc-" not in text

@@ -47,6 +47,16 @@ class Event:
 
 
 @dataclass(frozen=True)
+class Draft:
+    """An admin's edit in progress (doc 14 s6): a full content based on a version. Not policy until Apply makes it a version."""
+
+    editor: str
+    based_on: int
+    content: PolicyContent
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class Snapshot:
     seq: int
     at: datetime
@@ -59,7 +69,8 @@ class Store(Protocol):
 
     def live(self) -> Version | None: ...
 
-    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version: ...
+    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None,
+                    detail: dict | None = None) -> Version: ...
 
     def latest_snapshot(self) -> Snapshot | None: ...
 
@@ -70,6 +81,12 @@ class Store(Protocol):
     def get_version(self, number: int) -> Version | None: ...
 
     def list_events(self, limit: int = 100) -> list[Event]: ...
+
+    def get_draft(self, editor: str) -> Draft | None: ...
+
+    def save_draft(self, editor: str, based_on: int, content: PolicyContent) -> Draft: ...
+
+    def drop_draft(self, editor: str) -> None: ...
 
 
 SCHEMA = """
@@ -96,6 +113,14 @@ CREATE TABLE IF NOT EXISTS identity_snapshot (
     membership         jsonb NOT NULL,
     flags              jsonb NOT NULL DEFAULT '[]'::jsonb,
     membership_sha256  text NOT NULL
+);
+-- An admin's draft (doc 14 s6): one per editor, replaced at each edit, removed by Apply or Discard. Not append-only: a draft is
+-- not policy; what Apply makes of it is a version and an event.
+CREATE TABLE IF NOT EXISTS policy_draft (
+    editor      text PRIMARY KEY,
+    based_on    integer NOT NULL REFERENCES policy_version (version),
+    content     jsonb NOT NULL,
+    updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -136,8 +161,10 @@ class PostgresStore:
             row = conn.execute(f"SELECT {_COLUMNS} FROM policy_version ORDER BY version DESC LIMIT 1").fetchone()
         return _version(row) if row else None
 
-    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version:
-        detail = {"reason": reason, "based_on": based_on, "content_sha256": content.sha256()}
+    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None,
+                    detail: dict | None = None) -> Version:
+        """`detail`: what the editor checked (G1 result, G5, the impact), kept in the apply event for the auditor."""
+        detail = {**(detail or {}), "reason": reason, "based_on": based_on, "content_sha256": content.sha256()}
         with self._connect() as conn, conn.transaction():
             # One writer at a time; the bundle endpoint only reads and is never blocked.
             conn.execute("LOCK TABLE policy_version IN SHARE ROW EXCLUSIVE MODE")
@@ -195,6 +222,29 @@ class PostgresStore:
                                 (limit,)).fetchall()
         return [Event(i, at, actor, kind, version, d if isinstance(d, dict) else json.loads(d))
                 for i, at, actor, kind, version, d in rows]
+
+
+    def get_draft(self, editor: str) -> Draft | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT editor, based_on, content, updated_at FROM policy_draft WHERE editor = %s",
+                               (editor,)).fetchone()
+        if row is None:
+            return None
+        content = row[2] if isinstance(row[2], dict) else json.loads(row[2])
+        return Draft(row[0], row[1], parse(content), row[3])
+
+    def save_draft(self, editor: str, based_on: int, content: PolicyContent) -> Draft:
+        with self._connect() as conn:
+            row = conn.execute(
+                "INSERT INTO policy_draft (editor, based_on, content) VALUES (%s, %s, %s)"
+                " ON CONFLICT (editor) DO UPDATE SET based_on = EXCLUDED.based_on, content = EXCLUDED.content,"
+                " updated_at = now() RETURNING updated_at",
+                (editor, based_on, json.dumps(content.to_data()))).fetchone()
+        return Draft(editor, based_on, content, row[0])
+
+    def drop_draft(self, editor: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM policy_draft WHERE editor = %s", (editor,))
 
 
 def _snapshot(row) -> Snapshot:

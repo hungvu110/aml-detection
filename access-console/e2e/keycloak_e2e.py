@@ -1,12 +1,14 @@
-"""End-to-end check of phase 2a (doc 14 s7): the members of each role come from a real Keycloak.
+"""End-to-end check of phases 2 and 3b (doc 14 s7, s6): the members come from a real Keycloak; an edit reaches OPA.
 
   1. Keycloak (the image of the chart) imports deploy/helm/keycloak/files/aml-realm.json, placeholders filled at random
   2. the Keycloak chart's provisioner (files/provision_clients.py) makes the client access-console and its read-only roles
   3. the console starts with the seed and the sync: version 1, then version 2 (role sources), then the first snapshot
-  4. the members in the bundle are exactly those of data.json; a real OPA answers the 34 golden questions
+  4. the members in the bundle are exactly those of data.json; a real OPA answers every golden question
   5. a new user analyst3 put into grp_analyst gets SELECT on silver from OPA within 90 s, and loses it when taken out
   6. the pages (phase 2b): admin1 signs in through Keycloak's own login form and sees the overview; analyst1 gets 403;
      the access check asks the real OPA
+  7. the editor (phase 3b): admin1 adds SELECT on aml_labels for svc-eval in a draft, the golden questions run with the
+     real opa binary, Apply makes v3 and OPA allows it; a grant to admin1's own role is refused (G3)
 
 Needs docker, the console installed and PG* of a throwaway database. Run from the repo root: python access-console/e2e/keycloak_e2e.py
 """
@@ -42,6 +44,8 @@ REALM_FILE = REPO / "deploy" / "helm" / "keycloak" / "files" / "aml-realm.json"
 PROVISIONER = REPO / "deploy" / "helm" / "keycloak" / "files" / "provision_clients.py"
 SILVER = {"principal": "analyst3@aml.local", "privilege": "SELECT", "catalog": "aml_ibm", "schema": "silver",
           "table": "transaction", "why": "analyst3 through grp_analyst"}
+LABELS = {"principal": "svc-eval@aml.local", "privilege": "SELECT", "catalog": "aml_labels", "schema": "ibm",
+          "table": "txn_label", "why": "svc-eval reads the labels (doc 06 P4), added with the editor"}
 
 
 def load_provisioner():
@@ -77,18 +81,75 @@ class _HttpTestCookies(http.cookiejar.DefaultCookiePolicy):
         return True
 
 
-def sign_in(username: str, password: str) -> tuple[int, str]:
-    """The browser's path: the console's /auth/login, Keycloak's login form, back to the callback, then the page."""
+def sign_in(username: str, password: str) -> tuple[int, str, urllib.request.OpenerDirector]:
+    """The browser's path: the console's /auth/login, Keycloak's login form, back to the callback, then the page.
+    Returns the opener too: it holds the session cookie, for the editor's forms."""
     jar = http.cookiejar.CookieJar(policy=_HttpTestCookies())
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     form = opener.open(f"http://127.0.0.1:{base.CONSOLE_PORT}/auth/login?next=/ui", timeout=10).read().decode()
     action = html.unescape(re.search(r'action="([^"]+)"', form).group(1))
     data = urllib.parse.urlencode({"username": username, "password": password, "credentialId": ""}).encode()
+    return (*browse(opener, action, data), opener)
+
+
+def browse(opener, url: str, data: bytes | None = None) -> tuple[int, str]:
     try:
-        with opener.open(action, data=data, timeout=10) as response:
+        with opener.open(url, data=data, timeout=30) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, f"{error.url} " + error.read().decode()
+
+
+def submit(opener, path: str, csrf: str, fields: list[tuple[str, str]]) -> tuple[int, str]:
+    """A form of the editor, as the browser posts it (repeated keys for the checkboxes)."""
+    data = urllib.parse.urlencode([("csrf", csrf), *fields]).encode()
+    return browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}{path}", data)
+
+
+def opa_binary(tmp: Path) -> str:
+    """The opa of the image (the console's image copies the same one): runs the golden questions of a draft (G1)."""
+    subprocess.run(["docker", "rm", "-f", "opa-e2e-bin"], capture_output=True)
+    base.run("docker", "create", "--name", "opa-e2e-bin", base.OPA_IMAGE)
+    base.run("docker", "cp", "opa-e2e-bin:/opa", str(tmp / "opa"))
+    subprocess.run(["docker", "rm", "-f", "opa-e2e-bin"], capture_output=True)
+    return str(tmp / "opa")
+
+
+def editor_flow(opener, failures: list[str]) -> None:
+    """Phase 3b: admin1 adds what doc 06 P4 says svc-eval needs (SELECT on aml_labels), Apply makes v3, OPA allows it;
+    a grant to admin1's own role is refused (G3)."""
+    code, page = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/ui/policies")
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    if base.ask(base.OPA_PORTS["after"], LABELS) is not False:
+        failures.append("svc-eval reads aml_labels before the change")
+    submit(opener, "/ui/draft/open", csrf, [])
+    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("role", "svc-eval"),
+                        ("catalogs", "aml_labels"), ("schema", "*"), ("privileges", "SELECT")])
+    if code != 200 or "svc-eval gain SELECT on aml_labels" not in page or "G5" not in page:
+        failures.append(f"the draft does not show the change and its G5 warning: {code}")
+    golden = re.search(r"(\d+)/(\d+) keep their answer", page)
+    if not golden or golden.group(1) != golden.group(2):
+        failures.append(f"the golden questions of the draft: {golden.group(0) if golden else 'not run'}")
+    shown = re.search(r'name="draft_sha" value="([0-9a-f]+)"', page)  # Apply takes the draft that the page showed
+    code, page = submit(opener, "/ui/draft/apply", csrf, [("reason", "doc 06 P4: svc-eval reads the labels"),
+                                                          ("confirm_labels", "true"),
+                                                          ("draft_sha", shown.group(1) if shown else "")])
+    if code != 200 or "v3 applied" not in page:
+        text = re.sub(r"<[^>]+>|\s+", " ", page)[:300]
+        failures.append(f"Apply did not make v3: {code} {text}")
+    took = until("OPA to allow svc-eval on aml_labels", lambda: base.ask(base.OPA_PORTS["after"], LABELS) is True, 60)
+    print(f"editor: v3 applied by admin1, OPA allowed svc-eval on aml_labels {took:.0f} s later")
+
+    submit(opener, "/ui/draft/open", csrf, [])
+    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("role", "admin"), ("catalogs", "aml_ibm"),
+                                                           ("schema", "gold"), ("privileges", "SELECT")])
+    shown = re.search(r'name="draft_sha" value="([0-9a-f]+)"', page)
+    code, page = submit(opener, "/ui/draft/apply", csrf, [("reason", "admin1 wants to read gold"),
+                                                          ("draft_sha", shown.group(1) if shown else "")])
+    if code != 409 or "G3 self-grant" not in page:
+        failures.append(f"a self-grant was not refused: {code}")
+    submit(opener, "/ui/draft/discard", csrf, [])
+    print("editor: a grant to admin1's own role was refused (G3)")
 
 
 def bundle_roles(token: str) -> dict:
@@ -130,6 +191,10 @@ def main() -> int:
         prov.ensure_mappers(kc, "aml", uuid, spec["protocolMappers"])
         prov.ensure_service_account_roles(kc, "aml", uuid, spec["serviceAccountRoles"])
 
+        policy_dir = tmp / "policy"   # what the chart mounts at /policy from the ConfigMap opa-policy
+        policy_dir.mkdir()
+        (policy_dir / "uc.rego").write_text((base.CHART / "files" / "uc.rego").read_text())
+        (policy_dir / "bootstrap.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "fixed_denies")}))
         env = {**os.environ, "ACCESS_CONSOLE_SIGNING_KEY_FILE": str(tmp / "private_key.pem"),
                "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(base.CONSOLE_PORT),
                "ACCESS_CONSOLE_SEED_FILE": str(base.CHART / "files" / "data.json"),
@@ -137,7 +202,9 @@ def main() -> int:
                "ACCESS_CONSOLE_SYNC_SECONDS": "5",
                "ACCESS_CONSOLE_PUBLIC_URL": console_url, "ACCESS_CONSOLE_OIDC_ISSUER": f"{KC}/realms/aml",
                "ACCESS_CONSOLE_SESSION_KEY_FILE": str(tmp / "token"), "ACCESS_CONSOLE_COOKIE_SECURE": "false",
-               "ACCESS_CONSOLE_OPA_URL": f"http://127.0.0.1:{base.OPA_PORTS['after']}"}
+               "ACCESS_CONSOLE_OPA_URL": f"http://127.0.0.1:{base.OPA_PORTS['after']}",
+               "ACCESS_CONSOLE_OPA_BINARY": opa_binary(tmp), "ACCESS_CONSOLE_POLICY_DIR": str(policy_dir),
+               "ACCESS_CONSOLE_GOLDEN_DIR": str(base.CHART / "tests")}
         console = subprocess.Popen(["aml-access-console", "serve"], env=env)
         base.wait("the first snapshot", lambda: ".m" in base.http(f"http://127.0.0.1:{base.CONSOLE_PORT}/readyz")[1]
                   .get("revision", ""), seconds=90)
@@ -170,11 +237,13 @@ def main() -> int:
         revoked = until("OPA to take it back", lambda: base.ask(base.OPA_PORTS["after"], SILVER) is False, 90)
         print(f"analyst3: granted {granted:.0f} s after joining grp_analyst, refused {revoked:.0f} s after leaving it")
 
-        code, page = sign_in("admin1", realm_values["PW_ADMIN1"])
+        code, page, admin1 = sign_in("admin1", realm_values["PW_ADMIN1"])
         if code != 200 or "admin1 (admin)" not in page or ".m" not in page:
             text = re.sub(r"<[^>]+>|\\s+", " ", page)[:600]
             failures.append(f"admin1 could not sign in to the pages: {code} {text}")
-        code, page = sign_in("analyst1", realm_values["PW_ANALYST1"])
+        else:
+            editor_flow(admin1, failures)
+        code, page, _ = sign_in("analyst1", realm_values["PW_ANALYST1"])
         if code != 403 or "No access" not in page:
             failures.append(f"analyst1 got {code} instead of 403")
         print("pages: admin1 signed in through Keycloak's login form; analyst1 got 403")
@@ -187,7 +256,8 @@ def main() -> int:
     if failures:
         print("FAILED:\n  " + "\n  ".join(failures))
         return 1
-    print(f"OK: Keycloak members = data.json, {len(golden)} golden questions right, a group change reaches OPA and is undone")
+    print(f"OK: Keycloak members = data.json, {len(golden)} golden questions right, a group change reaches OPA and is undone,"
+          " an edit applied in the console reaches OPA, a self-grant is refused")
     return 0
 
 

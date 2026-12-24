@@ -2,7 +2,8 @@ name: access-console
 # Tests of the AML Access Console (doc 14): the unit tests, the Postgres store against a real Postgres, the Postgres chart's
 # provisioner (its password reader, and its psql script run twice), the Keycloak chart's client provisioner, and two end-to-end
 # checks: phase 1 (a real OPA fed by the console's signed bundle answers every golden question as OPA fed by data.json does)
-# and phase 2a (the members come from a real Keycloak: equal to data.json, and a group change reaches OPA within 90 s).
+# and phases 2-3b (the members come from a real Keycloak: equal to data.json, and a group change reaches OPA within 90 s; an
+# admin signs in, edits a draft, the golden questions run with the real opa binary, and Apply reaches OPA).
 on:
   pull_request:
     paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", ".github/workflows/access-console.yml"]
@@ -31,6 +32,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
       - run: uv sync --package aml-access-console --extra dev
+      - name: The opa binary, for the golden questions of a draft (guard G1, as in the console's image)
+        run: |
+          docker create --name opa-bin openpolicyagent/opa:1.23.2-static
+          docker cp opa-bin:/opa "$RUNNER_TEMP/opa" && docker rm opa-bin
+          echo "ACCESS_CONSOLE_TEST_OPA=$RUNNER_TEMP/opa" >> "$GITHUB_ENV"
       - name: Unit tests and the Postgres store (database aml_access_test)
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE aml_access_test"

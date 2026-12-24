@@ -26,6 +26,9 @@ GIT_ONLY = (BOOTSTRAP_ADMIN, FIXED_DENIES)
 _NAME = re.compile(r"^[a-z][a-z0-9_-]*$")  # roles, catalogs and schemas: analyst, svc-pipeline, aml_ibm
 _PRIVILEGE = re.compile(r"^[A-Z][A-Z_]*$")  # SELECT, CREATE_EXTERNAL_TABLE
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
+# What OPA's time.parse_rfc3339_ns accepts: Python's fromisoformat also takes "2027-01-31 00:00+0700", which OPA does not
+# parse, and a date OPA cannot parse would make a grant that never ends.
+_RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")
 
 
 class PolicyError(ValueError):
@@ -57,6 +60,8 @@ def _rfc3339(value: str | None) -> str | None:
     """An instant with its time zone (the Rego reads it with time.parse_rfc3339_ns), e.g. 2027-01-22T00:00:00Z."""
     if value is None:
         return None
+    if not _RFC3339.match(value):
+        raise ValueError(f"{value!r} is not an RFC 3339 time such as 2027-01-22T00:00:00Z or 2027-01-22T00:00:00+07:00")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as error:

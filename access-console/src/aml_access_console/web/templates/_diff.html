@@ -1,0 +1,15 @@
+{# The difference between two contents (views.diff_versions): used by history.html and draft.html. #}
+{% macro where(g) %}{{ (g.catalogs or g.locations) | join(', ') }}{% if g.schema %} · {{ g.schema }}{% endif %}{% endmacro %}
+{% macro dates(g) %}{% if g.valid_from %} from {{ g.valid_from }}{% endif %}{% if g.valid_until %} until {{ g.valid_until }}{% endif %}{% endmacro %}
+{% macro show(diff) %}
+  {% for kind in ['grants', 'location_grants'] %}
+    {% for g in diff[kind].added %}<div class="ok">+ {{ kind[:-1] | replace('_', ' ') }}: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }}{{ dates(g) }}</div>{% endfor %}
+    {% for g in diff[kind].removed %}<div class="no">− {{ kind[:-1] | replace('_', ' ') }}: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }}{{ dates(g) }}</div>{% endfor %}
+  {% endfor %}
+  {% for d in diff.denies.added %}<div class="ok">+ deny {{ d.name }}: {{ d.roles | join(', ') }}{% if d.except_roles %} except {{ d.except_roles | join(', ') }}{% endif %} · {{ where(d) }} · {{ d.privileges | join(', ') }}</div>{% endfor %}
+  {% for d in diff.denies.removed %}<div class="no">− deny {{ d.name }}: {{ d.roles | join(', ') }} · {{ where(d) }} · {{ d.privileges | join(', ') }}</div>{% endfor %}
+  {% for d in diff.denies.changed %}<div>~ deny {{ d.name }} is now: {{ d.roles | join(', ') }}{% if d.except_roles %} except {{ d.except_roles | join(', ') }}{% endif %} · {{ where(d) }} · {{ d.privileges | join(', ') }}</div>{% endfor %}
+  {% for role, m in diff.members.items() %}<div>members of <b>{{ role }}</b>: {% for e in m.added %}<span class="ok">+{{ e }}</span> {% endfor %}{% for e in m.removed %}<span class="no">−{{ e }}</span> {% endfor %}</div>{% endfor %}
+  {% for role, s in diff.role_sources.items() %}<div>source of <b>{{ role }}</b>: {{ s.before or 'none' }} → {{ s.after or 'none' }}</div>{% endfor %}
+  {% if not (diff.grants.added or diff.grants.removed or diff.location_grants.added or diff.location_grants.removed or diff.denies.added or diff.denies.removed or diff.denies.changed or diff.members or diff.role_sources) %}<p class="muted">No difference.</p>{% endif %}
+{% endmacro %}

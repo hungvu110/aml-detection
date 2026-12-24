@@ -16,7 +16,7 @@ def pg():
     import psycopg
 
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS change_event, policy_version CASCADE")
+        conn.execute("DROP TABLE IF EXISTS policy_draft, change_event, policy_version CASCADE")
     store = PostgresStore(DSN)
     store.migrate()
     store.migrate()  # idempotent
@@ -70,3 +70,27 @@ def test_snapshots_follow_each_other_are_logged_and_cannot_be_changed(pg):
             conn.execute("UPDATE identity_snapshot SET flags = '[]'")
         kinds = conn.execute("SELECT kind, actor FROM change_event WHERE kind = 'sync'").fetchall()
     assert kinds == [("sync", "keycloak-sync"), ("sync", "keycloak-sync")]
+
+
+def test_an_apply_keeps_what_the_editor_checked_in_its_event(pg, seed):
+    content = policy.from_seed(seed)
+    pg.add_version(content, "owner", "import", None)
+    pg.add_version(content, "admin1@aml.local", "doc 06 P4", 1, detail={"sensitive": True, "golden": "38/38"})
+    event = pg.list_events(1)[0]
+    assert event.kind == "apply" and event.version == 2 and event.actor == "admin1@aml.local"
+    assert event.detail["sensitive"] is True and event.detail["golden"] == "38/38" and event.detail["reason"] == "doc 06 P4"
+
+
+def test_a_draft_is_kept_per_editor_and_replaced_at_each_edit(pg, seed):
+    content = policy.from_seed(seed)
+    pg.add_version(content, "owner", "import", None)
+    assert pg.get_draft("admin1@aml.local") is None
+    pg.save_draft("admin1@aml.local", 1, content)
+    changed = policy.parse({**content.to_data(), "denies": [
+        {"name": "d", "roles": ["*"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}]})
+    pg.save_draft("admin1@aml.local", 1, changed)
+    draft = pg.get_draft("admin1@aml.local")
+    assert draft.based_on == 1 and [d.name for d in draft.content.denies] == ["d"]
+    assert pg.get_draft("admin2@aml.local") is None
+    pg.drop_draft("admin1@aml.local")
+    assert pg.get_draft("admin1@aml.local") is None

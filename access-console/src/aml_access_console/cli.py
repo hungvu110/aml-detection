@@ -25,6 +25,9 @@ Configuration (environment):
   ACCESS_CONSOLE_SESSION_KEY_FILE                    the key that signs the session cookie
   ACCESS_CONSOLE_COOKIE_SECURE                       default true (false only for a local http test)
   ACCESS_CONSOLE_OPA_URL                             the OPA that the access check asks: http://opa.aml.svc:8181
+  ACCESS_CONSOLE_OPA_BINARY                          the opa that runs the golden questions of a draft (G1): /usr/local/bin/opa
+  ACCESS_CONSOLE_POLICY_DIR                          uc.rego and bootstrap.json of the ConfigMap opa-policy: /policy
+  ACCESS_CONSOLE_GOLDEN_DIR                          golden.json and golden_test.rego (in the image): /app/golden
 """
 
 from __future__ import annotations
@@ -114,6 +117,7 @@ def _ui_settings():
     public = os.environ.get("ACCESS_CONSOLE_PUBLIC_URL")
     if not public:
         return None
+    from aml_access_console.web.checks import OpaGolden
     from aml_access_console.web.oidc import Oidc, OidcConfig
     from aml_access_console.web.ui import UiSettings
 
@@ -128,7 +132,10 @@ def _ui_settings():
     return UiSettings(oidc=Oidc(config),
                       session_key=Path(os.environ["ACCESS_CONSOLE_SESSION_KEY_FILE"]).read_text().strip(),
                       cookie_secure=os.environ.get("ACCESS_CONSOLE_COOKIE_SECURE", "true").lower() != "false",
-                      ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")))
+                      ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")),
+                      golden=OpaGolden(os.environ.get("ACCESS_CONSOLE_OPA_BINARY", "/usr/local/bin/opa"),
+                                       Path(os.environ.get("ACCESS_CONSOLE_POLICY_DIR", "/policy")),
+                                       Path(os.environ.get("ACCESS_CONSOLE_GOLDEN_DIR", "/app/golden"))))
 
 
 def _serve(store: Store) -> None:

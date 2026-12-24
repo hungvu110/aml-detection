@@ -1,14 +1,15 @@
-"""The read-only pages of the console (doc 14 s9, phase 2b) and their sign-in with Keycloak.
+"""The pages of the console (doc 14 s9) and their sign-in with Keycloak; the editor is in web/editor.py (phase 3b).
 
 /ui            overview: the live version, the revision served, when OPA last pulled, the Keycloak sync
 /ui/users      each role: its source in Keycloak and its members; the groups no role reads; Sync now (admins)
-/ui/policies   the grants and location grants of the live version, with filters
-/ui/history    the versions and the events (import, sync), and the diff between two versions
+/ui/policies   the grants, location grants and denies of the live version, with filters; the dated grants that end soon
+/ui/history    the versions and the events (import, sync, apply), the diff between two versions, Restore (admins)
 /ui/check      ask the real OPA: may this user do this on that resource
+/ui/draft      the editor (admins): web/editor.py
 /auth/login, /auth/callback, /auth/logout
 
-Only grp_admin and grp_auditor get in (doc 14 s10); the others get 403 after signing in. Every page is read-only; the only
-POST, Sync now, needs an admin and the session's CSRF token, and changes no policy.
+Only grp_admin and grp_auditor get in (doc 14 s10); the others get 403 after signing in. An auditor only reads. Every POST
+needs an admin and the session's CSRF token.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from __future__ import annotations
 import hmac
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -26,6 +28,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from aml_access_console.web import views
+from aml_access_console.web.checks import GoldenUnavailable
+from aml_access_console.web.editor import mount_editor
 from aml_access_console.web.oidc import Oidc, SignInError, new_login
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -34,12 +38,19 @@ PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_M
               "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
 
 
+def _no_golden(_data: dict) -> tuple[int, list[str]]:
+    raise GoldenUnavailable("the golden questions are not configured")
+
+
 @dataclass
 class UiSettings:
     oidc: Oidc
     session_key: str
     cookie_secure: bool
     ask_opa: Callable[[str, str, dict], bool | None]   # (e-mail, privilege, resource) -> allow, or None if OPA fails
+    # bundle data -> (questions, the `why` of those answered wrong): G1. Not set: Apply stays blocked (fails closed).
+    golden: Callable[[dict], tuple[int, list[str]]] = field(default=_no_golden)
+    privileges: list[str] = field(default_factory=lambda: list(PRIVILEGES))
 
 
 def _local(path: str | None) -> str:
@@ -52,14 +63,15 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                        max_age=SESSION_HOURS * 3600, same_site="lax", https_only=settings.cookie_secure)
     oidc = settings.oidc
 
-    def render(request: Request, name: str, user: dict, **context) -> HTMLResponse:
+    def render(request: Request, name: str, user: dict, status_code: int = 200, **context) -> HTMLResponse:
         current = cache.get()  # the revision served now, built if OPA has not asked yet
         banner = {
             "revision": current.revision if current else "none",
             "opa_age": views.age(time.time() - metrics.last_request) if metrics.last_request else "never",
             "opa_ok": bool(metrics.last_request) and time.time() - metrics.last_request < 60,
         }
-        return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name, **context})
+        return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name, **context},
+                                          status_code=status_code)
 
     def signed_in(request: Request) -> dict | Response:
         user = request.session.get("user")
@@ -153,13 +165,16 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             return user
         live = store.live()
         grants = views.filter_grants(live.content, role, catalog, privilege) if live else []
-        location_grants = live.content.to_data()["location_grants"] if live else []
+        data = live.content.to_data() if live else {}
         roles = sorted(live.content.roles) if live else []
-        return render(request, "policies.html", user, live=live, grants=grants, location_grants=location_grants,
-                      roles=roles, privileges=PRIVILEGES, chosen={"role": role, "catalog": catalog, "privilege": privilege})
+        return render(request, "policies.html", user, live=live, grants=grants,
+                      location_grants=data.get("location_grants", []), denies=data.get("denies", []),
+                      roles=roles, privileges=PRIVILEGES, chosen={"role": role, "catalog": catalog, "privilege": privilege},
+                      ending=views.ending(live.content, datetime.now(timezone.utc)) if live else None,
+                      has_draft=user["role"] == "admin" and store.get_draft(user["email"]) is not None)
 
     @app.get("/ui/history", response_class=HTMLResponse)
-    def history(request: Request, a: int = 0, b: int = 0) -> Response:
+    def history(request: Request, a: int = 0, b: int = 0, applied: int = 0) -> Response:
         user = signed_in(request)
         if isinstance(user, Response):
             return user
@@ -169,7 +184,8 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             old, new = store.get_version(a), store.get_version(b)
             if old and new:
                 diff = {"a": a, "b": b, **views.diff_versions(old.content, new.content)}
-        return render(request, "history.html", user, versions=versions, events=store.list_events(100), diff=diff)
+        return render(request, "history.html", user, versions=versions, events=store.list_events(100), diff=diff,
+                      applied=applied)
 
     @app.get("/ui/check", response_class=HTMLResponse)
     def check(request: Request, principal: str = "", privilege: str = "SELECT", catalog: str = "", schema: str = "",
@@ -188,3 +204,5 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         asked = {"principal": principal, "privilege": privilege, "catalog": catalog, "schema": schema, "table": table,
                  "location": location, "metastore": metastore}
         return render(request, "check.html", user, asked=asked, answer=answer, problem=problem, privileges=PRIVILEGES)
+
+    metrics.editor = mount_editor(app, store, cache, settings, render, signed_in)

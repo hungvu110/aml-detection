@@ -1,29 +1,24 @@
 {% extends "base.html" %}
+{% from "_diff.html" import show %}
 {% block body %}
 <h1>History</h1>
+{% if applied %}<div class="card ok">v{{ applied }} applied. OPA takes it at its next pull (the banner shows the revision served).</div>{% endif %}
 <form method="get" class="inline">
   <label>From version<input name="a" type="number" min="1" value="{{ diff.a if diff else '' }}"></label>
   <label>To version<input name="b" type="number" min="1" value="{{ diff.b if diff else '' }}"></label>
   <button type="submit">Diff</button>
 </form>
 {% if diff %}
-<div class="card"><h2>v{{ diff.a }} → v{{ diff.b }}</h2>
-  {% for kind in ['grants', 'location_grants'] %}
-    {% for g in diff[kind].added %}<div class="ok">+ {{ kind[:-1] }}: {{ g.role }} · {{ (g.catalogs or g.locations) | join(', ') }} · {{ g.schema or '' }} · {{ g.privileges | join(', ') }}</div>{% endfor %}
-    {% for g in diff[kind].removed %}<div class="no">− {{ kind[:-1] }}: {{ g.role }} · {{ (g.catalogs or g.locations) | join(', ') }} · {{ g.schema or '' }} · {{ g.privileges | join(', ') }}</div>{% endfor %}
-  {% endfor %}
-  {% for role, m in diff.members.items() %}<div>members of <b>{{ role }}</b>: {% for e in m.added %}<span class="ok">+{{ e }}</span> {% endfor %}{% for e in m.removed %}<span class="no">−{{ e }}</span> {% endfor %}</div>{% endfor %}
-  {% for role, s in diff.role_sources.items() %}<div>source of <b>{{ role }}</b>: {{ s.before or 'none' }} → {{ s.after or 'none' }}</div>{% endfor %}
-  {% if not (diff.grants.added or diff.grants.removed or diff.location_grants.added or diff.location_grants.removed or diff.members or diff.role_sources) %}<p class="muted">No difference.</p>{% endif %}
-</div>
+<div class="card"><h2>v{{ diff.a }} → v{{ diff.b }}</h2>{{ show(diff) }}</div>
 {% endif %}
 <h2>Versions</h2>
-<table><tr><th>Version</th><th>When</th><th>Who</th><th>Based on</th><th>Reason</th></tr>
-  {% for v in versions %}<tr><td><b>v{{ v.version }}</b></td><td>{{ v.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ v.created_by }}</td><td>{{ 'v' ~ v.based_on if v.based_on else '—' }}</td><td>{{ v.reason }}</td></tr>{% endfor %}
+<table><tr><th>Version</th><th>When</th><th>Who</th><th>Based on</th><th>Reason</th>{% if user.role == 'admin' %}<th></th>{% endif %}</tr>
+  {% for v in versions %}<tr><td><b>v{{ v.version }}</b></td><td>{{ v.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ v.created_by }}</td><td>{{ 'v' ~ v.based_on if v.based_on else '—' }}</td><td>{{ v.reason }}</td>
+    {% if user.role == 'admin' %}<td>{% if not loop.first %}<form method="post" action="/ui/draft/restore"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="version" value="{{ v.version }}"><button style="padding:2px 8px">Restore into a draft</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
 </table>
 <h2>Events</h2>
 <table><tr><th>When</th><th>Kind</th><th>Who</th><th>Detail</th></tr>
   {% for e in events %}<tr><td>{{ e.at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ e.kind }}</td><td>{{ e.actor }}</td>
-    <td class="mono">{% if e.kind == 'sync' %}snapshot {{ e.detail.snapshot }}{% for role, m in (e.detail.diff or {}).items() %} · {{ role }} {% for x in m.added %}+{{ x }} {% endfor %}{% for x in m.removed %}−{{ x }} {% endfor %}{% endfor %}{% if not e.detail.diff %} · same members{% endif %}{% else %}v{{ e.version }} · {{ e.detail.reason }}{% endif %}</td></tr>{% endfor %}
+    <td class="mono">{% if e.kind == 'sync' %}snapshot {{ e.detail.snapshot }}{% for role, m in (e.detail.diff or {}).items() %} · {{ role }} {% for x in m.added %}+{{ x }} {% endfor %}{% for x in m.removed %}−{{ x }} {% endfor %}{% endfor %}{% if not e.detail.diff %} · same members{% endif %}{% else %}v{{ e.version }} · {{ e.detail.reason }}{% if e.detail.golden %} · golden {{ e.detail.golden }}{% endif %}{% if e.detail.sensitive %} · <span class="no">aml_labels</span>{% endif %}{% endif %}</td></tr>{% endfor %}
 </table>
 {% endblock %}

@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **phases 1 and 2 built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the read-only pages are at https://access.aml.localhost (phase 2b, section 9). Phases 3 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
+Status: **phases 1, 2, 3a and 3b built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the pages are at https://access.aml.localhost (phase 2b, section 9). Denies and dated grants are in the Rego (phase 3a, section 16), and admins edit the policy in the console (phase 3b, sections 6 and 10). The Resources page (phase 3c) and phases 4 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
@@ -101,7 +101,9 @@ Why the console serves a bundle rather than writing to OPA: OPA's API stays clos
 9. The next question from Unity Catalog is decided with version 42.
 10. The decision log of that question carries the bundle revision `v42`.
 
-**Rollback** applies an older version again; it becomes version 43, and nothing is deleted. **Faster than 5 s:** OPA supports long polling of bundles (`long_polling_timeout_seconds`); the console can add it later to bring the delay under a second.
+**Built in phase 3b.** The draft is one row per admin in `policy_draft` (section 8): it survives a restart and never reaches OPA. Step 2 runs the official `opa` binary, copied into the console's image from `openpolicyagent/opa:1.23.2-static`, the same OPA as the cluster's. It evaluates `golden_test.rego` (in the image) on `uc.rego` and `bootstrap.json` of the ConfigMap `opa-policy`, mounted at `/policy`, with the draft's data. The questions name the test principals of `data.json`, so they are asked with the members written in the version, not with those read from Keycloak: a principal missing from its group would make a "may not" pass for nothing. They are asked now and again at each future `valid_from` and `valid_until` of the draft, so a grant that starts tomorrow is checked today. If the binary or those files are missing, Apply is refused. The checks run again when Apply is pressed, and Apply takes only the draft that the page showed (its SHA-256 is in the form): an edit made in another tab in between is refused. A date must be strict RFC 3339 (`2027-01-31T00:00:00+07:00`), the form that OPA parses; one that OPA cannot parse would make a grant that never ends. The event of the Apply keeps the reason, the golden result ("38/38"), the G5 flag and the impact lines. A Conflict names the version and the admin that came first.
+
+**Rollback** applies an older version again; it becomes version 43, and nothing is deleted. In the console it is History → "Restore into a draft". The draft takes the grants, location grants and denies of the old version, but the roles and role sources of the live one, since those come from Keycloak. The draft then goes through the same checks and Apply. **Faster than 5 s:** OPA supports long polling of bundles (`long_polling_timeout_seconds`); the console can add it later to bring the delay under a second.
 
 ## 7. Identities from Keycloak
 
@@ -133,6 +135,7 @@ Database `aml_access`, owned by the console's own Postgres role:
 | `policy_version` | `version` (integer, increasing), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: roles, grants, location grants), `content_sha256`. Triggers refuse UPDATE, DELETE and TRUNCATE (built in phase 1) |
 | `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown. Append-only too (built in phase 1) |
 | `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → e-mails), `flags`, `membership_sha256`: one row each time the members read from Keycloak change. Append-only (built in phase 2a) |
+| `policy_draft` | `editor` (the admin's e-mail, primary key), `based_on`, `content` (JSONB), `updated_at`: one draft per admin, replaced at each edit, removed by Apply or Discard. Not append-only: a draft is not policy (built in phase 3b) |
 | `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays) |
 
 The bundle is a tar file with one `data.json` and a `.manifest`:
@@ -187,7 +190,9 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 
 The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA; the bundle status in the decision logs comes with phase 4.
 
-**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript; HTMX comes with the editor in phase 3. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
+**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript; The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
+
+**Built in phase 3b:** the Draft page (admins only) lists the draft's grants, location grants and denies, each with edit and remove, and has a form to add each kind. A bare date in a form means midnight in Hanoi (`+07:00`). The page then shows the diff with the live version, the impact, the golden result, the guards, and Apply with its reason. Policies also lists the denies and the dated grants that end within 7 days or have ended, and History has "Restore into a draft". The pages still need no JavaScript (plain POST forms with the session's CSRF token), so HTMX was not needed. The access check asks the live OPA only; asking it about a draft is left for later. In CI, `admin1` adds SELECT on `aml_labels` for `svc-eval` through these forms against a real Keycloak and OPA. Apply makes v3, OPA allows it, and a grant to `admin1`'s own role is refused.
 
 ## 10. Rights inside the console and guards
 
@@ -197,15 +202,15 @@ The top bar always shows the revision the console serves and when OPA last pulle
 | `grp_auditor` | Read every page; no draft, no Apply |
 | Anyone else | Nothing (403 after sign-in) |
 
-Guards run on every draft. G1–G4 block Apply; G5 warns.
+Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirmation. Built in phase 3b (`access-console/src/aml_access_console/web/checks.py`); each has a negative test in `tests/test_checks.py` and `tests/test_editor.py`.
 
 | # | Guard | What it does |
 |---|---|---|
 | G1 | Golden questions | A list of questions with fixed answers, `deploy/helm/opa/tests/golden.json` (38 questions since phase 3a, checked by `golden_test.rego` in CI) (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
-| G2 | Machine lockout | Refuses a draft that removes a right a `svc-*` identity used in the last 7 days (from the decision logs), unless the admin confirms the job no longer needs it |
-| G3 | Self-grant | An admin cannot add a right to a role they belong to; another admin must do it (separation of duties, document 06 P3) |
-| G4 | Break-glass admin | `bootstrap_admin` cannot be changed from the console |
-| G5 | Sealed labels | A change that touches `aml_labels` or the holdout shows a red warning, needs a reason and alerts the auditor (Alertmanager → Telegram, document 13); it still takes effect at once |
+| G2 | Machine lockout | Refuses a draft that removes a right a `svc-*` identity used in the last 7 days (from the decision logs), unless the admin confirms the job no longer needs it. Until the decision logs of phase 4, it asks the confirmation for every right a `svc-*` identity loses |
+| G3 | Self-grant | An admin cannot add a right to a role they belong to; another admin must do it (separation of duties, document 06 P3). The same holds for adding their role to the exceptions of a deny, and for changing or removing a deny that names their role. A deny for `*` is not counted, or no admin could ever lift one |
+| G4 | Break-glass admin | `bootstrap_admin` cannot be changed from the console. Neither can the fixed denies: both stay in Git, and the console refuses a content that holds them |
+| G5 | Sealed labels | A change that touches `aml_labels` or the holdout shows a red warning, needs a reason and alerts the auditor (Alertmanager → Telegram, document 13); it still takes effect at once. Built: a ticked confirmation, the counter `access_console_sensitive_changes_total` and the alert `AccessConsoleSensitiveChange` |
 
 ## 11. Failure modes
 
@@ -251,6 +256,8 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
 | 8 (optional) | Delegated admin per catalog, user attributes from Keycloak in row filters, a nightly export (16.6) | A delegated admin can edit only their catalog |
 
+Phase 3 goes in three pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c, still to do, holds the Resources page, which needs a read identity on Unity Catalog.
+
 ## 15. Decisions and open questions
 
 Decided by the owner on 24 Dec 2026:
@@ -295,7 +302,7 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 | `bronze` | SELECT and MODIFY on `aml_ibm.bronze`, `aml_amlgentex.bronze` | everyone | `svc-pipeline` (bronze holds labels, s2.3) |
 | `investigator` | every privilege on every catalog | `investigator` | none (P7) |
 
-`labels-write` takes away the MODIFY on `aml_labels` that version 1 gave `svc-eval`; the matrix of document 06 (s4.2) gives it only R on the labels, and no job runs as `svc-eval` yet. Its SELECT on the labels is a grant to add in the console (phase 3b).
+`labels-write` takes away the MODIFY on `aml_labels` that version 1 gave `svc-eval`; the matrix of document 06 (s4.2) gives it only R on the labels, and no job runs as `svc-eval` yet. Its SELECT on the labels is a grant to add in the console: the first real change made with the editor of phase 3b.
 
 ### 16.2 Grants with an end date (phase 3)
 
@@ -303,7 +310,7 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 - Typical use: an auditor or a validator gets a right for 7 days, with the reason required.
 - The console shows the grants that end within 7 days. A daily check alerts on grants that ended and are still listed, so that someone removes them in a new version.
 
-**Built in phase 3a:** `valid_from` and `valid_until` on grants and location grants, RFC 3339 with a time zone, checked by the console and read by the Rego with `time.parse_rfc3339_ns`. The list of grants that end soon and the daily check come with the editor (phase 3b).
+**Built in phase 3a:** `valid_from` and `valid_until` on grants and location grants, RFC 3339 with a time zone, checked by the console and read by the Rego with `time.parse_rfc3339_ns`. **Built in phase 3b:** Policies and the Draft page list the dated grants that end within 7 days and those that have ended. The gauges `access_console_grants_ending_soon` and `access_console_grants_ended` feed the alert `AccessConsoleGrantsEnded`, which fires when an ended grant is still listed after 24 h.
 
 ### 16.3 Policies by classification (phase 5)
 
