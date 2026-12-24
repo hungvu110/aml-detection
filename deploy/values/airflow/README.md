@@ -22,7 +22,7 @@ with `helm show values` (CI does not check that file for a chart in Git).
 
 ## After the first sync (once)
 
-`deploy/scripts/airflow-bootstrap.sh` creates the authorization entities of the Keycloak client `airflow`, gives the groups their Airflow roles and creates the pool `spark` (1 slot).
+The PostSync Job `airflow-bootstrap` of the wrapper chart (`deploy/helm/airflow/files/bootstrap.py`) runs after every sync, idempotently. It creates the authorization entities of the Keycloak client `airflow` (`create-all` of the provider), sets its decision strategy to AFFIRMATIVE, gives the groups their Airflow roles, makes the client `airflow-disk-guard` with its one permission (Pool: GET, LIST, PUT), creates the pool `spark` (1 slot) only when it is missing (the disk guard may have set it to 0), and lets the role `monitoring` SELECT `dag` and `dag_run`. It reads the Keycloak admin login and the secret of the disk guard through the API: `deploy/helm/platform-secrets` gives its ServiceAccount `get` on those two Secrets only (`readers`).
 
 | Group of realm `aml` | Airflow role |
 |---|---|
