@@ -87,8 +87,8 @@ def test_an_admin_sees_every_page(setup):
     assert overview.status_code == 200 and "v2.m1" in overview.text and "admin1 (admin)" in overview.text
     users = client.get("/ui/users").text
     assert "grp_analyst" in users and "analyst3@aml.local" in users and "Sync now" in users
-    policies = client.get("/ui/policies?role=svc-detect").text
-    assert "svc-detect" in policies and "analyst</td>" not in policies
+    policies = client.get("/ui/policies?q=svc-detect").text
+    assert "<b>svc-detect</b>" in policies and "of " in policies and "<b>investigator</b>" not in policies
     history = client.get("/ui/history?a=1&b=2").text
     assert "v1 → v2" in history and "source of <b>analyst</b>" in history and "snapshot 1" in history
 

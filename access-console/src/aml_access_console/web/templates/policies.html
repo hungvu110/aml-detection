@@ -1,36 +1,45 @@
 {% extends "base.html" %}
 {% from "_diff.html" import where, dates %}
 {% block body %}
-<h1>Policies{% if live %} · v{{ live.version }}{% endif %}</h1>
-{% if user.role == 'admin' and live %}
-  {% if has_draft %}<p><a href="/ui/draft">Continue your draft</a></p>
-  {% else %}<form method="post" action="/ui/draft/open"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Edit: start a draft from v{{ live.version }}</button></form>{% endif %}
-{% endif %}
+<h1>Policies <span class="muted" style="font-size:14px;font-weight:normal">{% if draft %}your draft (based on v{{ draft.based_on }}){% elif live %}live version v{{ live.version }}{% endif %}</span></h1>
+{% if request.query_params.get('saved') %}<div class="card ok">Saved in your draft. OPA still serves v{{ live.version if live else '—' }} until you Review &amp; Apply.</div>{% endif %}
+
+<div class="tabs">
+  <a href="/ui/policies?tab=catalog" class="{{ 'on' if tab == 'catalog' }}">🗄 Unity Catalog</a>
+  <a href="/ui/policies?tab=location" class="{{ 'on' if tab == 'location' }}">🪣 Storage locations</a>
+</div>
+
+<form method="get" class="inline">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <input name="q" value="{{ q }}" placeholder="find a catalog, schema, bucket, role or privilege" size="44">
+  <button>Find</button>
+  {% if q %}<a href="/ui/policies?tab={{ tab }}">clear</a>{% endif %}
+  <span class="muted">{{ policies | length }} of {{ total }} policies</span>
+  {% if user.role == 'admin' and live %}<a class="btn" style="margin-left:auto" href="/ui/policies/edit?kind={{ tab }}">+ Add new policy</a>{% endif %}
+</form>
+
 {% if ending and (ending.soon or ending.ended) %}
-<div class="card"><h2>Dated grants</h2>
-  {% for g in ending.soon %}<div>ends soon: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} until {{ g.valid_until }}</div>{% endfor %}
-  {% for g in ending.ended %}<div class="muted">ended: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} on {{ g.valid_until }}</div>{% endfor %}
+<div class="card"><b>Dated rows</b>
+  {% for g in ending.soon %}<div>⏳ ends soon: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} until {{ g.valid_until }}</div>{% endfor %}
+  {% for g in ending.ended %}<div class="muted">⌛ ended: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} on {{ g.valid_until }} (OPA ignores it; remove it)</div>{% endfor %}
 </div>
 {% endif %}
-<form method="get" class="inline">
-  <label>Role<select name="role"><option value="">any</option>{% for r in roles %}<option {{ 'selected' if r == chosen.role }}>{{ r }}</option>{% endfor %}</select></label>
-  <label>Catalog<input name="catalog" value="{{ chosen.catalog }}" placeholder="aml_ibm"></label>
-  <label>Privilege<select name="privilege"><option value="">any</option>{% for p in privileges %}<option {{ 'selected' if p == chosen.privilege }}>{{ p }}</option>{% endfor %}</select></label>
-  <button type="submit">Filter</button>
-</form>
+
 <table>
-  <tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th>Dates</th></tr>
-  {% for g in grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td></tr>
-  {% else %}<tr><td colspan="5" class="muted">No grant matches.</td></tr>{% endfor %}
+  <tr><th style="width:24%">Resource</th><th>Allow</th>{% if tab == 'catalog' %}<th style="width:28%">Deny</th>{% endif %}{% if user.role == 'admin' %}<th style="width:60px"></th>{% endif %}</tr>
+  {% for p in policies %}
+  <tr>
+    <td>{% if p.kind == 'catalog' %}{% for c in p.catalogs %}<span class="res">{{ c }}</span>{% endfor %}<div>schema <span class="res">{{ p.schema }}</span></div>
+        {% else %}{% for b in p.locations %}<span class="res">s3://{{ b }}</span>{% endfor %}{% endif %}
+        {% if p.changed %}<span class="badge">changed in draft</span>{% endif %}</td>
+    <td>{% for a in p.allows %}{% set taken = p.overridden[loop.index0] if p.overridden else {} %}<div><b>{{ a.role }}</b> {% for pr in a.privileges %}{% if pr in taken %}<span class="chip off" style="text-decoration:line-through" title="taken back by the deny {{ taken[pr] }}">{{ pr }}</span><span class="muted" style="font-size:11px">⛔ {{ taken[pr] }}</span>{% else %}<span class="chip">{{ pr }}</span>{% endif %}{% endfor %}{% if a.valid_until or a.valid_from %} <span class="muted">⏳{{ dates(a) }}</span>{% endif %}</div>
+        {% else %}<span class="muted">—</span>{% endfor %}</td>
+    {% if tab == 'catalog' %}<td>{% for d in p.denies %}<div title="{{ d.why }}"><b>{{ d.roles | join(', ') }}</b>{% if d.except_roles %} <span class="muted">except {{ d.except_roles | join(', ') }}</span>{% endif %} {% for pr in d.privileges %}<span class="chip deny">{{ pr }}</span>{% endfor %}</div>
+        {% else %}<span class="muted">—</span>{% endfor %}</td>{% endif %}
+    {% if user.role == 'admin' %}<td><a class="btn light" href="/ui/policies/edit?kind={{ p.kind }}&key={{ p.key }}" title="edit">✎</a></td>{% endif %}
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">{{ 'No policy matches.' if q else 'No policy.' }}</td></tr>{% endfor %}
 </table>
-<h2>Location grants</h2>
-<table><tr><th>Role</th><th>Locations</th><th>Privileges</th><th>Dates</th></tr>
-  {% for g in location_grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td></tr>{% endfor %}
-</table>
-<h2>Denies</h2>
-<p class="muted">A deny beats every grant. The fixed denies of doc 06 stay in Git (ConfigMap opa-policy, bootstrap.json).</p>
-<table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema</th><th>Privileges</th></tr>
-  {% for d in denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}</td><td class="mono">{{ d.privileges | join(', ') }}</td></tr>
-  {% else %}<tr><td colspan="6" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}
-</table>
+{% if tab == 'catalog' %}<p class="muted">🔒 The fixed denies of doc 06 (labels, bronze, investigator), the bootstrap admin and the console's lookup identity stay in Git and are not listed here; the Resources page shows them on each node.</p>{% endif %}
+{% if user.role != 'admin' %}<p class="muted">You read the live version; only grp_admin edits.</p>{% endif %}
 {% endblock %}

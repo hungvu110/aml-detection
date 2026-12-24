@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block body %}
+{% if not policy %}
+  <h1>Edit policy</h1><div class="flag">{{ problem }}</div><p><a href="/ui/policies">Back to the policies</a></p>
+{% else %}
+{% set catalog_kind = policy.kind == 'catalog' %}
+<h1>{{ 'Edit' if policy.key else 'Add' }} {{ 'a catalog' if catalog_kind else 'a storage location' }} policy</h1>
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+<p class="muted">Saving puts the policy in your draft. OPA gets it only when you Review &amp; Apply, after the checks (golden questions, self-grant, labels).</p>
+
+{% macro privilege_boxes(name, chosen, star=false) %}
+  <span style="display:flex;flex-wrap:wrap;gap:4px 8px">{% if star %}<label style="flex-direction:row"><input type="checkbox" name="{{ name }}" value="*" {{ 'checked' if '*' in chosen }}> * (all)</label>{% endif %}
+  {% for p in names.privileges %}<label style="flex-direction:row"><input type="checkbox" name="{{ name }}" value="{{ p }}" {{ 'checked' if p in chosen }}> {{ p }}</label>{% endfor %}</span>
+{% endmacro %}
+{% macro role_select(name, chosen, multiple=false, star=false) %}
+  <select name="{{ name }}" {{ 'multiple size=4' if multiple }}>{% if not multiple %}<option value="">— role —</option>{% endif %}
+    {% if star %}<option value="*" {{ 'selected' if '*' in chosen }}>* (everyone)</option>{% endif %}
+    {% for r in names.roles %}<option {{ 'selected' if (r in chosen if multiple else r == chosen) }}>{{ r }}</option>{% endfor %}</select>
+{% endmacro %}
+
+<form method="post" action="/ui/policies/save">
+  <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="kind" value="{{ policy.kind }}">
+  <input type="hidden" name="key" value="{{ policy.key }}"><input type="hidden" name="extra" value="{{ extra }}">
+
+  <fieldset><legend>Resource</legend>
+    {% if catalog_kind %}
+    <div class="inline" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+      <label>Catalogs (Unity Catalog)<select name="catalogs" multiple size="{{ [names.catalogs | length, 6] | min }}">
+        {% for c in names.catalogs %}<option {{ 'selected' if c in policy.catalogs }}>{{ c }}</option>{% endfor %}</select></label>
+      <label>or type catalogs<input name="catalogs_typed" placeholder="* for every catalog" value="{{ (policy.catalogs | reject('in', names.catalogs) | list) | join(', ') }}"></label>
+      <label>Schema<input name="schema" list="schemas" value="{{ policy.schema }}" placeholder="* for every schema">
+        <datalist id="schemas"><option value="*">{% for s in names.schemas %}<option value="{{ s }}">{% endfor %}</datalist></label>
+    </div>
+    <p class="muted">A policy covers every table of the schema (Unity Catalog asks per table; rights are kept per schema, doc 06).</p>
+    {% else %}
+    <label>Locations (buckets)<input name="locations" list="buckets" size="40" value="{{ policy.locations | join(', ') }}" placeholder="aml-lake">
+      <datalist id="buckets">{% for b in names.buckets %}<option value="{{ b }}">{% endfor %}</datalist></label>
+    {% endif %}
+  </fieldset>
+
+  <fieldset><legend>✅ Allow conditions</legend>
+    <table class="rowform"><tr><th>Role</th><th>Permissions</th><th>Valid from</th><th>Valid until</th></tr>
+      {% set allows = policy.allows + [{}] * extra %}
+      {% for a in allows %}
+      <tr><td>{{ role_select('allow-' ~ loop.index0 ~ '-role', a.role or '') }}</td>
+        <td>{{ privilege_boxes('allow-' ~ loop.index0 ~ '-privileges', a.privileges or []) }}</td>
+        <td><input name="allow-{{ loop.index0 }}-valid_from" value="{{ a.valid_from or '' }}" placeholder="yyyy-mm-dd" size="12"></td>
+        <td><input name="allow-{{ loop.index0 }}-valid_until" value="{{ a.valid_until or '' }}" placeholder="yyyy-mm-dd" size="12"></td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Leave the role empty to remove a row. A bare date means midnight in Hanoi (+07:00).</p>
+  </fieldset>
+
+  {% if catalog_kind %}
+  <fieldset><legend>⛔ Deny conditions</legend>
+    <table class="rowform"><tr><th>Roles</th><th>Except roles</th><th>Permissions</th><th>Name · why</th></tr>
+      {% set denies = policy.denies + [{}] * extra %}
+      {% for d in denies %}
+      <tr><td>{{ role_select('deny-' ~ loop.index0 ~ '-roles', d.roles or [], multiple=true, star=true) }}</td>
+        <td>{{ role_select('deny-' ~ loop.index0 ~ '-except_roles', d.except_roles or [], multiple=true) }}</td>
+        <td>{{ privilege_boxes('deny-' ~ loop.index0 ~ '-privileges', d.privileges or [], star=true) }}</td>
+        <td><input name="deny-{{ loop.index0 }}-name" value="{{ d.name or '' }}" placeholder="name (made if empty)" size="18"><br>
+            <input name="deny-{{ loop.index0 }}-why" value="{{ d.why or '' }}" placeholder="why" size="18" style="margin-top:4px"></td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">A deny beats every grant, unless the user holds one of the except roles. Select no role to remove a row.</p>
+  </fieldset>
+  {% endif %}
+
+  <div class="inline">
+    <button name="action" value="save">Save in draft</button>
+    <button name="action" value="more" class="light" style="background:#eef1f5;color:#1f5fa8" formnovalidate>+ More rows</button>
+    {% if policy.key %}<button name="action" value="delete" style="background:#b23b2e" formnovalidate>Delete policy</button>{% endif %}
+    <a href="/ui/policies?tab={{ policy.kind }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
