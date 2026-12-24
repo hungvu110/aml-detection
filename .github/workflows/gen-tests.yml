@@ -1,24 +1,86 @@
 name: gen-tests
-on: [push, pull_request]
+# The Python tests of the workspace, one parallel job per package (.github/scripts/gen_tests_matrix.py):
+#   - a pull request tests only the packages it changes, and those that depend on them; a pull request that changes only
+#     docs/, deploy/ or *.md tests nothing (the job `acceptance` still reports, so the check is always there);
+#   - a push to main tests every package, the safety net if a dependency of the matrix is missing.
+# Each job prints its 25 slowest tests (--durations), to see where the time goes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: gen-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  # AMLGentex pins scipy==1.14.0, which has wheels only up to Python 3.12. On a newer default interpreter uv
+  # builds scipy from source and fails (no OpenBLAS). 3.11 is also what the project is developed on.
+  UV_PYTHON: "3.11"
 jobs:
-  acceptance:
+  changes:
     runs-on: ubuntu-latest
-    env:
-      # AMLGentex pins scipy==1.14.0, which has wheels only up to Python 3.12. On a newer default interpreter uv
-      # builds scipy from source and fails (no OpenBLAS). 3.11 is also what the project is developed on.
-      UV_PYTHON: "3.11"
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tests of the package picker
+        run: cd .github/scripts && python3 -m unittest -q test_gen_tests_matrix
+      - id: pick
+        name: Which packages to test
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            matrix="$(git diff --name-only "$BASE"...HEAD | python3 .github/scripts/gen_tests_matrix.py)"
+          else
+            matrix="$(python3 .github/scripts/gen_tests_matrix.py --all)"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "packages to test: $matrix"
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    name: test (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - uses: actions/setup-java@v4   # Spark 3.5 (the tests of ingestion/) runs on Java 17 or 21; the runner's default is newer
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - if: matrix.java   # Spark 3.5 runs on Java 17 or 21; the runner's default is newer
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: AMLGentex checkout (not vendored; gitignored)
+      - if: matrix.amlgentex
+        name: AMLGentex checkout (not vendored; gitignored)
         run: git clone --depth 1 https://github.com/aidotse/AMLGentex.git AMLGentex && (cd AMLGentex && uv sync)
       - name: IBM HI-Small slice
         # dataset/ is gitignored; CI needs HI-Small files from your own storage. Without them the IBM-dependent
         # tests skip, and D1/D4/D5/D8/D9/D10/D12 only run where the files exist.
         run: echo "provide dataset/ibm/small/HI-Small_{Trans.csv,accounts.csv,Patterns.txt} here"
       - run: uv sync --all-packages --all-extras
-      - run: uv run pytest -q --cov=aml_common --cov=aml_datagen --cov=aml_serving --cov=aml_ingestion --cov=aml_governance --cov=aml_processing --cov=aml_access_console --cov-report=term-missing
+      - run: uv run pytest -q ${{ matrix.tests }} --cov=${{ matrix.cov }} --cov-report=term-missing --durations=25
+
+  # The one check to read: green when every test job passed, or when nothing needed testing.
+  acceptance:
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          TESTS: ${{ needs.test.result }}
+        run: |
+          echo "changes: $CHANGES, tests: $TESTS"
+          [ "$CHANGES" = "success" ] && { [ "$TESTS" = "success" ] || [ "$TESTS" = "skipped" ]; }
