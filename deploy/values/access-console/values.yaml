@@ -2,4 +2,4 @@
 image:
   # Written by .github/workflows/access-console-image.yml after each image build (sha-<7 chars of the commit>); the first
   # build on main replaces this placeholder. Do not edit by hand unless you are rolling back: put an older tag here and merge.
-  tag: sha-3ef6bfe
+  tag: sha-27c77a1
