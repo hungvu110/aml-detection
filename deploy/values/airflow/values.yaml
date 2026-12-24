@@ -7,6 +7,8 @@ airflow:
   # Written by the workflow airflow-image after each build.
   defaultAirflowTag: sha-72f9c2f
   executor: KubernetesExecutor # doc 08 s2: one pod per task, under the ServiceAccount of the identity of the DAG
+  # Old ReplicaSets kept per Deployment (the chart keeps 10): a rollback goes through Git and Argo CD.
+  revisionHistoryLimit: 3
   # The shared PostgreSQL of the platform holds the metadata (database `airflow`); no Redis.
   postgresql: {enabled: false}
   redis: {enabled: false}

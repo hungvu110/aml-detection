@@ -1,6 +1,7 @@
 # Chart defaults. Environment values live in deploy/values/serving/values.yaml, which also holds the image tag
 # that CI rewrites after every build.
 replicaCount: 1
+revisionHistoryLimit: 3      # old ReplicaSets kept for `kubectl rollout undo`; a real rollback goes through Git and Argo CD
 
 image:
   repository: ghcr.io/hungvu110/aml-serving
