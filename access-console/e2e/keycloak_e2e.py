@@ -7,7 +7,9 @@
   5. a new user analyst3 put into grp_analyst gets SELECT on silver from OPA within 90 s, and loses it when taken out
   6. the pages (phase 2b): admin1 signs in through Keycloak's own login form and sees the overview; analyst1 gets 403;
      the access check asks the real OPA
-  7. the editor (phase 3b): admin1 adds SELECT on aml_labels for svc-eval in a draft, the golden questions run with the
+  7. the lookup identity (phase 3c): the provisioner gives the service account of access-console its e-mail, which its
+     client-credentials token carries (Unity Catalog maps the token to its user by it)
+  8. the editor (phase 3b): admin1 adds SELECT on aml_labels for svc-eval in a draft, the golden questions run with the
      real opa binary, Apply makes v3 and OPA allows it; a grant to admin1's own role is refused (G3)
 
 Needs docker, the console installed and PG* of a throwaway database. Run from the repo root: python access-console/e2e/keycloak_e2e.py
@@ -15,6 +17,7 @@ Needs docker, the console installed and PG* of a throwaway database. Run from th
 
 from __future__ import annotations
 
+import base64
 import gzip
 import html
 import http.cookiejar
@@ -190,11 +193,20 @@ def main() -> int:
         prov.ensure_default_scopes(kc, "aml", uuid, spec["defaultClientScopes"])
         prov.ensure_mappers(kc, "aml", uuid, spec["protocolMappers"])
         prov.ensure_service_account_roles(kc, "aml", uuid, spec["serviceAccountRoles"])
+        prov.ensure_service_account_email(kc, "aml", uuid, spec["serviceAccountEmail"])
+        # The lookup identity of the Resources page (doc 14 s9): Unity Catalog maps this token to its user by the e-mail.
+        issued = json.loads(urllib.request.urlopen(f"{KC}/realms/aml/protocol/openid-connect/token", data=urllib.parse.urlencode({
+            "grant_type": "client_credentials", "client_id": "access-console", "client_secret": client_secret}).encode(),
+            timeout=10).read())
+        claims = json.loads(base64.urlsafe_b64decode(issued["access_token"].split(".")[1] + "=="))
+        if claims.get("email") != spec["serviceAccountEmail"]:
+            failures.append(f"the service account token of access-console has e-mail {claims.get('email')!r}")
+        print(f"lookup identity: the service account token of access-console carries {claims.get('email')}")
 
         policy_dir = tmp / "policy"   # what the chart mounts at /policy from the ConfigMap opa-policy
         policy_dir.mkdir()
         (policy_dir / "uc.rego").write_text((base.CHART / "files" / "uc.rego").read_text())
-        (policy_dir / "bootstrap.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "fixed_denies")}))
+        (policy_dir / "bootstrap.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "console_lookup", "fixed_denies")}))
         env = {**os.environ, "ACCESS_CONSOLE_SIGNING_KEY_FILE": str(tmp / "private_key.pem"),
                "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(base.CONSOLE_PORT),
                "ACCESS_CONSOLE_SEED_FILE": str(base.CHART / "files" / "data.json"),

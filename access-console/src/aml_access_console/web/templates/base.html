@@ -32,6 +32,16 @@
   label { font-size: 12.5px; color: #555; display: flex; flex-direction: column; gap: 3px; }
   input, select { padding: 5px 7px; border: 1px solid #bbb; border-radius: 5px; font-size: 13px; }
   textarea { padding: 5px 7px; border: 1px solid #bbb; border-radius: 5px; font-size: 13px; font-family: inherit; }
+  .chip { display: inline-block; border-radius: 10px; padding: 1px 8px; margin: 1px 2px; font-size: 12px; background: #e6f4ee; color: #0f6b52; border: 1px solid #b9dfcf; }
+  .chip.off { background: #f3f4f6; color: #aaa; border-color: #e5e7eb; }
+  .chip.deny { background: #fbe9e7; color: #b23b2e; border-color: #efc2bb; }
+  .split { display: flex; gap: 18px; align-items: flex-start; }
+  .tree { width: 330px; flex: none; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; max-height: 78vh; overflow: auto; }
+  .tree details { margin-left: 10px; } .tree summary { cursor: pointer; padding: 2px 0; }
+  .tree a { text-decoration: none; color: #1f5fa8; } .tree a.on { font-weight: bold; background: #dbe7f6; border-radius: 4px; padding: 0 4px; }
+  .tree .leaf { margin-left: 26px; padding: 1px 0; }
+  .crumb { color: #666; margin-bottom: 6px; } .crumb a { color: #1f5fa8; }
+  td > b { white-space: nowrap; }
   button[disabled] { background: #999; cursor: not-allowed; }
   button { padding: 6px 14px; border: 0; border-radius: 6px; background: #1f5fa8; color: #fff; font-weight: bold; cursor: pointer; }
 </style>
@@ -47,6 +57,7 @@
   <nav>
     <a href="/ui" class="{{ 'on' if page == 'overview.html' }}">Overview</a>
     <a href="/ui/users" class="{{ 'on' if page == 'users.html' }}">Users &amp; groups</a>
+    <a href="/ui/resources" class="{{ 'on' if page == 'resources.html' }}">Resources</a>
     <a href="/ui/policies" class="{{ 'on' if page == 'policies.html' }}">Policies</a>
     <a href="/ui/history" class="{{ 'on' if page == 'history.html' }}">History</a>
     <a href="/ui/check" class="{{ 'on' if page == 'check.html' }}">Access check</a>

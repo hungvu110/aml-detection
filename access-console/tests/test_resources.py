@@ -1,0 +1,212 @@
+"""The Resources page (web/resources.py): the tree read from Unity Catalog as the lookup identity, who may do what, the page."""
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import urllib.parse
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from aml_access_console import policy
+from aml_access_console.app import create_app
+from aml_access_console.web import resources
+from aml_access_console.web.oidc import Oidc
+from aml_access_console.web.ui import UiSettings
+
+REPO = Path(__file__).resolve().parents[2]
+OPA_CHART = REPO / "deploy" / "helm" / "opa"
+_spec = importlib.util.spec_from_file_location("access_console_test_ui_r", Path(__file__).with_name("test_ui.py"))
+_test_ui = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_test_ui)
+
+
+class FakeUnityCatalog:
+    """Keycloak's token endpoint and the three list calls of UC, with catalogs that come in two pages."""
+
+    def __init__(self):
+        self.calls, self.down = [], False
+        self.catalogs = [[{"name": "aml_labels"}, {"name": "aml_ibm", "comment": "IBM"}], [{"name": "aml_shared"}]]
+        self.schemas = {"aml_ibm": [{"name": "gold"}, {"name": "bronze"}], "aml_labels": [{"name": "ibm"}], "aml_shared": []}
+        self.tables = {("aml_ibm", "gold"): [{"name": "alert", "table_type": "EXTERNAL", "data_source_format": "DELTA"}],
+                       ("aml_labels", "ibm"): [{"name": "txn_label"}]}
+
+    def __call__(self, method, url, token=None, form=None, timeout=10):
+        self.calls.append((method, url, token, form))
+        if self.down:
+            raise resources.CatalogUnavailable("unitycatalog did not answer")
+        parts = urllib.parse.urlsplit(url)
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        if url.endswith("/token"):
+            return {"access_token": "kc-token"}
+        if parts.path.endswith("/auth/tokens"):
+            assert form["subject_token"] == "kc-token"
+            return {"access_token": "uc-token"}
+        assert token == "uc-token" and query["include_browse"] == "true"
+        if parts.path.endswith("/catalogs"):
+            page = int(query.get("page_token", "0"))
+            return {"catalogs": self.catalogs[page], **({"next_page_token": "1"} if page == 0 else {})}
+        if parts.path.endswith("/schemas"):
+            return {"schemas": self.schemas[query["catalog_name"]]}
+        return {"tables": self.tables.get((query["catalog_name"], query["schema_name"]), [])}
+
+
+def reader(fake):
+    return resources.UnityCatalogReader("http://uc:8080", "http://kc:8080/realms/aml/protocol/openid-connect/token",
+                                        "access-console", "s" * 32, call=fake)
+
+
+def test_the_tree_is_read_as_the_lookup_identity_with_every_page_and_include_browse():
+    fake = FakeUnityCatalog()
+    tree = reader(fake).tree()
+    assert [c["name"] for c in tree.catalogs] == ["aml_ibm", "aml_labels", "aml_shared"]
+    assert [s["name"] for s in tree.find("aml_ibm")["schemas"]] == ["bronze", "gold"]
+    assert tree.find("aml_ibm", "gold", "alert") == {"name": "alert", "type": "EXTERNAL", "format": "DELTA"}
+    assert tree.counts == {"catalogs": 3, "schemas": 3, "tables": 2}
+    first = fake.calls[0]
+    assert first[3]["grant_type"] == "client_credentials" and first[3]["client_id"] == "access-console"
+
+
+def test_the_tree_is_kept_and_read_again_only_when_old_or_asked():
+    fake = FakeUnityCatalog()
+    cache = resources.TreeCache(reader(fake))
+    cache.get({})
+    calls = len(fake.calls)
+    cache.get({})
+    assert len(fake.calls) == calls
+    cache.get({}, refresh=True)
+    assert len(fake.calls) == 2 * calls
+
+
+def test_when_unity_catalog_is_down_the_last_tree_or_the_names_of_the_policy_are_shown(seed):
+    fake = FakeUnityCatalog()
+    fake.down = True
+    data = {**policy.from_seed(seed).bundle_data(), "fixed_denies": seed["fixed_denies"]}
+    fallback = resources.TreeCache(reader(fake)).get(data)
+    assert fallback.source == "policy" and "did not answer" in fallback.error
+    assert "aml_labels" in [c["name"] for c in fallback.catalogs] and fallback.counts["tables"] == 0
+    assert "uc-token" not in fallback.error and "s" * 32 not in fallback.error
+
+    fake.down = False
+    cache = resources.TreeCache(reader(fake))
+    cache.get(data)
+    fake.down = True
+    kept = cache.get(data, refresh=True)
+    assert kept.source == "unity-catalog" and kept.error and kept.counts["tables"] == 2
+
+
+def test_the_finder_keeps_the_parents_of_what_matches():
+    tree = reader(FakeUnityCatalog()).tree()
+    found = resources.filter_tree(tree.catalogs, "LABEL")
+    assert [c["name"] for c in found] == ["aml_labels"]
+    only_table = resources.filter_tree(tree.catalogs, "alert")
+    assert [(c["name"], [s["name"] for s in c["schemas"]]) for c in only_table] == [("aml_ibm", ["gold"])]
+
+
+def test_the_policies_of_a_node_include_the_fixed_denies_of_git(seed):
+    data = policy.from_seed(seed).bundle_data()
+    covering = resources.covering(data, seed["fixed_denies"], "aml_labels", "ibm")
+    assert {g["role"] for g in covering["grants"]} >= {"svc-pipeline", "analyst"}
+    assert {d["name"] for d in covering["denies"] if d["fixed"]} >= {"labels-read", "labels-write", "investigator"}
+    assert "bronze" not in {d["name"] for d in covering["denies"]}
+
+
+def _opa():
+    return os.environ.get("ACCESS_CONSOLE_TEST_OPA") or shutil.which("opa")
+
+
+def _policy_dir(path: Path, seed: dict) -> Path:
+    """What the chart mounts at /policy: uc.rego and bootstrap.json (the parts of data.json that stay in Git)."""
+    path.mkdir(exist_ok=True)
+    shutil.copyfile(OPA_CHART / "files" / "uc.rego", path / "uc.rego")
+    (path / "bootstrap.json").write_text(json.dumps({k: seed[k] for k in policy.GIT_ONLY}))
+    return path
+
+
+@pytest.fixture
+def matrix(tmp_path, seed):
+    opa = _opa()
+    if not opa:
+        pytest.skip("no opa binary (ACCESS_CONSOLE_TEST_OPA)")
+    return resources.OpaMatrix(opa, _policy_dir(tmp_path / "policy", seed))
+
+
+def test_the_real_rego_says_who_may_do_what_on_the_labels(matrix, seed):
+    data = policy.from_seed(seed).bundle_data()
+    result = resources.effective(matrix, data, seed["roles"], "table", "aml_labels", "ibm", "txn_label")
+    rights = {r["role"]: {p for p, ok in r["allowed"].items() if ok} for r in result.roles}
+    assert rights["svc-pipeline"] == {"SELECT", "MODIFY"} and rights["svc-detect"] == set()
+    assert rights["admin"] == {"BROWSE"} and rights["analyst"] == {"SELECT"}
+    assert any(result.roles[0]["allowed"].values()) and not any(result.roles[-1]["allowed"].values())
+
+
+def test_a_schema_node_shows_what_its_tables_allow(matrix, seed):
+    data = policy.from_seed(seed).bundle_data()
+    rights = {r["role"]: r["allowed"] for r in
+              resources.effective(matrix, data, seed["roles"], "schema", "aml_ibm", "bronze").roles}
+    assert rights["svc-pipeline"]["SELECT"] and rights["svc-pipeline"]["MODIFY"]
+    assert not rights["analyst"]["SELECT"]  # the fixed deny bronze
+
+
+def test_without_opa_the_rights_say_so():
+    result = resources.effective(None, {"roles": {}}, {}, "catalog", "aml_ibm")
+    assert result.error and result.roles == []
+
+
+@pytest.fixture
+def page(store, seed, keypair, tmp_path):
+    content = policy.from_seed(seed)
+    store.add_version(content, "seed", "version 1", None)
+    from cryptography.hazmat.primitives import serialization
+    public = serialization.load_pem_public_key(keypair[1])
+    kc = _test_ui.FakeKeycloak(keypair[0])
+    fake = FakeUnityCatalog()
+    asked = []
+
+    def matrix(data, level, catalog, schema="", table=""):
+        asked.append((level, catalog, schema, table))
+        return {"svc-pipeline": {"SELECT", "MODIFY"}, "admin": {"BROWSE"}}
+
+    settings = UiSettings(oidc=Oidc(_test_ui.CONFIG, post_form=kc.post_form, signing_key=lambda token: public),
+                          session_key="k" * 32, cookie_secure=False, ask_opa=lambda *a: True,
+                          tree=resources.TreeCache(reader(fake)), matrix=matrix,
+                          policy_dir=_policy_dir(tmp_path / "policy", seed))
+    client = TestClient(create_app(store, keypair[0], "tok", ui=settings), base_url="https://testserver")
+    return client, kc, fake, asked
+
+
+def test_an_auditor_sees_the_tree_and_who_may_do_what_on_a_table(page):
+    client, kc, fake, asked = page
+    kc.groups = ["grp_auditor"]
+    _test_ui.sign_in(client, kc)
+    home = client.get("/ui/resources")
+    assert home.status_code == 200 and "aml_ibm" in home.text and "3 catalogs" in home.text
+    node = client.get("/ui/resources?catalog=aml_labels&schema=ibm&table=txn_label")
+    assert node.status_code == 200 and asked == [("table", "aml_labels", "ibm", "txn_label")]
+    assert re.search(r"<b>svc-pipeline</b>.*?✓.*?✓", node.text, re.S)
+    assert "Change these in a draft" not in node.text  # an auditor reads only
+
+
+def test_the_fixed_denies_of_git_are_marked_on_a_node(page):
+    client, kc, *_ = page
+    _test_ui.sign_in(client, kc)
+    node = client.get("/ui/resources?catalog=aml_labels&schema=ibm").text
+    assert "labels-read" in node and "🔒 Git" in node and "Change these in a draft" in node
+
+
+def test_a_node_that_unity_catalog_does_not_know_is_marked(page):
+    client, kc, *_ = page
+    _test_ui.sign_in(client, kc)
+    response = client.get("/ui/resources?catalog=aml_nowhere")
+    assert response.status_code == 200 and "not in Unity Catalog" in response.text
+
+
+def test_when_unity_catalog_is_down_the_page_says_so_and_shows_the_policy_names(page):
+    client, kc, fake, _ = page
+    fake.down = True
+    _test_ui.sign_in(client, kc)
+    response = client.get("/ui/resources?q=labels")
+    assert "could not be read" in response.text and "aml_labels" in response.text

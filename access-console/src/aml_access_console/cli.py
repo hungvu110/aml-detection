@@ -28,6 +28,8 @@ Configuration (environment):
   ACCESS_CONSOLE_OPA_BINARY                          the opa that runs the golden questions of a draft (G1): /usr/local/bin/opa
   ACCESS_CONSOLE_POLICY_DIR                          uc.rego and bootstrap.json of the ConfigMap opa-policy: /policy
   ACCESS_CONSOLE_GOLDEN_DIR                          golden.json and golden_test.rego (in the image): /app/golden
+  ACCESS_CONSOLE_UC_URL                              Unity Catalog, read by the Resources page as the lookup identity:
+                                                     http://unitycatalog-server.aml.svc.cluster.local:8080
 """
 
 from __future__ import annotations
@@ -119,23 +121,29 @@ def _ui_settings():
         return None
     from aml_access_console.web.checks import OpaGolden
     from aml_access_console.web.oidc import Oidc, OidcConfig
+    from aml_access_console.web.resources import OpaMatrix, TreeCache, UnityCatalogReader
     from aml_access_console.web.ui import UiSettings
 
     public = public.rstrip("/")
+    keycloak, realm = os.environ["ACCESS_CONSOLE_KEYCLOAK_URL"], os.environ.get("ACCESS_CONSOLE_KEYCLOAK_REALM", "aml")
+    client_id = os.environ.get("ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID", "access-console")
+    client_secret = Path(os.environ["ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE"]).read_text().strip()
     config = OidcConfig(
-        issuer=os.environ["ACCESS_CONSOLE_OIDC_ISSUER"].rstrip("/"),
-        internal_url=os.environ["ACCESS_CONSOLE_KEYCLOAK_URL"],
-        realm=os.environ.get("ACCESS_CONSOLE_KEYCLOAK_REALM", "aml"),
-        client_id=os.environ.get("ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID", "access-console"),
-        client_secret=Path(os.environ["ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE"]).read_text().strip(),
+        issuer=os.environ["ACCESS_CONSOLE_OIDC_ISSUER"].rstrip("/"), internal_url=keycloak, realm=realm,
+        client_id=client_id, client_secret=client_secret,
         redirect_uri=f"{public}/auth/callback", after_logout=f"{public}/ui")
+    opa = os.environ.get("ACCESS_CONSOLE_OPA_BINARY", "/usr/local/bin/opa")
+    policy_dir = Path(os.environ.get("ACCESS_CONSOLE_POLICY_DIR", "/policy"))
+    uc_url = os.environ.get("ACCESS_CONSOLE_UC_URL")
+    # The Resources page reads Unity Catalog as the service account of this same client: the lookup identity (doc 14 s9).
+    reader = UnityCatalogReader(uc_url, f"{keycloak.rstrip('/')}/realms/{realm}/protocol/openid-connect/token",
+                                client_id, client_secret) if uc_url else None
     return UiSettings(oidc=Oidc(config),
                       session_key=Path(os.environ["ACCESS_CONSOLE_SESSION_KEY_FILE"]).read_text().strip(),
                       cookie_secure=os.environ.get("ACCESS_CONSOLE_COOKIE_SECURE", "true").lower() != "false",
                       ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")),
-                      golden=OpaGolden(os.environ.get("ACCESS_CONSOLE_OPA_BINARY", "/usr/local/bin/opa"),
-                                       Path(os.environ.get("ACCESS_CONSOLE_POLICY_DIR", "/policy")),
-                                       Path(os.environ.get("ACCESS_CONSOLE_GOLDEN_DIR", "/app/golden"))))
+                      golden=OpaGolden(opa, policy_dir, Path(os.environ.get("ACCESS_CONSOLE_GOLDEN_DIR", "/app/golden"))),
+                      tree=TreeCache(reader), matrix=OpaMatrix(opa, policy_dir), policy_dir=policy_dir)
 
 
 def _serve(store: Store) -> None:

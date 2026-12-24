@@ -107,7 +107,7 @@ def prepare(tmp: Path, seed: dict, public: bytes, token: str) -> None:
     (tmp / "before" / "data.json").write_text(json.dumps(seed))
     for name, key in (("after", public), ("wrong-key", keypair()[1])):
         # what the chart's bootstrap.json holds: the parts of data.json that stay in Git
-        (tmp / name / "boot.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "fixed_denies")}))
+        (tmp / name / "boot.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "console_lookup", "fixed_denies")}))
         (tmp / name / "bundle.yaml").write_text((CHART / "files" / "bundle.yaml").read_text())
         (tmp / name / "public_key.pem").write_bytes(key)
         (tmp / name / "token").write_text(token)

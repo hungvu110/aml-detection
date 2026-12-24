@@ -17,9 +17,6 @@ G5  a change that touches aml_labels warns in red, needs a reason, and is counte
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,13 +24,14 @@ from typing import Callable
 
 from aml_access_console.policy import PolicyContent
 from aml_access_console.web import views
+from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 
 SENSITIVE_CATALOGS = {"aml_labels", "*"}
 MAX_MOMENTS = 20   # now and the next 19 dates of the draft: each is one `opa eval` of about 10 ms
 
 
-class GoldenUnavailable(Exception):
-    """The golden questions could not be run (no opa binary, no Rego mounted): Apply stays blocked."""
+# The golden questions could not be run (no opa binary, no Rego mounted): Apply stays blocked.
+GoldenUnavailable = OpaUnavailable
 
 
 @dataclass
@@ -61,26 +59,15 @@ class OpaGolden:
         self.opa, self.rego_dir, self.golden_dir, self.timeout = opa, rego_dir, golden_dir, timeout
 
     def __call__(self, bundle_data: dict) -> tuple[int, list[str]]:
-        files = {"uc.rego": self.rego_dir, "bootstrap.json": self.rego_dir,
-                 "golden.json": self.golden_dir, "golden_test.rego": self.golden_dir}
-        missing = [f"{folder}/{name}" for name, folder in files.items() if not (folder / name).is_file()]
-        if missing or shutil.which(self.opa) is None and not Path(self.opa).is_file():
-            raise GoldenUnavailable(f"cannot run the golden questions: missing {missing or [self.opa]}")
-        with tempfile.TemporaryDirectory(prefix="golden-") as work:
-            for name, folder in files.items():
-                shutil.copyfile(folder / name, Path(work) / name)
-            (Path(work) / "draft.json").write_text(json.dumps(bundle_data))
-            total = len(json.loads((Path(work) / "golden.json").read_text())["golden_questions"])
-            try:
-                done = subprocess.run([self.opa, "eval", "--format", "json", "--data", work, "data.aml.golden_test.wrong"],
-                                      capture_output=True, text=True, timeout=self.timeout, check=False)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                raise GoldenUnavailable(f"opa eval failed: {error}") from error
-            if done.returncode != 0:
-                raise GoldenUnavailable(f"opa eval failed: {done.stderr.strip()[:300]}")
-            result = json.loads(done.stdout).get("result") or []
-            wrong = result[0]["expressions"][0]["value"] if result else []
-        return total, sorted(wrong)
+        golden = self.golden_dir / "golden.json"
+        files = {"uc.rego": self.rego_dir / "uc.rego", "bootstrap.json": self.rego_dir / "bootstrap.json",
+                 "golden.json": golden, "golden_test.rego": self.golden_dir / "golden_test.rego",
+                 "draft.json": json.dumps(bundle_data)}
+        try:
+            wrong = evaluate(self.opa, files, "data.aml.golden_test.wrong", self.timeout) or []
+        except OpaUnavailable as error:
+            raise GoldenUnavailable(f"cannot run the golden questions: {error}") from error
+        return len(json.loads(golden.read_text())["golden_questions"]), sorted(wrong)
 
 
 def _touches_labels(entry: dict) -> bool:

@@ -140,3 +140,26 @@ test_svc_pipeline_reads_and_writes_the_label_tables if {
 test_svc_detect_still_cannot_read_the_label_tables if not ask("svc-detect@aml.local", "SELECT", table("aml_labels", "ibm", "txn_label"))
 
 test_svc_detect_still_cannot_write_the_quality_results if not ask("svc-detect@aml.local", "MODIFY", table("aml_analysis", "dq", "dq_result"))
+
+# The console's lookup identity (doc 14 s9) finds every name, through any deny, and nothing more.
+test_the_console_lookup_browses_every_catalog_schema_and_table if {
+	ask("access-console@aml.local", "BROWSE", catalog("aml_labels"))
+	ask("access-console@aml.local", "BROWSE", schema("aml_ibm", "bronze"))
+	ask("access-console@aml.local", "BROWSE", table("aml_amlgentex", "bronze", "tx_log"))
+}
+
+test_the_console_lookup_reads_and_uses_nothing if {
+	not ask("access-console@aml.local", "SELECT", table("aml_ibm", "gold", "alert"))
+	not ask("access-console@aml.local", "READ_METADATA", table("aml_ibm", "gold", "alert"))
+	not ask("access-console@aml.local", "USE_CATALOG", catalog("aml_ibm"))
+	not ask("access-console@aml.local", "USE_SCHEMA", schema("aml_ibm", "gold"))
+	not ask("access-console@aml.local", "MODIFY", table("aml_labels", "ibm", "txn_label"))
+	not ask("access-console@aml.local", "BROWSE", {"id": "m", "type": "METASTORE", "name": "metastore", "parents": []})
+	not ask("access-console@aml.local", "CREATE_EXTERNAL_TABLE", {"id": "e", "type": "EXTERNAL_LOCATION", "name": "aml-lake", "parents": []})
+}
+
+test_the_console_lookup_is_not_hidden_by_a_deny_for_everyone if {
+	ask("access-console@aml.local", "BROWSE", catalog("aml_ibm")) with data.denies as [
+		{"name": "all", "roles": ["*"], "catalogs": ["*"], "schema": "*", "privileges": ["*"]},
+	]
+}

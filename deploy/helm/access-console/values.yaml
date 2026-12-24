@@ -54,6 +54,9 @@ ui:
   tlsSecret: aml-local-tls                        # the wildcard *.aml.localhost of deploy/scripts/create-tls.sh
   oidcIssuer: https://keycloak.platform.localhost/realms/aml   # as in the tokens, and as the browser reaches it
   opaUrl: http://opa.aml.svc:8181                 # the access check asks this OPA the question of Unity Catalog
+  # The Resources page lists catalogs, schemas and tables here, as the lookup identity access-console@aml.local (the service
+  # account of the client access-console), which uc.rego lets BROWSE names only (data.console_lookup, in Git).
+  unityCatalogUrl: http://unitycatalog-server.aml.svc.cluster.local:8080
   sessionSecret: access-console-session           # key `session-key`, made by the secrets Job
 
 # Version 1 comes from data.json of the ConfigMap opa-policy (deploy/helm/opa), when the console has no version yet.

@@ -54,6 +54,7 @@ spec:
             - { name: ACCESS_CONSOLE_OPA_URL, value: {{ .Values.ui.opaUrl | quote }} }
             - { name: ACCESS_CONSOLE_POLICY_DIR, value: /policy }      # uc.rego and bootstrap.json for the golden questions (G1)
             - { name: ACCESS_CONSOLE_GOLDEN_DIR, value: /app/golden }  # in the image (access-console/Dockerfile)
+            - { name: ACCESS_CONSOLE_UC_URL, value: {{ .Values.ui.unityCatalogUrl | quote }} }  # Resources page (lookup identity)
             {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }

@@ -34,6 +34,7 @@ class FakeKeycloak:
         self.scopes = [{"id": "s-basic", "name": "basic"}, {"id": "s-admin", "name": "kc-admin-api"}]
         self.client_scopes: dict[str, list[str]] = {}
         self.mappers: dict[str, list[dict]] = {}
+        self.users: dict[str, dict] = {}
         self.calls = []
 
     def call(self, method, path, body=None, form=None):
@@ -67,7 +68,12 @@ class FakeKeycloak:
             self.clients[parts[1]] = {**body, "id": parts[1]}
             return None
         if parts[0] == "clients" and parts[2:] == ["service-account-user"]:
-            return {"id": f"sa-{parts[1]}", "username": f"service-account-{self.clients[parts[1]]['clientId']}"}
+            user = self.users.setdefault(f"sa-{parts[1]}", {
+                "id": f"sa-{parts[1]}", "username": f"service-account-{self.clients[parts[1]]['clientId']}", "enabled": True})
+            return dict(user)
+        if parts[0] == "users" and len(parts) == 2 and method == "PUT":
+            self.users[parts[1]] = dict(body)
+            return None
         if parts[0] == "clients" and parts[2] == "roles":
             return self.roles[parts[3]]
         if parts[0] == "users" and parts[2:4] == ["role-mappings", "clients"]:
@@ -157,3 +163,15 @@ def test_a_mapper_is_added_once_then_updated_when_its_config_changes(module):
     changed = {**GROUPS, "config": {**GROUPS["config"], "full.path": True}}
     module.ensure_mappers(kc, "aml", uuid, [changed])
     assert len(kc.mappers[uuid]) == 1 and kc.mappers[uuid][0]["config"]["full.path"] == "true"
+
+
+def test_the_service_account_gets_its_email_once_and_keeps_its_other_fields(module):
+    kc = FakeKeycloak()
+    uuid = _run(module, kc)
+    module.ensure_service_account_email(kc, "aml", uuid, "access-console@aml.local")
+    user = kc.users[f"sa-{uuid}"]
+    assert user["email"] == "access-console@aml.local" and user["emailVerified"] is True
+    assert user["username"] == "service-account-access-console" and user["enabled"] is True
+    puts = len([c for c in kc.calls if c[0] == "PUT" and "/users/" in c[1]])
+    module.ensure_service_account_email(kc, "aml", uuid, "access-console@aml.local")
+    assert len([c for c in kc.calls if c[0] == "PUT" and "/users/" in c[1]]) == puts == 1

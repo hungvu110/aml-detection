@@ -18,3 +18,6 @@ provisionClients:
         config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
     serviceAccountRoles:
       realm-management: [view-users, query-groups, view-clients]
+    # Its e-mail is the console's lookup identity in Unity Catalog (registered user, deploy/values/unity-catalog/values.yaml):
+    # uc.rego gives it BROWSE only, to list catalogs, schemas and tables for the Resources page (doc 14 s9).
+    serviceAccountEmail: access-console@aml.local

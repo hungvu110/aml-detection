@@ -32,6 +32,9 @@ auth:
     - { name: svc-metadata, email: svc-metadata@aml.local }
     - { name: svc-history, email: svc-history@aml.local }
     - { name: svc-schema, email: svc-schema@aml.local }
+    # The lookup identity of the AML Access Console (service account of the Keycloak client access-console): BROWSE only, in
+    # uc.rego (data.console_lookup), to list the names for its Resources page (doc 14 s9).
+    - { name: access-console, email: access-console@aml.local }
 
 server:
   db:

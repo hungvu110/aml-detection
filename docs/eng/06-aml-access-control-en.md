@@ -146,6 +146,8 @@ Notes:
 
 `svc-metadata` has no cell: it only reads metadata through the UC OSS API and the `aml_analysis.dq` table (C6), reads no data table, and writes only to DataHub. `validator` records validation outcomes in `model_gov` through its `transition` function, using a small app or `psql`; reports go to the `aml-evidence` bucket. `svc-history` has no cell either: it reads only the Spark event logs in `aml-sparklogs`, which belong to no data zone, and writes nothing.
 
+The AML Access Console has a Unity Catalog identity of its own, `access-console@aml.local` (the service account of its Keycloak client), which is not a role and has no cell either: `uc.rego` lets it BROWSE the names of catalogs, schemas and tables, for the console's Resources page, and nothing else. It is set in Git (`data.console_lookup`, next to `bootstrap_admin`), so the console cannot widen it (document 14, section 9).
+
 The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. The two conditions are not equally hard. Labels are blocked at MinIO (403, no way around it). The name column is masked by the Spark extension following OPA's decision, and since `svc-detect`'s job is hand-written Spark code, this layer is a soft barrier: the job's Spark session can disable the extension itself (see 6.4). To make it as hard as labels the table would have to be split into `account_pii`; you chose to keep the table (D2), so this is an accepted risk. An automated test must check both on every run.
 
 ### 4.3 Separation-of-duties and four-eyes rules

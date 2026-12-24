@@ -4,6 +4,7 @@
 /ui/users      each role: its source in Keycloak and its members; the groups no role reads; Sync now (admins)
 /ui/policies   the grants, location grants and denies of the live version, with filters; the dated grants that end soon
 /ui/history    the versions and the events (import, sync, apply), the diff between two versions, Restore (admins)
+/ui/resources  the tree of Unity Catalog (read as the lookup identity) and who may do what on each node (web/resources.py)
 /ui/check      ask the real OPA: may this user do this on that resource
 /ui/draft      the editor (admins): web/editor.py
 /auth/login, /auth/callback, /auth/logout
@@ -27,10 +28,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
+from aml_access_console.web import resources as uc_tree
 from aml_access_console.web import views
-from aml_access_console.web.checks import GoldenUnavailable
+from aml_access_console.web.checks import GoldenUnavailable, membership_roles
 from aml_access_console.web.editor import mount_editor
 from aml_access_console.web.oidc import Oidc, SignInError, new_login
+from aml_access_console.web.resources import TreeCache
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 SESSION_HOURS = 8
@@ -51,6 +54,9 @@ class UiSettings:
     # bundle data -> (questions, the `why` of those answered wrong): G1. Not set: Apply stays blocked (fails closed).
     golden: Callable[[dict], tuple[int, list[str]]] = field(default=_no_golden)
     privileges: list[str] = field(default_factory=lambda: list(PRIVILEGES))
+    tree: TreeCache = field(default_factory=lambda: TreeCache(None))   # the Resources page; no reader: names of the policy
+    matrix: Callable | None = None      # resources.OpaMatrix: who may do what on a node, asked of the real Rego
+    policy_dir: Path | None = None      # uc.rego and bootstrap.json (the fixed denies shown on the Resources page)
 
 
 def _local(path: str | None) -> str:
@@ -186,6 +192,31 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                 diff = {"a": a, "b": b, **views.diff_versions(old.content, new.content)}
         return render(request, "history.html", user, versions=versions, events=store.list_events(100), diff=diff,
                       applied=applied)
+
+    @app.get("/ui/resources", response_class=HTMLResponse)
+    def resources_page(request: Request, catalog: str = "", schema: str = "", table: str = "", q: str = "",
+                       refresh: bool = False) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        live = store.live()
+        data = live.content.bundle_data() if live else {"roles": {}, "grants": [], "location_grants": [], "denies": []}
+        fixed = uc_tree.read_fixed_denies(settings.policy_dir) if settings.policy_dir else []
+        tree = settings.tree.get({**data, "fixed_denies": fixed}, refresh=refresh)
+        node, level = None, ""
+        if catalog:
+            level = "table" if table else "schema" if schema else "catalog"
+            node = tree.find(catalog, schema, table) or {"name": table or schema or catalog, "missing": True}
+        detail = None
+        if node is not None and live is not None:
+            snapshot = store.latest_snapshot() if live.content.role_sources else None
+            members = membership_roles(live.content, snapshot.membership if snapshot else {})
+            detail = {"level": level, "node": node,
+                      "effective": uc_tree.effective(settings.matrix, data, members, level, catalog, schema, table),
+                      "covering": uc_tree.covering(data, fixed, catalog, schema)}
+        return render(request, "resources.html", user, tree=tree, catalogs=uc_tree.filter_tree(tree.catalogs, q), q=q,
+                      chosen={"catalog": catalog, "schema": schema, "table": table}, detail=detail,
+                      age=views.age(time.time() - tree.fetched_at))
 
     @app.get("/ui/check", response_class=HTMLResponse)
     def check(request: Request, principal: str = "", privilege: str = "SELECT", catalog: str = "", schema: str = "",
