@@ -1,6 +1,6 @@
 """End-to-end check of phase 1 (doc 14 s14): a real OPA fed by the console answers every golden question as before.
 
-  1. import deploy/helm/opa/files/data.json into Postgres as version 1 and start `aml-access-console serve`
+  1. start `aml-access-console serve` with the seed data.json, as the chart does: it creates the tables and imports version 1
   2. OPA "before": uc.rego, authz.rego and the full data.json, as the cluster runs today
   3. OPA "after":  uc.rego, authz.rego, only bootstrap_admin, and files/bundle.yaml (the chart's config) pulling the bundle
   4. OPA "wrong key": the same, with a public key that did not sign the bundle: it must never activate it
@@ -143,9 +143,8 @@ def main() -> int:
     prepare(tmp, seed, public, token)
 
     env = {**os.environ, "ACCESS_CONSOLE_SIGNING_KEY_FILE": str(tmp / "private_key.pem"),
-           "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(CONSOLE_PORT)}
-    imported = run("aml-access-console", "import", "--actor", "e2e", "--reason", "phase 1 check", input=json.dumps(seed), env=env)
-    print(imported.stdout.strip())
+           "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(CONSOLE_PORT),
+           "ACCESS_CONSOLE_SEED_FILE": str(CHART / "files" / "data.json")}
     console = subprocess.Popen(["aml-access-console", "serve"], env=env)
     bundle_args = [
         "--config-file=/w/bundle.yaml", "--set-file=keys.console.key=/w/public_key.pem",
@@ -154,7 +153,8 @@ def main() -> int:
         "--set=persistence_directory=/tmp/opa",
     ]
     try:
-        wait("the console", lambda: http(f"http://127.0.0.1:{CONSOLE_PORT}/readyz")[0] == 200)
+        wait("the console to import the seed", lambda: http(f"http://127.0.0.1:{CONSOLE_PORT}/readyz")[0] == 200)
+        print(run("aml-access-console", "live", env=env).stdout.strip())
         start_opa("before", tmp / "before", ["uc.rego", "authz.rego", "data.json"], [])
         start_opa("after", tmp / "after", ["uc.rego", "authz.rego", "boot.json"], bundle_args)
         start_opa("wrong-key", tmp / "wrong-key", ["uc.rego", "authz.rego", "boot.json"], bundle_args)

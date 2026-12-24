@@ -9,6 +9,15 @@ image:
 # directory is empty, so a database added later is not created by editing this list: create it by hand with psql.
 databases: [keycloak]
 
+# Databases added after the first start, made by the provisioner Job (templates/provisioner.yaml) after every sync, without
+# touching the StatefulSet. One role of the same name owns each; its password is read from a Secret of the owning application.
+#   - name: aml_access
+#     connectionLimit: 5
+#     password: { namespace: aml, secret: access-console-db, key: password }
+provision: []
+provisioner:
+  pythonImage: python:3.12-alpine     # the init container that reads the passwords (standard library only)
+
 adminSecret:
   name: postgres-admin        # Secret made by deploy/scripts/create-secrets.sh
   key: password               # password of the superuser `postgres`

@@ -1,3 +1,10 @@
 # Environment values for the chart deploy/helm/postgres (deployed by deploy/argocd/apps/postgres.yaml).
 # Defaults are in the chart; nothing differs here yet. Add a database to `databases` only before the first start (see the chart).
 databases: [keycloak, unitycatalog, airflow]
+
+# Made after the first start by the provisioner Job of the chart (no psql by hand); the owning chart makes the Secret and
+# lets the ServiceAccount postgres-provisioner read it.
+provision:
+  - name: aml_access                   # AML Access Console (doc 14), deploy/helm/access-console
+    connectionLimit: 5
+    password: { namespace: aml, secret: access-console-db, key: password }

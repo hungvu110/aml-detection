@@ -1,0 +1,91 @@
+{{- if .Values.provision }}
+# Makes the databases of `provision` (values) after every sync, when Postgres is up (PostSync), idempotently: the init script
+# makes `databases` only on an empty volume, this makes the ones added later, with no psql by hand and no change to the
+# StatefulSet. Each password comes from a Secret of the owning application, which grants this ServiceAccount `get` on it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres-provisioner
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: aml }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-provisioner
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: aml }
+data:
+  fetch_passwords.py: |
+    {{- .Files.Get "files/fetch_passwords.py" | nindent 4 }}
+  provision.sh: |
+    {{- .Files.Get "files/provision.sh" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-provisioner
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: aml }
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1500      # the password of a new application may come late: its image is built after the merge
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres-provisioner, app.kubernetes.io/part-of: aml }
+    spec:
+      serviceAccountName: postgres-provisioner
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: fetch-passwords
+          image: {{ .Values.provisioner.pythonImage }}
+          command: [python, /scripts/fetch_passwords.py]
+          env:
+            - { name: PROVISION, value: {{ .Values.provision | toJson | quote }} }
+            - { name: WORK, value: /work }
+            - { name: WAIT_SECONDS, value: "1200" }
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: work, mountPath: /work }
+      containers:
+        - name: provision
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: [sh, /scripts/provision.sh]
+          env:
+            - { name: PGHOST, value: "postgres.{{ .Release.Namespace }}.svc" }
+            - { name: PGUSER, value: postgres }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.adminSecret.name }}, key: {{ .Values.adminSecret.key }} } }
+            - { name: WORK, value: /work }
+            - { name: HOME, value: /tmp }
+          securityContext:
+            runAsUser: 70                      # the postgres user of the alpine image; psql needs no root
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: work, mountPath: /work, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: scripts
+          configMap: { name: postgres-provisioner }
+        - name: work                           # the passwords, in memory only, for the life of the pod
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 1Mi }
+{{- end }}

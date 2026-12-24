@@ -6,8 +6,8 @@ signed bundle at `/bundles/aml-policy.tar.gz`. Own dependencies and image, like 
     uv run --package aml-access-console --extra dev pytest access-console
     ACCESS_CONSOLE_TEST_PG=postgresql://... uv run --package aml-access-console --extra dev pytest access-console   # also the Postgres tests
 
-In the cluster (namespace `aml`), version 1 comes from the file that OPA used until then:
+In the cluster nothing is run by hand (doc 14 s8): Argo CD applies `deploy/helm/access-console`. Its hook Job fills the Secrets
+(`init-secrets`), the Postgres chart's provisioner makes the database `aml_access`, and the console imports version 1 from
+`data.json` of the ConfigMap `opa-policy` by itself when it has no version.
 
-    kubectl -n aml exec -i deploy/access-console -- aml-access-console import --actor <you> --reason "import of data.json" \
-      < deploy/helm/opa/files/data.json
-    kubectl -n aml exec deploy/access-console -- aml-access-console live
+    uv run --package aml-access-console python access-console/e2e/opa_e2e.py   # real OPA containers; needs docker and PG* of a throwaway database

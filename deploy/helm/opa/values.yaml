@@ -17,7 +17,8 @@ resources:
 
 # Where the policy data comes from (doc 14). false: files/data.json in the ConfigMap. true: the signed bundle of the AML Access
 # Console (deploy/helm/access-console), pulled every 5-10 s and kept on the volume below; only bootstrap_admin stays in Git.
-# Turn it on only after the console holds version 1 (`aml-access-console import`), or OPA has no roles until it does.
+# Turn it on only after the console holds version 1 (it imports data.json by itself at its first start; `live` shows it),
+# or OPA has no roles until it does. The readiness probe keeps the old pod answering until the new one has the bundle.
 bundle:
   enabled: false
   consoleUrl: http://access-console.aml.svc:8080

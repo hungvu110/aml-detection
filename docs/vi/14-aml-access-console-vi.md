@@ -147,7 +147,13 @@ keys:
 persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), để pod mới tìm thấy bundle cuối
 ```
 
-Đây là file `deploy/helm/opa/files/bundle.yaml`, dùng khi `bundle.enabled` của chart là true. Decision log vẫn ghi ra log của pod cho tới phase 4, khi chúng được gửi về console. Khóa ký riêng nằm trong Secret `access-console-signing-key`, nửa public của nó nằm trong `opa-bundle-key`, Secret duy nhất mà OPA mount. `deploy/scripts/create-secrets.sh` tạo cả hai lúc cài cụm, nên public key không commit trước vào Git được.
+Đây là file `deploy/helm/opa/files/bundle.yaml`, dùng khi `bundle.enabled` của chart là true. Decision log vẫn ghi ra log của pod cho tới phase 4, khi chúng được gửi về console. Khóa ký riêng nằm trong Secret `access-console-signing-key`, nửa public của nó nằm trong `opa-bundle-key`, Secret duy nhất mà OPA mount. Cả hai được tạo ngay trong cụm như mô tả bên dưới, nên public key không commit trước vào Git được.
+
+**Mọi thứ đi qua chart.** Không có lệnh nào chạy tay lên cụm; Argo CD áp dụng những thứ sau từ Git:
+
+- *Secret.* Chart console tạo bốn Secret rỗng: khóa ký, public key, token của OPA và mật khẩu database. Một Job hook (`aml-access-console init-secrets`, chạy trước Deployment) điền các khóa còn thiếu và không bao giờ thay khóa đã có. ServiceAccount của nó chỉ được get và patch đúng bốn Secret đó: không có `create`, nên không tạo được token cho ServiceAccount khác. Application của Argo CD bỏ qua phần `data` của chúng, nên một lần sync không bao giờ làm chúng rỗng lại.
+- *Database.* Chart Postgres có một Job provisioner (PostSync) cho các database liệt kê ở `provision` trong `deploy/values/postgres/values.yaml`. Nó đọc mật khẩu từ Secret của ứng dụng sở hữu database; chart console cấp cho nó quyền `get` trên đúng Secret đó. Sau đó nó tạo role và database một cách idempotent, không đụng tới StatefulSet.
+- *Phiên bản 1.* Console tự nhập khi khởi động, từ `data.json` của ConfigMap `opa-policy`, khi chưa có phiên bản nào.
 
 ## 9. Màn hình
 
@@ -202,7 +208,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo
 - OPA xác thực với console bằng bearer token; console kiểm token ở endpoint bundle và decision log.
 - Bundle có chữ ký (RS256). Người gọi được cổng của console cũng không làm OPA nạp được một chính sách mà console không ký.
 - Một NetworkPolicy chỉ cho console gọi Keycloak, Unity Catalog, Postgres và MinIO, và chỉ cho OPA và Ingress gọi console.
-- Không có secret nào vào Git (repo công khai): token và khóa riêng nằm trong Secret do `create-secrets.sh` tạo.
+- Không có secret nào vào Git (repo công khai): khóa riêng, token và mật khẩu database được tạo ngay trong cụm bởi Job hook của chart console (phần 8).
 
 ## 13. Thay đổi ở tài liệu khác và trong repo
 
@@ -214,7 +220,7 @@ Khi phase 1 xây xong:
 
 ## 14. Các phase và kiểm thử nghiệm thu
 
-Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án duyệt trước khi merge. Phase 1 đi hai bước, để OPA không bao giờ chạy mà thiếu role. Pull request thứ nhất đưa console lên với `bundle.enabled: false`, nên OPA không đổi gì; sau đó `aml-access-console import` lưu `data.json` hiện tại làm phiên bản 1. Pull request thứ hai đặt `bundle.enabled: true`. Pod OPA mới chỉ sẵn sàng khi đã kích hoạt bundle, pod cũ vẫn trả lời cho tới lúc đó.
+Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án duyệt trước khi merge. Phase 1 đi hai bước, để OPA không bao giờ chạy mà thiếu role. Pull request thứ nhất đưa console lên với `bundle.enabled: false`, nên OPA không đổi gì. Console tự điền Secret của mình, chart Postgres tạo database, và console tự lưu `data.json` hiện tại làm phiên bản 1. Pull request thứ hai đặt `bundle.enabled: true`. Pod OPA mới chỉ sẵn sàng khi đã kích hoạt bundle, pod cũ vẫn trả lời cho tới lúc đó.
 
 | Phase | Nội dung | Nghiệm thu khi |
 |---|---|---|

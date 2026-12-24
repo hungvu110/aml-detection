@@ -41,3 +41,46 @@ def test_live_shows_the_version_but_not_the_content(store, seed, capsys):
 
 def test_live_without_a_version_fails(store):
     assert cli.main(["live"], store=store) == 1
+
+
+def test_bootstrap_imports_the_seed_once(store, seed, tmp_path):
+    seed_file = tmp_path / "data.json"
+    seed_file.write_text(json.dumps(seed))
+    assert cli.bootstrap_once(store, seed_file)
+    assert store.live().version == 1 and store.live().created_by == cli.SEED_ACTOR
+    assert cli.bootstrap_once(store, seed_file)
+    assert len(store.versions) == 1
+
+
+def test_bootstrap_without_a_seed_file_imports_nothing(store, tmp_path):
+    assert cli.bootstrap_once(store, tmp_path / "missing.json")
+    assert cli.bootstrap_once(store, None)
+    assert store.live() is None
+
+
+def test_bootstrap_retries_while_the_database_is_not_there(store, seed, tmp_path):
+    import threading
+
+    seed_file = tmp_path / "data.json"
+    seed_file.write_text(json.dumps(seed))
+    calls = {"n": 0}
+    real_migrate = store.migrate
+
+    def flaky_migrate():
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise ConnectionError("database aml_access does not exist")
+        real_migrate()
+
+    store.migrate = flaky_migrate
+    cli.bootstrap(store, seed_file, threading.Event(), every=0)
+    assert calls["n"] == 3 and store.live().version == 1
+
+
+def test_bootstrap_stops_on_an_invalid_seed(store, tmp_path):
+    import threading
+
+    seed_file = tmp_path / "data.json"
+    seed_file.write_text('{"roles": {"Bad Role": []}, "grants": [], "location_grants": []}')
+    cli.bootstrap(store, seed_file, threading.Event(), every=0)
+    assert store.live() is None

@@ -1,0 +1,25 @@
+# The Postgres provisioner (deploy/helm/postgres/templates/provisioner.yaml, namespace platform) makes the role aml_access with
+# the password that secrets-init.yaml put in this Secret. It may read this one Secret of this namespace, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: postgres-provisioner-read
+  labels: { app.kubernetes.io/name: access-console, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.database.passwordSecret }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: postgres-provisioner-read
+  labels: { app.kubernetes.io/name: access-console, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: postgres-provisioner-read }
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.provisioner.serviceAccount }}
+    namespace: {{ .Values.provisioner.namespace }}
