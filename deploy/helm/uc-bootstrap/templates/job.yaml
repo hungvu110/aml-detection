@@ -1,0 +1,72 @@
+{{- $spec := .Files.Get "files/catalog.json" | fromJson }}
+{{- $source := $spec.storage.credential.secret }}
+# What Unity Catalog holds from files/catalog.json (files/bootstrap.py, which replaces deploy/scripts/uc-bootstrap.py): the MinIO
+# credential, the external locations, the catalogs and their schemas. PostSync: once the server is up. Idempotent.
+#
+# The pod runs as the ServiceAccount named like the credential's MinIO user (svc-uc), because the admission policy lets a pod read
+# from minio-users only the key of its own ServiceAccount; it needs no Kubernetes API (no token, no Role). The signing key of
+# Unity Catalog comes the same way, from unity-catalog-jwt-key.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $source.key }}
+  labels: { app.kubernetes.io/name: uc-bootstrap, app.kubernetes.io/part-of: aml }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: uc-bootstrap
+  labels: { app.kubernetes.io/name: uc-bootstrap, app.kubernetes.io/part-of: aml }
+data:
+  bootstrap.py: |
+    {{- .Files.Get "files/bootstrap.py" | nindent 4 }}
+  catalog.json: |
+    {{- .Files.Get "files/catalog.json" | nindent 4 }}
+{{- if .Values.tools.tag }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: uc-bootstrap
+  labels: { app.kubernetes.io/name: uc-bootstrap, app.kubernetes.io/part-of: aml }
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: uc-bootstrap, app.kubernetes.io/part-of: aml }
+    spec:
+      serviceAccountName: {{ $source.key }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bootstrap
+          image: "{{ .Values.tools.repository }}:{{ .Values.tools.tag }}"
+          command: [python, /bootstrap/bootstrap.py]
+          env:
+            - { name: UC_URL, value: {{ .Values.ucUrl | quote }} }
+            - { name: CATALOG, value: /bootstrap/catalog.json }
+            - name: UC_SIGNING_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.jwtKeySecret.name }}, key: {{ .Values.jwtKeySecret.key }} } }
+            - name: UC_STORAGE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $source.name }}, key: {{ $source.key }} } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: bootstrap, mountPath: /bootstrap, readOnly: true }
+      volumes:
+        - name: bootstrap
+          configMap: { name: uc-bootstrap }
+{{- end }}

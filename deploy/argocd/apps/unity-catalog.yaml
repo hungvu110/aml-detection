@@ -24,6 +24,14 @@ spec:
     - repoURL: https://github.com/hungvu110/aml-detection.git
       targetRevision: main
       path: deploy/k8s/unity-catalog
+    # What Unity Catalog holds (credential, external locations, catalogs, schemas): a PostSync Job, once the server is up.
+    - repoURL: https://github.com/hungvu110/aml-detection.git
+      targetRevision: main
+      path: deploy/helm/uc-bootstrap
+      helm:
+        releaseName: uc-bootstrap
+        valueFiles:
+          - ../../values/uc-bootstrap/values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: aml

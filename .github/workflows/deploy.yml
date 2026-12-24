@@ -27,6 +27,8 @@ jobs:
         run: docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests
       - name: Tests of the bootstrap Job of the Airflow chart (its script is inside a ConfigMap)
         run: uv run --no-project --with pytest --with pyyaml pytest deploy/helm/airflow/tests -q
+      - name: Tests of the bootstrap Job of Unity Catalog (deploy/helm/uc-bootstrap)
+        run: uv run --no-project --with pytest --with pyyaml --with cryptography --with pyjwt pytest deploy/helm/uc-bootstrap/tests -q
       - name: Tests of the pipeline exporter (the script is inside a ConfigMap)
         run: uv run --no-project --with pyyaml python -m unittest discover -s deploy/k8s/monitoring/tests
       - name: Validate deploy/

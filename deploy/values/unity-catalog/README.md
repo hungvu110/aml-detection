@@ -44,8 +44,8 @@ On 23 Dec 2026 the API with `include_browse=true` gave `admin1` the five catalog
 
 ## Catalogs, schemas and MinIO
 
-`python3 deploy/scripts/uc-bootstrap.py` creates, from `catalog.json`, the storage credential `minio-uc` (MinIO user `svc-uc`), the external locations `aml-bronze`, `aml-lake`, `aml-labels`,
-`aml-config` (endpoint `http://minio.aml.svc.cluster.local:9000`, path style), the catalogs of doc 08 section 4.3 and their schemas. It is idempotent and deletes nothing.
+The PostSync Job of `deploy/helm/uc-bootstrap` (the third source of the Application) creates, from `deploy/helm/uc-bootstrap/files/catalog.json`, the storage credential `minio-uc` (MinIO user `svc-uc`), the external locations `aml-bronze`, `aml-lake`, `aml-labels`,
+`aml-config` (endpoint `http://minio.aml.svc.cluster.local:9000`, path style), the catalogs of doc 08 section 4.3 and their schemas, after every sync. It is idempotent and deletes nothing. It signs in with an admin token that it signs with `unity-catalog-jwt-key`, with the claims of `bin/uc-admin-token`, and runs as the ServiceAccount `svc-uc`: the admission policy lets that one read the key `svc-uc` of `minio-users`, and it needs no Kubernetes API.
 
 - `svc-uc` can only ask where a bucket is. UC hands clients the endpoint but **no key** (`static-key-vending=endpoint-only`): each job keeps using its own MinIO key, so MinIO stays the hard boundary.
 - Tables are to be **external** tables at `s3://<bucket>/<schema>/<table>/<source>` (labels: `s3://aml-labels/<table>/...`), which is what the MinIO policies are written for. No managed storage root is set.

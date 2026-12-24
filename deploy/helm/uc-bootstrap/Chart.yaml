@@ -1,0 +1,5 @@
+apiVersion: v2
+name: uc-bootstrap
+description: What Unity Catalog holds from files/catalog.json (credential, external locations, catalogs, schemas), made by a PostSync Job
+type: application
+version: 0.1.0
