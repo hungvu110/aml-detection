@@ -1,0 +1,25 @@
+[project]
+name = "aml-access-console"
+version = "0.1.0"
+description = "AML Access Console: the policy admin of OPA, served to OPA as a signed bundle (doc 14)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2",
+    "psycopg[binary]>=3.1",
+    "pyjwt[crypto]>=2.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+aml-access-console = "aml_access_console.cli:run"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

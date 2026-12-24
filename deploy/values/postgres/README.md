@@ -6,10 +6,11 @@ The one instance of doc 08 section 4.1 ("one instance, several databases"). Char
 | Database | Role | Used by | Password: key in Secret `postgres-users` |
 |---|---|---|---|
 | `keycloak` | `keycloak` | Keycloak | `keycloak` |
+| `aml_access` | `aml_access` | AML Access Console (doc 14) | `aml_access` |
 
 The superuser is `postgres`; its password is the key `password` of the Secret `postgres-admin`. Both Secrets come from `deploy/scripts/create-secrets.sh` and are not in Git.
 
 - **Adding a database.** The init script runs only on an empty volume. For a database that MLflow, Airflow and the others need later, create the role and the database
-  by hand once (`kubectl -n platform exec -it postgres-0 -- psql -U postgres`), and add the password to `postgres-users`; add the name to `databases` in `values.yaml` only so that a rebuilt volume creates it too.
+  by hand once (`kubectl -n platform exec -it postgres-0 -- psql -U postgres`), and add the password to `postgres-users`; add the name to `databases` in `values.yaml` only so that a rebuilt volume creates it too. `aml_access` is made by `deploy/scripts/create-access-console-db.sh` and is not in `databases`: adding it changes the StatefulSet and restarts Postgres; add it the next time the volume is rebuilt.
 - **The volume** is a `hostpath` claim: its size is not enforced and it cannot be expanded. It is the only copy of the data; doc 08 s9 plans a daily `pg_dump` to a disk outside the cluster.
 - **The pod starts as root** and drops to the `postgres` user after fixing the ownership of the volume, which a Docker Desktop hostPath volume needs.

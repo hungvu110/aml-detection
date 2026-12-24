@@ -1,0 +1,15 @@
+{{- if .Values.bundle.enabled }}
+# The last bundle OPA activated (persist: true in files/bundle.yaml): a new pod starts from it even when the console is down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opa-bundles
+  labels:
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/part-of: aml
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.bundle.volumeSize }}
+{{- end }}

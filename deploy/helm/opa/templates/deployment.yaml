@@ -39,14 +39,21 @@ spec:
             {{- if .Values.decisionLog }}
             - --set=decision_logs.console=true
             {{- end }}
+            {{- if .Values.bundle.enabled }}
+            - --config-file=/policy/bundle.yaml
+            - --set-file=keys.console.key=/var/run/secrets/opa/bundle-key/public_key.pem
+            - --set=services.console.url={{ .Values.bundle.consoleUrl }}
+            {{- end }}
             - /policy/uc.rego
             - /policy/authz.rego
-            - /policy/data.json
+            - /policy/{{ if .Values.bundle.enabled }}bootstrap.json{{ else }}data.json{{ end }}
           ports:
             - { name: http, containerPort: 8181 }
             - { name: diag, containerPort: 8282 }
           readinessProbe:
-            httpGet: { path: "/health?bundle=false", port: diag }
+            # With the bundle, a pod is ready only once it has activated one (from the console or from its volume): during a
+            # rollout the old pod keeps answering until then.
+            httpGet: { path: {{ if .Values.bundle.enabled }}"/health?bundles=true"{{ else }}"/health?bundle=false"{{ end }}, port: diag }
             periodSeconds: 5
           livenessProbe:
             httpGet: { path: /health, port: diag }
@@ -61,7 +68,20 @@ spec:
               drop: [ALL]
           volumeMounts:
             - { name: policy, mountPath: /policy, readOnly: true }
+            {{- if .Values.bundle.enabled }}
+            - { name: bundle-key, mountPath: /var/run/secrets/opa/bundle-key, readOnly: true }
+            - { name: console-token, mountPath: /var/run/secrets/opa/console-token, readOnly: true }
+            - { name: bundles, mountPath: /var/opa }
+            {{- end }}
       volumes:
         - name: policy
           configMap:
             name: opa-policy
+        {{- if .Values.bundle.enabled }}
+        - name: bundle-key            # the public key only; the private key is in access-console-signing-key, never mounted here
+          secret: { secretName: opa-bundle-key, items: [{ key: public_key.pem, path: public_key.pem }] }
+        - name: console-token
+          secret: { secretName: access-console-opa-token, items: [{ key: token, path: token }] }
+        - name: bundles
+          persistentVolumeClaim: { claimName: opa-bundles }
+        {{- end }}

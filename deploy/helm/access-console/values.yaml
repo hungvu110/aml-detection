@@ -1,0 +1,29 @@
+# Chart defaults. Environment values live in deploy/values/access-console/values.yaml, which also holds the image tag
+# that CI rewrites after every build.
+replicaCount: 1              # one writer of the versions; OPA keeps the last bundle while it restarts (doc 14 s11)
+revisionHistoryLimit: 3
+
+image:
+  repository: ghcr.io/hungvu110/aml-access-console
+  tag: ""                    # required: set in deploy/values/access-console/values.yaml
+  pullPolicy: IfNotPresent
+
+service:
+  port: 8080
+
+# The database aml_access on the shared Postgres (deploy/scripts/create-access-console-db.sh makes it); the role has the same name.
+database:
+  host: postgres.platform.svc
+  port: 5432
+  name: aml_access
+  user: aml_access
+  passwordSecret: access-console-db          # key `password`, copied from postgres-users by create-secrets.sh
+
+# The private key that signs the bundles, and the token that OPA sends (both from create-secrets.sh, never in Git).
+signingKeySecret: access-console-signing-key  # key `private_key.pem`; its public half is in opa-bundle-key for OPA
+opaTokenSecret: access-console-opa-token      # key `token`, mounted by OPA too
+
+# Doc 14 R11: at most 200 MiB.
+resources:
+  requests: { cpu: 20m, memory: 80Mi }
+  limits: { cpu: 500m, memory: 192Mi }

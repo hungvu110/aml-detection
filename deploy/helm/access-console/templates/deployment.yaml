@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: access-console
+  labels:
+    app.kubernetes.io/name: access-console
+    app.kubernetes.io/part-of: aml
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: access-console
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: access-console
+        app.kubernetes.io/part-of: aml
+    spec:
+      automountServiceAccountToken: false     # it never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001                      # matches `USER 10001` in access-console/Dockerfile
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: access-console
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set (deploy/values/access-console/values.yaml)" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: PGHOST, value: {{ .Values.database.host | quote }} }
+            - { name: PGPORT, value: {{ .Values.database.port | quote }} }
+            - { name: PGDATABASE, value: {{ .Values.database.name | quote }} }
+            - { name: PGUSER, value: {{ .Values.database.user | quote }} }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.passwordSecret }}, key: password } }
+            - { name: PGAPPNAME, value: aml-access-console }
+            - { name: ACCESS_CONSOLE_SIGNING_KEY_FILE, value: /var/run/secrets/access-console/signing/private_key.pem }
+            - { name: ACCESS_CONSOLE_OPA_TOKEN_FILE, value: /var/run/secrets/access-console/opa-token/token }
+            - { name: ACCESS_CONSOLE_PORT, value: {{ .Values.service.port | quote }} }
+          ports:
+            - { name: http, containerPort: {{ .Values.service.port }} }
+          # Ready while it has a bundle to serve (from Postgres, or the last one built if Postgres is down).
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: signing-key, mountPath: /var/run/secrets/access-console/signing, readOnly: true }
+            - { name: opa-token, mountPath: /var/run/secrets/access-console/opa-token, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: signing-key
+          secret: { secretName: {{ .Values.signingKeySecret }}, items: [{ key: private_key.pem, path: private_key.pem }] }
+        - name: opa-token
+          secret: { secretName: {{ .Values.opaTokenSecret }}, items: [{ key: token, path: token }] }
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }

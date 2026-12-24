@@ -1,0 +1,28 @@
+# AML Access Console (doc 14): the versions of OPA's policy data, served to OPA as a signed bundle. The chart is ours; the image
+# tag in deploy/values/access-console/values.yaml is written by the access-console-image workflow after each build.
+# Needs, before its pod can start: the Secrets of deploy/scripts/create-secrets.sh and the database of
+# deploy/scripts/create-access-console-db.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: access-console
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/access-console
+    helm:
+      releaseName: access-console
+      valueFiles:
+        - ../../values/access-console/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

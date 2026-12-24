@@ -1,0 +1,125 @@
+"""Where the versions of the policy live (doc 14 s8): database `aml_access` on the shared Postgres.
+
+Versions are append-only: the live policy is the highest version, a rollback writes an older content again as a new version,
+and triggers refuse UPDATE, DELETE and TRUNCATE (a guard against a bug, not against the owner of the database).
+The connection comes from the libpq variables PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from aml_access_console.policy import PolicyContent, parse
+
+
+class Conflict(Exception):
+    """The draft is based on a version that is no longer live (another Apply came first)."""
+
+
+@dataclass(frozen=True)
+class Version:
+    version: int
+    created_at: datetime
+    created_by: str
+    reason: str
+    based_on: int | None
+    content: PolicyContent
+
+    @property
+    def content_sha256(self) -> str:
+        return self.content.sha256()
+
+
+class Store(Protocol):
+    def migrate(self) -> None: ...
+
+    def live(self) -> Version | None: ...
+
+    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version: ...
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS policy_version (
+    version         integer PRIMARY KEY CHECK (version > 0),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    created_by      text NOT NULL CHECK (created_by <> ''),
+    reason          text NOT NULL CHECK (reason <> ''),
+    based_on        integer REFERENCES policy_version (version),
+    content         jsonb NOT NULL,
+    content_sha256  text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS change_event (
+    id       bigserial PRIMARY KEY,
+    at       timestamptz NOT NULL DEFAULT now(),
+    actor    text NOT NULL,
+    kind     text NOT NULL,
+    version  integer REFERENCES policy_version (version),
+    detail   jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION '% is append-only: % is refused', TG_TABLE_NAME, TG_OP;
+END $$;
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['policy_version', 'change_event'] LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_append_only', t);
+        EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION refuse_change()',
+                       t || '_append_only', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_no_truncate', t);
+        EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION refuse_change()',
+                       t || '_no_truncate', t);
+    END LOOP;
+END $$;
+"""
+
+_COLUMNS = "version, created_at, created_by, reason, based_on, content"
+
+
+class PostgresStore:
+    def __init__(self, conninfo: str = "") -> None:
+        self._conninfo = conninfo  # empty: libpq reads PGHOST, PGDATABASE, PGUSER, PGPASSWORD
+
+    def _connect(self):
+        import psycopg  # imported here so that the unit tests do not need a database driver
+
+        return psycopg.connect(self._conninfo, connect_timeout=5)
+
+    def migrate(self) -> None:
+        with self._connect() as conn:
+            conn.execute(SCHEMA)
+
+    def live(self) -> Version | None:
+        with self._connect() as conn:
+            row = conn.execute(f"SELECT {_COLUMNS} FROM policy_version ORDER BY version DESC LIMIT 1").fetchone()
+        return _version(row) if row else None
+
+    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version:
+        detail = {"reason": reason, "based_on": based_on, "content_sha256": content.sha256()}
+        with self._connect() as conn, conn.transaction():
+            # One writer at a time; the bundle endpoint only reads and is never blocked.
+            conn.execute("LOCK TABLE policy_version IN SHARE ROW EXCLUSIVE MODE")
+            current = conn.execute("SELECT max(version) FROM policy_version").fetchone()[0]
+            if current != based_on:
+                raise Conflict(f"the draft is based on version {based_on}, but the live version is {current}")
+            number = (current or 0) + 1
+            row = conn.execute(
+                "INSERT INTO policy_version (version, created_by, reason, based_on, content, content_sha256)"
+                f" VALUES (%s, %s, %s, %s, %s, %s) RETURNING {_COLUMNS}",
+                (number, actor, reason, based_on, json.dumps(content.to_data()), content.sha256()),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO change_event (actor, kind, version, detail) VALUES (%s, 'apply', %s, %s)",
+                (actor, number, json.dumps(detail)),
+            )
+        return _version(row)
+
+
+def _version(row) -> Version:
+    version, created_at, created_by, reason, based_on, content = row
+    data = content if isinstance(content, dict) else json.loads(content)
+    return Version(version, created_at, created_by, reason, based_on, parse(data))
