@@ -201,7 +201,7 @@ Guards run on every draft. G1–G4 block Apply; G5 warns.
 
 | # | Guard | What it does |
 |---|---|---|
-| G1 | Golden questions | A list of questions with fixed answers, `deploy/helm/opa/tests/golden.json` (34 questions in phase 1, checked by `golden_test.rego` in CI) (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
+| G1 | Golden questions | A list of questions with fixed answers, `deploy/helm/opa/tests/golden.json` (38 questions since phase 3a, checked by `golden_test.rego` in CI) (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
 | G2 | Machine lockout | Refuses a draft that removes a right a `svc-*` identity used in the last 7 days (from the decision logs), unless the admin confirms the job no longer needs it |
 | G3 | Self-grant | An admin cannot add a right to a role they belong to; another admin must do it (separation of duties, document 06 P3) |
 | G4 | Break-glass admin | `bootstrap_admin` cannot be changed from the console |
@@ -286,11 +286,24 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 - The hard rules of document 06 become **fixed denies in Git**, next to `bootstrap_admin`, so the console cannot remove them. For example: no `svc-*` but `svc-pipeline`, `svc-eval` and `svc-mlops` reads `aml_labels`, and `svc-detect` never reads labels. The denies in the console are for everything else.
 - The golden questions (G1) still run on every draft; a deny that changes one of their answers is refused like a grant.
 
+**Built in phase 3a** (24 Dec 2026). `uc.rego` allows only when a grant covers the request and no deny does. The bootstrap admin stays above everything. Tests: `deploy/helm/opa/tests/denies_test.rego` and four more golden questions. The four fixed denies are in `deploy/helm/opa/files/data.json`, which the chart turns into `bootstrap.json` next to `bootstrap_admin`:
+
+| Name | Refuses | To | Except |
+|---|---|---|---|
+| `labels-read` | SELECT on `aml_labels.*` | everyone | `svc-pipeline`, `svc-eval`, `svc-mlops`, `analyst`, `validator` (P4) |
+| `labels-write` | MODIFY on `aml_labels.*` | everyone | `svc-pipeline` (P4) |
+| `bronze` | SELECT and MODIFY on `aml_ibm.bronze`, `aml_amlgentex.bronze` | everyone | `svc-pipeline` (bronze holds labels, s2.3) |
+| `investigator` | every privilege on every catalog | `investigator` | none (P7) |
+
+`labels-write` takes away the MODIFY on `aml_labels` that version 1 gave `svc-eval`; the matrix of document 06 (s4.2) gives it only R on the labels, and no job runs as `svc-eval` yet. Its SELECT on the labels is a grant to add in the console (phase 3b).
+
 ### 16.2 Grants with an end date (phase 3)
 
 - A grant may carry `valid_until` (and `valid_from`). The Rego compares it with the time of the decision, so the grant stops working at that moment **without a new version**.
 - Typical use: an auditor or a validator gets a right for 7 days, with the reason required.
 - The console shows the grants that end within 7 days. A daily check alerts on grants that ended and are still listed, so that someone removes them in a new version.
+
+**Built in phase 3a:** `valid_from` and `valid_until` on grants and location grants, RFC 3339 with a time zone, checked by the console and read by the Rego with `time.parse_rfc3339_ns`. The list of grants that end soon and the daily check come with the editor (phase 3b).
 
 ### 16.3 Policies by classification (phase 5)
 

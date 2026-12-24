@@ -29,7 +29,8 @@ def test_import_of_an_invalid_seed_changes_nothing(store, monkeypatch, capsys):
 def test_export_gives_back_the_imported_data_without_the_bootstrap_admin(store, seed, capsys):
     cli.import_seed(store, seed, "owner", "first")
     assert cli.main(["export"], store=store) == 0
-    assert json.loads(capsys.readouterr().out) == {k: v for k, v in seed.items() if k != "bootstrap_admin"}
+    assert json.loads(capsys.readouterr().out) == {**{k: v for k, v in seed.items() if k not in ("bootstrap_admin", "fixed_denies")},
+                                                   "denies": []}
 
 
 def test_live_shows_the_version_but_not_the_content(store, seed, capsys):

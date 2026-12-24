@@ -22,17 +22,25 @@ decision := {"allow": allow}
 
 default allow := false
 
+# The break-glass admin of Git (data.bootstrap_admin) is above everything, denies included.
 allow if input.principal.email == data.bootstrap_admin
 
-# Seeing the catalog or the schema needs a right somewhere below it (UC asks USE_CATALOG and USE_SCHEMA before anything else).
+# Everyone else needs a grant, and no deny (doc 14 s16.1, Ranger's order): a deny that covers the request refuses it unless one
+# of the principal's roles is among its except_roles, whatever the grants say.
 allow if {
+	granted
+	not denied
+}
+
+# Seeing the catalog or the schema needs a right somewhere below it (UC asks USE_CATALOG and USE_SCHEMA before anything else).
+granted if {
 	input.privilege == "USE_CATALOG"
 	some grant in grants
 	scope.catalog in grant.catalogs
 	not metadata_only(grant)
 }
 
-allow if {
+granted if {
 	input.privilege == "USE_SCHEMA"
 	some grant in grants
 	grant_covers(grant)
@@ -40,7 +48,7 @@ allow if {
 }
 
 # Any other privilege must be written in a grant that covers the resource.
-allow if {
+granted if {
 	not input.privilege in {"USE_CATALOG", "USE_SCHEMA"}
 	some grant in grants
 	grant_covers(grant)
@@ -49,10 +57,11 @@ allow if {
 
 # External locations have no catalog: who may put a table on one is listed by name (data.location_grants). Only the identity that
 # creates the tables of the contracts is there.
-allow if {
+granted if {
 	input.resource.type == "EXTERNAL_LOCATION"
 	some grant in data.location_grants
 	grant.role in roles
+	active(grant)
 	input.resource.name in grant.locations
 	input.privilege in grant.privileges
 }
@@ -67,7 +76,69 @@ roles contains role if {
 grants contains grant if {
 	some grant in data.grants
 	grant.role in roles
+	active(grant)
 }
+
+# A grant may have an end date (and a start date), RFC 3339 (doc 14 s16.2): it stops at that moment, with no new version.
+active(grant) if {
+	started(grant)
+	not ended(grant)
+}
+
+started(grant) if not grant.valid_from
+
+started(grant) if time.parse_rfc3339_ns(grant.valid_from) <= time.now_ns()
+
+ended(grant) if time.now_ns() >= time.parse_rfc3339_ns(grant.valid_until)
+
+# --- denies: the fixed ones of Git (data.fixed_denies, next to bootstrap_admin: the console cannot remove them) and those of the
+# console (data.denies, a root of its bundle). roles and privileges may be "*" (every role, every privilege).
+
+default fixed_denies := []
+
+fixed_denies := data.fixed_denies
+
+default console_denies := []
+
+console_denies := data.denies
+
+denied if {
+	some deny in array.concat(fixed_denies, console_denies)
+	deny_names_principal(deny)
+	not excepted(deny)
+	deny_covers(deny)
+	deny_names_privilege(deny)
+}
+
+deny_names_principal(deny) if "*" in deny.roles
+
+deny_names_principal(deny) if {
+	some role in roles
+	role in deny.roles
+}
+
+excepted(deny) if {
+	some role in roles
+	role in object.get(deny, "except_roles", [])
+}
+
+deny_covers(deny) if {
+	deny_catalog(deny)
+	deny.schema == "*"
+}
+
+deny_covers(deny) if {
+	deny_catalog(deny)
+	deny.schema == scope.schema
+}
+
+deny_catalog(deny) if "*" in deny.catalogs
+
+deny_catalog(deny) if scope.catalog in deny.catalogs
+
+deny_names_privilege(deny) if "*" in deny.privileges
+
+deny_names_privilege(deny) if input.privilege in deny.privileges
 
 # Where the resource sits. The metastore and the objects outside the three levels have no scope, so only the admin passes.
 scope := {"catalog": input.resource.name, "schema": ""} if input.resource.type == "CATALOG"

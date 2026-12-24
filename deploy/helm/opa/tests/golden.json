@@ -280,6 +280,40 @@
    "catalog": "aml_ibm",
    "allow": false,
    "why": "P1: default deny"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "bronze",
+   "table": "trans",
+   "allow": true,
+   "why": "fixed deny bronze: svc-pipeline is the exception"
+  },
+  {
+   "principal": "svc-eval@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": false,
+   "why": "fixed deny labels-write: only svc-pipeline writes the labels (doc 06 P4)"
+  },
+  {
+   "principal": "svc-mlops@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": true,
+   "why": "fixed deny labels-read: svc-mlops is an exception"
+  },
+  {
+   "principal": "investigator1@aml.local",
+   "privilege": "BROWSE",
+   "catalog": "aml_labels",
+   "allow": false,
+   "why": "fixed deny investigator: P7, nothing in the lakehouse"
   }
  ]
 }

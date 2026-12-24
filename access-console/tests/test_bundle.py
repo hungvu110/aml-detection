@@ -25,8 +25,8 @@ def test_the_bundle_holds_the_data_the_manifest_and_one_signature(seed, keypair)
     content = policy.from_seed(seed)
     files = _files(bundle.build(content, 7, keypair[0]).body)
     assert set(files) == {"/data.json", "/.manifest", "/.signatures.json"}
-    assert json.loads(files["/data.json"]) == content.to_data()
-    assert json.loads(files["/.manifest"]) == {"revision": "v7", "roots": ["roles", "grants", "location_grants"]}
+    assert json.loads(files["/data.json"]) == content.bundle_data()
+    assert json.loads(files["/.manifest"]) == {"revision": "v7", "roots": ["roles", "grants", "location_grants", "denies"]}
 
 
 def test_the_signature_lists_the_canonical_sha256_of_each_file(seed, keypair):
