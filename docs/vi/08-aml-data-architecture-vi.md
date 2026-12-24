@@ -272,7 +272,7 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 
 - **Người dùng.** UC phải biết một người dùng trước khi họ đăng nhập được: chín người và tám danh tính máy được đăng ký theo email (`<tên>@aml.local`). Danh tính máy dùng client credentials của client `svc-*` riêng; service account của client đó mang email.
 - **Pod và tên công khai của Keycloak.** `keycloak.platform.localhost` chính là pod đó nếu CoreDNS không đưa `*.aml.localhost` và `*.platform.localhost` về Traefik (`deploy/scripts/patch-coredns.sh`, chạy một lần cho mỗi cluster); job sau này cũng cần điều này để xin token từ Keycloak.
-- **Catalog, lưu trữ và UI.** Các catalog ở mục 4.3 và schema của chúng đã được tạo (`deploy/scripts/uc-bootstrap.py`, đọc từ `deploy/values/unity-catalog/catalog.json`); các bucket `aml-bronze`, `aml-lake`, `aml-labels`, `aml-config` được đăng ký làm external location với endpoint của MinIO và một khoá (`svc-uc`) không đọc được object nào, nên mỗi job vẫn dùng khoá MinIO riêng. Web UI đăng nhập bằng Keycloak chạy cùng host (image tự build, `deploy/images/unity-catalog-ui`).
+- **Catalog, lưu trữ và UI.** Các catalog ở mục 4.3 và schema của chúng đã được tạo (PostSync Job của `deploy/helm/uc-bootstrap`, đọc từ `files/catalog.json` của nó); các bucket `aml-bronze`, `aml-lake`, `aml-labels`, `aml-config` được đăng ký làm external location với endpoint của MinIO và một khoá (`svc-uc`) không đọc được object nào, nên mỗi job vẫn dùng khoá MinIO riêng. Web UI đăng nhập bằng Keycloak chạy cùng host (image tự build, `deploy/images/unity-catalog-ui`).
 - **Chưa làm.** Chưa có bảng nào, và phép thử connector Spark 0.2.x với máy chủ này (mục 3.5, phương án A) chờ có image Spark.
 
 ## 4. Lưu trữ

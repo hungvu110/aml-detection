@@ -15,7 +15,7 @@ permissions:
 env:
   IMAGE_NAME: aml-platform-tools
   # Every values file that holds `tools.tag`.
-  VALUES_FILES: deploy/values/platform-secrets/values.yaml
+  VALUES_FILES: deploy/values/platform-secrets/values.yaml deploy/values/uc-bootstrap/values.yaml
 jobs:
   build:
     runs-on: ubuntu-latest

@@ -1,0 +1,12 @@
+# Chart defaults; the third source of deploy/argocd/apps/unity-catalog.yaml (namespace aml). What it makes is in files/catalog.json.
+tools:
+  repository: ghcr.io/hungvu110/aml-platform-tools
+  tag: ""                      # written by .github/workflows/platform-tools-image.yml into deploy/values/uc-bootstrap/values.yaml
+# Unity Catalog inside the cluster (the Job never goes through the ingress).
+ucUrl: http://unitycatalog-server.aml.svc.cluster.local:8080
+# The key that signs the tokens of Unity Catalog (made by deploy/helm/platform-secrets): the Job signs an admin token with it,
+# as bin/uc-admin-token does in the server pod.
+jwtKeySecret: { name: unity-catalog-jwt-key, key: private_key.pem }
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+  limits: { cpu: 500m, memory: 128Mi }

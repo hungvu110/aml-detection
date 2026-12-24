@@ -1,0 +1,3 @@
+# Environment values for deploy/helm/uc-bootstrap (the third source of deploy/argocd/apps/unity-catalog.yaml). CI rewrites the tag.
+tools:
+  tag: "sha-6967364"
