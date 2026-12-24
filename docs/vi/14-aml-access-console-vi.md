@@ -1,6 +1,6 @@
 # AML Access Console — giao diện quản trị chính sách cho OPA
 
-Trạng thái: **đang xây phase 1** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres và phục vụ bundle có chữ ký; OPA chuyển sang dùng nó khi bật `bundle.enabled` trong `deploy/values/opa/values.yaml`. Phase 2 tới 5 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
+Trạng thái: **đã xây xong phase 1** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`). Phiên bản 1 chính là `data.json` trước đây. Phase 2 tới 5 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 

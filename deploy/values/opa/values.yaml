@@ -1,3 +1,7 @@
 # Environment values for the chart deploy/helm/opa (deployed by deploy/argocd/apps/opa.yaml).
-# Defaults are in the chart; nothing differs here yet. The policy itself is deploy/helm/opa/files/uc.rego and data.json.
-{}
+# Defaults are in the chart. The Rego is deploy/helm/opa/files/uc.rego and authz.rego; bootstrap_admin is in files/data.json.
+
+# The policy data (roles, grants, location grants) comes from the AML Access Console (doc 14), as a signed bundle; files/data.json
+# was its version 1 and is now the fixture of the Rego tests. To go back to the file, set false (the console keeps its versions).
+bundle:
+  enabled: true
