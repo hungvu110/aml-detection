@@ -1,0 +1,17 @@
+# Defaults of the wrapper chart. The official chart's values are under `airflow:` in deploy/values/airflow/values.yaml.
+
+# The PostSync Job of templates/bootstrap.yaml (files/bootstrap.py): what Airflow needs once and cannot declare itself.
+bootstrap:
+  enabled: true
+  keycloak:
+    adminUrl: http://keycloak.platform.svc:8080   # the admin API, inside the cluster
+    realm: aml
+    # The bootstrap admin of Keycloak; deploy/helm/platform-secrets lets the ServiceAccount airflow-bootstrap get this one Secret.
+    adminSecret: { namespace: platform, name: keycloak-admin }
+    # Which group of the realm gets which client role of airflow (the other groups get none).
+    groupRoles: { grp_admin: Admin, grp_analyst: Viewer, grp_auditor: Viewer }
+  # The secret of the client airflow-disk-guard, copied there by deploy/helm/platform-secrets (key clientSecret).
+  diskGuardNamespace: monitoring
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }

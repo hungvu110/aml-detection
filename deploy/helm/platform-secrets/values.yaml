@@ -94,6 +94,10 @@ labels:
 readers:
   # the Postgres chart's provisioner makes the role `monitoring` with this password
   - { namespace: monitoring, secret: postgres-monitoring, serviceAccount: { namespace: platform, name: postgres-provisioner } }
+  # the Airflow bootstrap Job (deploy/helm/airflow, files/bootstrap.py) signs in to Keycloak as its bootstrap admin, to make the
+  # entities of the auth manager and the client of the disk guard, whose secret it sets
+  - { namespace: platform, secret: keycloak-admin, serviceAccount: { namespace: aml, name: airflow-bootstrap } }
+  - { namespace: monitoring, secret: airflow-disk-guard, serviceAccount: { namespace: aml, name: airflow-bootstrap } }
 
 resources:
   requests: { cpu: 10m, memory: 48Mi }
