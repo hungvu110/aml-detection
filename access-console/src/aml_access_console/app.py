@@ -1,9 +1,11 @@
-"""HTTP side of the console, phase 1 of doc 14: the signed bundle that OPA pulls, and the probes.
+"""HTTP side of the console (doc 14): the signed bundle that OPA pulls, the probes and the metrics.
 
 GET /bundles/aml-policy.tar.gz   OPA only (bearer token). 200 with the live version, 304 when OPA already has it (ETag).
+                                 With the Keycloak sync, data.roles comes from the last identity snapshot (revision vN.mS).
                                  When Postgres cannot be reached, the last bundle built is served again (doc 14 s11).
 GET /healthz                     the process answers (liveness)
-GET /readyz                      a bundle can be served (readiness); shows its version number
+GET /readyz                      a bundle can be served (readiness); shows its revision
+GET /metrics                     Prometheus text: versions, bundle requests, the sync (counts and times only, no policy)
 """
 
 from __future__ import annotations
@@ -11,45 +13,91 @@ from __future__ import annotations
 import hmac
 import logging
 import threading
+import time
+from collections import Counter
 
 from fastapi import FastAPI, Header, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from aml_access_console import bundle
 from aml_access_console.store import Store
+from aml_access_console.sync import SyncStatus
 
 BUNDLE_PATH = "/bundles/aml-policy.tar.gz"
 log = logging.getLogger("aml_access_console")
 
 
 class BundleCache:
-    """The bundle of the live version, built once per version; kept to serve OPA while Postgres is down."""
+    """The bundle of the live version (and of the last members), built once per pair; kept while Postgres is down."""
 
-    def __init__(self, store: Store, private_key_pem: bytes) -> None:
-        self._store, self._key = store, private_key_pem
+    def __init__(self, store: Store, private_key_pem: bytes, use_snapshots: bool) -> None:
+        self._store, self._key, self._use_snapshots = store, private_key_pem, use_snapshots
         self._lock = threading.Lock()
-        self._current: bundle.Bundle | None = None
+        self.current: bundle.Bundle | None = None
 
     def get(self) -> bundle.Bundle | None:
         try:
             live = self._store.live()
+            snapshot = (self._store.latest_snapshot()
+                        if self._use_snapshots and live is not None and live.content.role_sources else None)
         except Exception:  # noqa: BLE001 - any database error: keep serving what OPA already trusts
             log.exception("cannot read the live version; serving the last bundle built")
-            return self._current
+            return self.current
         if live is None:
             return None
+        key = (live.version, snapshot.seq if snapshot else None)
         with self._lock:
-            if self._current is None or self._current.version != live.version:
-                self._current = bundle.build(live.content, live.version, self._key)
-                log.info("bundle %s built (content sha256 %s)", self._current.revision, live.content_sha256[:12])
-            return self._current
+            if self.current is None or (self.current.version, self.current.snapshot) != key:
+                roles = None
+                if snapshot is not None:
+                    roles = {role: snapshot.membership.get(role, members) for role, members in live.content.roles.items()}
+                self.current = bundle.build(live.content, live.version, self._key, roles=roles, snapshot=key[1])
+                log.info("bundle %s built (content sha256 %s)", self.current.revision, live.content_sha256[:12])
+            return self.current
 
 
-def create_app(store: Store, private_key_pem: bytes, opa_token: str) -> FastAPI:
+class Metrics:
+    def __init__(self, status: SyncStatus | None) -> None:
+        self.status = status
+        self.requests: Counter[int] = Counter()
+        self.last_request = 0.0
+
+    def render(self, current: bundle.Bundle | None) -> str:
+        lines = []
+
+        def metric(name: str, kind: str, help_: str, samples: list[tuple[str, float]]) -> None:
+            lines.extend([f"# HELP {name} {help_}", f"# TYPE {name} {kind}"])
+            lines.extend(f"{name}{labels} {value}" for labels, value in samples)
+
+        metric("access_console_live_version", "gauge", "Policy version in the bundle served now (0: none).",
+               [("", current.version if current else 0)])
+        metric("access_console_identity_snapshot", "gauge", "Identity snapshot in the bundle served now (0: none).",
+               [("", (current.snapshot or 0) if current else 0)])
+        metric("access_console_bundle_requests_total", "counter", "Bundle requests, by HTTP code.",
+               [(f'{{code="{code}"}}', n) for code, n in sorted(self.requests.items())] or [('{code="200"}', 0)])
+        metric("access_console_last_bundle_request_timestamp_seconds", "gauge",
+               "When OPA last asked for the bundle with the right token.", [("", self.last_request)])
+        if self.status is not None:
+            s = self.status
+            metric("access_console_sync_last_success_timestamp_seconds", "gauge", "Last complete read of Keycloak.",
+                   [("", s.last_success)])
+            metric("access_console_sync_last_attempt_timestamp_seconds", "gauge", "Last try to read Keycloak.",
+                   [("", s.last_attempt)])
+            metric("access_console_sync_errors_total", "counter", "Reads of Keycloak that failed or were refused.",
+                   [("", s.errors_total)])
+            metric("access_console_membership_changes_total", "counter", "New identity snapshots written.",
+                   [("", s.changes_total)])
+            metric("access_console_sync_flags", "gauge", "Flags of the last read (missing source, disabled user).",
+                   [("", len(s.flags))])
+        return "\n".join(lines) + "\n"
+
+
+def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status: SyncStatus | None = None) -> FastAPI:
     if not opa_token:
         raise ValueError("the OPA token must not be empty")
     app = FastAPI(title="AML Access Console", docs_url=None, redoc_url=None, openapi_url=None)
-    cache = BundleCache(store, private_key_pem)
+    cache = BundleCache(store, private_key_pem, use_snapshots=sync_status is not None)
+    metrics = Metrics(sync_status)
     expected = f"Bearer {opa_token}".encode()
 
     @app.get("/healthz")
@@ -63,7 +111,11 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str) -> FastAPI:
         current = cache.get()
         if current is None:
             return JSONResponse({"status": "no policy version yet"}, status_code=503)
-        return JSONResponse({"status": "ok", "live_version": current.version})
+        return JSONResponse({"status": "ok", "live_version": current.version, "revision": current.revision})
+
+    @app.get("/metrics")
+    def metrics_text() -> PlainTextResponse:
+        return PlainTextResponse(metrics.render(cache.current), media_type="text/plain; version=0.0.4")
 
     @app.get(BUNDLE_PATH)
     def get_bundle(
@@ -71,14 +123,19 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str) -> FastAPI:
         if_none_match: str = Header(default=""),
     ) -> Response:
         if not hmac.compare_digest(authorization.encode(), expected):
+            metrics.requests[401] += 1
             return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        metrics.last_request = time.time()
         current = cache.get()
         if current is None:
             # No version yet (or Postgres down before the first bundle): OPA keeps what it has.
+            metrics.requests[503] += 1
             return Response(status_code=503)
         headers = {"ETag": current.etag, "Cache-Control": "no-cache"}
         if if_none_match == current.etag:
+            metrics.requests[304] += 1
             return Response(status_code=304, headers=headers)
+        metrics.requests[200] += 1
         return Response(current.body, media_type="application/gzip", headers=headers)
 
     return app

@@ -1,13 +1,14 @@
 name: access-console
 # Tests of the AML Access Console (doc 14): the unit tests, the Postgres store against a real Postgres, the Postgres chart's
-# provisioner (its password reader, and its psql script run twice), and the end-to-end check of phase 1: a real OPA fed by the
-# console's signed bundle answers every golden question as OPA fed by data.json does.
+# provisioner (its password reader, and its psql script run twice), the Keycloak chart's client provisioner, and two end-to-end
+# checks: phase 1 (a real OPA fed by the console's signed bundle answers every golden question as OPA fed by data.json does)
+# and phase 2a (the members come from a real Keycloak: equal to data.json, and a group change reaches OPA within 90 s).
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", ".github/workflows/access-console.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", ".github/workflows/access-console.yml"]
 permissions:
   contents: read
 jobs:
@@ -37,7 +38,7 @@ jobs:
             uv run --package aml-access-console --extra dev pytest access-console -q
       - name: The provisioner of the Postgres chart
         run: |
-          uv run --package aml-access-console --extra dev pytest deploy/helm/postgres/tests -q
+          uv run --package aml-access-console --extra dev pytest deploy/helm/postgres/tests deploy/helm/keycloak/tests -q
           work="$(mktemp -d)"; pw="$(openssl rand -hex 16)"
           printf '%s' "$pw" > "$work/aml_prov.password"; echo 3 > "$work/aml_prov.limit"; echo aml_prov > "$work/names"
           WORK="$work" sh deploy/helm/postgres/files/provision.sh
@@ -46,3 +47,7 @@ jobs:
           psql -h 127.0.0.1 -tAc "select rolsuper::text || rolcreatedb::text || rolconnlimit from pg_roles where rolname = 'aml_prov'" | grep -qx falsefalse3
       - name: End to end with a real OPA (database aml_access)
         run: PGDATABASE=aml_access uv run --package aml-access-console python access-console/e2e/opa_e2e.py
+      - name: End to end with a real Keycloak (database aml_access_kc)
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE aml_access_kc"
+          PGDATABASE=aml_access_kc uv run --package aml-access-console python -u access-console/e2e/keycloak_e2e.py

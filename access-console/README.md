@@ -6,8 +6,9 @@ signed bundle at `/bundles/aml-policy.tar.gz`. Own dependencies and image, like 
     uv run --package aml-access-console --extra dev pytest access-console
     ACCESS_CONSOLE_TEST_PG=postgresql://... uv run --package aml-access-console --extra dev pytest access-console   # also the Postgres tests
 
-In the cluster nothing is run by hand (doc 14 s8): Argo CD applies `deploy/helm/access-console`. Its hook Job fills the Secrets
+In the cluster nothing is run by hand (doc 14 s8): Argo CD applies `deploy/helm/access-console`. With `keycloak.identitySync` (on), the members of each role are read from Keycloak every 60 s (doc 14 s7), as the client `access-console` that the Keycloak chart's provisioner makes. Its hook Job fills the Secrets
 (`init-secrets`), the Postgres chart's provisioner makes the database `aml_access`, and the console imports version 1 from
 `data.json` of the ConfigMap `opa-policy` by itself when it has no version.
 
-    uv run --package aml-access-console python access-console/e2e/opa_e2e.py   # real OPA containers; needs docker and PG* of a throwaway database
+    uv run --package aml-access-console python access-console/e2e/opa_e2e.py        # real OPA containers; needs docker and PG* of a throwaway database
+    uv run --package aml-access-console python access-console/e2e/keycloak_e2e.py   # plus a real Keycloak (the image of the chart)

@@ -70,3 +70,15 @@ Rights are not set here: Argo CD maps the groups to its roles (`deploy/values/ar
 - **Rotating a password.** Changing a key in `keycloak-users` changes nothing in Keycloak either; change the password in the console.
 - **Start-up is slow** because the stock image builds the server at every start. A pre-built image (`start --optimized`) would cut it to seconds.
 - **Brute-force protection** is on (five failures lock the user for a while), and the realm records sign-in events in the pod log (doc 06 s8.2 plans an export to `aml-audit`).
+
+## Clients made after the first start
+
+The realm file is imported only once, so a client added later goes into `provisionClients` in `values.yaml`, not into the realm file
+and not by hand. The chart's provisioner Job (`templates/provisioner.yaml`, PostSync) creates or updates each listed client after
+every sync: it reads the client secret from a Secret of the owning application, which grants the ServiceAccount
+`keycloak-provisioner` `get` on that one Secret. It also adds the listed default client scopes, and gives the service account
+exactly the listed client roles. No other client is touched.
+
+- `access-console` (doc 14 s7): its service account reads users, groups and clients (`view-users`, `query-groups` and
+  `view-clients` of `realm-management`). It needs the client scope `kc-admin-api`, because Keycloak 26.8 accepts a token on its
+  admin API only with that audience.

@@ -1,0 +1,65 @@
+{{- if .Values.provisionClients }}
+# Makes the clients of `provisionClients` (values) after every sync, when Keycloak is up (PostSync), idempotently: the realm
+# file is imported only at the first start, so a client added later is made here, not by hand. Each client secret comes from
+# a Secret of the owning application, which grants this ServiceAccount `get` on it (files/provision_clients.py).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak-provisioner
+  labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: aml }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-provisioner
+  labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: aml }
+data:
+  provision_clients.py: |
+    {{- .Files.Get "files/provision_clients.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-provisioner
+  labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: aml }
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1500      # the secret of a new application may come late: its image is built after the merge
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: keycloak-provisioner, app.kubernetes.io/part-of: aml }
+    spec:
+      serviceAccountName: keycloak-provisioner
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: provision-clients
+          image: {{ .Values.provisioner.pythonImage }}
+          command: [python, /scripts/provision_clients.py]
+          env:
+            - { name: PROVISION, value: {{ .Values.provisionClients | toJson | quote }} }
+            - { name: KEYCLOAK_URL, value: "http://keycloak.{{ .Release.Namespace }}.svc:8080" }
+            - name: KEYCLOAK_ADMIN_USER
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.admin }}, key: username } }
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.admin }}, key: password } }
+            - { name: WAIT_SECONDS, value: "1200" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+      volumes:
+        - name: scripts
+          configMap: { name: keycloak-provisioner }
+{{- end }}

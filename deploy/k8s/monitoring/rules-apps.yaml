@@ -154,3 +154,41 @@ spec:
             action: "Find the caller in the log of the pod opa (the decision log lists the source); it is a bug or an attempt."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
 
+    - name: aml-access-console
+      rules:
+        - alert: AccessConsoleDown
+          expr: up{job=~".*/access-console"} == 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "The AML Access Console does not answer"
+            description: "OPA keeps the last bundle and keeps deciding, but no policy change and no Keycloak member change reaches it."
+            action: "Read the log of the pod access-console in namespace aml (Postgres aml_access, its Secrets)."
+            runbook: "docs/eng/14-aml-access-console-en.md section 11"
+        - alert: AccessConsoleSyncStale
+          expr: access_console_sync_last_attempt_timestamp_seconds > 0 and time() - access_console_sync_last_success_timestamp_seconds > 1800
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "The members of the roles have not been read from Keycloak for {{ $value | humanizeDuration }}"
+            description: "The console keeps the last members: a user added to or removed from a group in Keycloak does not get or lose rights in OPA."
+            action: "Look at Keycloak (namespace platform) and at the client access-console (its secret, its three read-only roles)."
+            runbook: "docs/eng/14-aml-access-console-en.md section 7"
+        - alert: AccessConsoleSyncFlags
+          expr: access_console_sync_flags > 0
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "The Keycloak sync has {{ $value }} flags"
+            description: "A mapped group or service account is missing (its role keeps its last members), or a user is disabled or has no e-mail."
+            action: "Read the flags with `aml-access-console live` in the pod access-console, then fix Keycloak or the role sources."
+            runbook: "docs/eng/14-aml-access-console-en.md section 7"
+        - alert: AccessConsoleNotPulled
+          expr: time() - access_console_last_bundle_request_timestamp_seconds > 300
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "OPA has not asked for the bundle for {{ $value | humanizeDuration }}"
+            description: "OPA polls every 5 to 10 s. It decides with the last bundle it has, so a change in the console does not reach it."
+            action: "Look at the log of the pod opa (bundle plugin) and at the Secret access-console-opa-token."
+            runbook: "docs/eng/14-aml-access-console-en.md section 11"

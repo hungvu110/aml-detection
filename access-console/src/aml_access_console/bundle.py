@@ -30,16 +30,18 @@ KEY_ID = "console"  # OPA: keys.console and bundles.aml-policy.signing.keyid
 @dataclass(frozen=True)
 class Bundle:
     version: int
+    snapshot: int | None
     body: bytes
     etag: str
 
     @property
     def revision(self) -> str:
-        return revision(self.version)
+        return revision(self.version, self.snapshot)
 
 
-def revision(version: int) -> str:
-    return f"v{version}"
+def revision(version: int, snapshot: int | None = None) -> str:
+    """v<version of the policy>, and .m<snapshot of the Keycloak members> once the sync runs: v2.m7 (doc 14 s7)."""
+    return f"v{version}" if snapshot is None else f"v{version}.m{snapshot}"
 
 
 def _tar_member(tar: tarfile.TarFile, name: str, payload: bytes) -> None:
@@ -59,10 +61,12 @@ def _signature(files: dict[str, Any], private_key_pem: bytes) -> str:
     return jwt.encode(claims, private_key_pem, algorithm="RS256", headers={"kid": KEY_ID})
 
 
-def build(content: PolicyContent, version: int, private_key_pem: bytes) -> Bundle:
+def build(content: PolicyContent, version: int, private_key_pem: bytes,
+          roles: dict[str, list[str]] | None = None, snapshot: int | None = None) -> Bundle:
+    """`roles` and `snapshot`: the members read from Keycloak (doc 14 s7), in place of those written in the version."""
     files: dict[str, Any] = {
-        "data.json": content.to_data(),
-        ".manifest": {"revision": revision(version), "roots": list(ROOTS)},
+        "data.json": content.bundle_data(roles),
+        ".manifest": {"revision": revision(version, snapshot), "roots": list(ROOTS)},
     }
     signatures = {"signatures": [_signature(files, private_key_pem)]}
     raw = io.BytesIO()
@@ -71,5 +75,5 @@ def build(content: PolicyContent, version: int, private_key_pem: bytes) -> Bundl
             _tar_member(tar, "/" + name, json.dumps(value, indent=1, sort_keys=True).encode())
         _tar_member(tar, "/.signatures.json", json.dumps(signatures).encode())
     body = gzip.compress(raw.getvalue(), mtime=0)
-    etag = f'"{revision(version)}-{hashlib.sha256(body).hexdigest()[:16]}"'
-    return Bundle(version=version, body=body, etag=etag)
+    etag = f'"{revision(version, snapshot)}-{hashlib.sha256(body).hexdigest()[:16]}"'
+    return Bundle(version=version, snapshot=snapshot, body=body, etag=etag)

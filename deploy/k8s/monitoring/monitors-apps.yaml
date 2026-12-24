@@ -118,3 +118,20 @@ spec:
     matchLabels: {app.kubernetes.io/name: opa}
   podMetricsEndpoints:
     - {port: diag, path: /metrics, interval: 30s}
+---
+# The AML Access Console (doc 14): its sync of Keycloak members and the bundle requests of OPA. /metrics holds counts and times,
+# no policy and no user.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: access-console
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [aml]
+  selector:
+    matchLabels: {app.kubernetes.io/name: access-console}
+  podMetricsEndpoints:
+    - {port: http, path: /metrics, interval: 30s}

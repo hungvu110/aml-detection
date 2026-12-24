@@ -30,6 +30,12 @@ secrets:
   users: keycloak-users        # PW_<USER>: the password of each human user of the realm (realm file placeholders)
   clients: keycloak-clients    # CLIENT_<NAME>: the secret of each client of the realm (realm file placeholders)
 
+# Clients made after the first start by the provisioner Job (templates/provisioner.yaml), without psql or a script: the realm
+# file is imported only once. Each client secret comes from a Secret of the owning application.
+provisionClients: []
+provisioner:
+  pythonImage: python:3.12-alpine
+
 heap: "-Xms256m -Xmx768m"      # JVM heap; the pod limit leaves room for metaspace and the rest
 
 resources:

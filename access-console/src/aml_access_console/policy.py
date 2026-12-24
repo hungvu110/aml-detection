@@ -2,6 +2,8 @@
 
 It is the part of deploy/helm/opa/files/data.json that OPA reads from the bundle: `roles`, `grants` and
 `location_grants`. `bootstrap_admin` is not here: it stays in Git, so the console can never lock everyone out (guard G4).
+`role_sources` (doc 14 s7) says where the members of each role come from in Keycloak: a group, or the service account of a
+client. It is kept with the version but never sent to OPA, whose bundle owns only ROOTS.
 """
 
 from __future__ import annotations
@@ -75,6 +77,24 @@ class Grant(_Strict):
         return _privileges(values)
 
 
+class RoleSource(_Strict):
+    """Where the members of a role come from: the members of one Keycloak group, or the service account of one client."""
+
+    group: str | None = None
+    client: str | None = None
+
+    @model_validator(mode="after")
+    def _check_one(self) -> RoleSource:
+        if (self.group is None) == (self.client is None):
+            raise ValueError("a role source names exactly one of group or client")
+        return self
+
+
+def default_role_sources(roles: dict[str, list[str]]) -> dict[str, RoleSource]:
+    """The convention of the realm aml (deploy/values/keycloak/README.md): role X is the group grp_X; svc-X is the client svc-X."""
+    return {role: RoleSource(client=role) if role.startswith("svc-") else RoleSource(group=f"grp_{role}") for role in roles}
+
+
 class LocationGrant(_Strict):
     """Role → storage locations (bucket names) → privileges on external locations."""
 
@@ -99,6 +119,7 @@ class PolicyContent(_Strict):
     roles: dict[str, list[str]]
     grants: list[Grant]
     location_grants: list[LocationGrant]
+    role_sources: dict[str, RoleSource] | None = None
 
     @field_validator("roles")
     @classmethod
@@ -118,11 +139,23 @@ class PolicyContent(_Strict):
         for grant in [*self.grants, *self.location_grants]:
             if grant.role not in self.roles:
                 raise ValueError(f"a grant names the role {grant.role!r}, which is not in roles")
+        for role in self.role_sources or {}:
+            if role not in self.roles:
+                raise ValueError(f"role_sources names the role {role!r}, which is not in roles")
         return self
 
     def to_data(self) -> dict[str, Any]:
-        """The JSON object of the bundle's data.json (the same shape as deploy/helm/opa/files/data.json)."""
-        return self.model_dump(mode="json", by_alias=True)
+        """The whole version as stored (role_sources only when set)."""
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    def bundle_data(self, roles: dict[str, list[str]] | None = None) -> dict[str, Any]:
+        """data.json of the bundle: exactly ROOTS. `roles` replaces the members written in the version (the Keycloak sync)."""
+        data = self.to_data()
+        return {"roles": roles if roles is not None else data["roles"], "grants": data["grants"],
+                "location_grants": data["location_grants"]}
+
+    def with_role_sources(self, sources: dict[str, RoleSource]) -> PolicyContent:
+        return self.model_copy(update={"role_sources": sources})
 
     def sha256(self) -> str:
         return hashlib.sha256(canonical_json(self.to_data())).hexdigest()
@@ -145,7 +178,7 @@ def parse(data: dict[str, Any]) -> PolicyContent:
 
 def from_seed(data: dict[str, Any]) -> PolicyContent:
     """The console's part of a full data.json (the seed of version 1): drops `bootstrap_admin`, keeps the bundle roots."""
-    unknown = set(data) - set(ROOTS) - {BOOTSTRAP_ADMIN}
+    unknown = set(data) - set(ROOTS) - {BOOTSTRAP_ADMIN, "role_sources"}
     if unknown:
         raise PolicyError(f"unknown keys in the seed: {sorted(unknown)}")
-    return parse({key: data[key] for key in ROOTS if key in data})
+    return parse({key: data[key] for key in (*ROOTS, "role_sources") if key in data})
