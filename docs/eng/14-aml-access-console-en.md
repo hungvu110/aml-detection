@@ -4,7 +4,7 @@ Status: **phase 1 built** (24 Dec 2026). The console (`access-console/`) keeps t
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
-Quick guide: section 1 says why, 2 the scope, 3 what exists today, 4 the requirements, 5–7 the architecture, how a change takes effect and where identities come from, 8 the data, 9 the screens, 10 the rights inside the console and its guards, 11 failure modes, 12 security, 13 the impact on other documents, 14 phases and acceptance tests, 15 decisions and open questions.
+Quick guide: section 1 says why, 2 the scope, 3 what exists today, 4 the requirements, 5–7 the architecture, how a change takes effect and where identities come from, 8 the data, 9 the screens, 10 the rights inside the console and its guards, 11 failure modes, 12 security, 13 the impact on other documents, 14 phases and acceptance tests, 15 decisions and open questions, 16 the Ranger-like features after phase 1 (deny, end dates, classifications, row filters and column masks, access review).
 
 ## 1. Why
 
@@ -17,9 +17,11 @@ Ranger gives an admin one screen to say who may do what on which resource, takes
 | Plugins poll the admin about every 30 s and cache the policy | OPA pulls a signed bundle every 5–10 s and keeps the last good one (section 6) |
 | Policy versions and an audit of admin actions | Immutable versions, diff, rollback, change log with a reason (section 8) |
 | Access audit (Solr) | OPA decision logs into the console (90 days) and `aml-audit` (5 years) |
-| Delegated admin per resource | Phase 5, optional |
-| Masking and row-filter policies | When the Spark extension exists (document 06, section 6.6); the data model leaves room |
-| Deny and exception policies | Not in version 1: the Rego is default deny with allow grants only |
+| Delegated admin per resource; security zones | Phase 8, optional (section 16.6) |
+| Masking and row-filter policies | Phase 6: the Spark extension asking OPA (document 06, section 6.6; section 16.4) |
+| Deny and exception policies | Phase 3: denies with exceptions, a deny beats any allow; the hard rules of document 06 are fixed denies in Git (section 16.1) |
+| Tag-based policies (Atlas) | Phase 5: policies by the classification of the ODCS contracts, C0 to C6 (section 16.3) |
+| Policy validity period | Phase 3: grants with an end date (section 16.2) |
 
 ## 2. Scope
 
@@ -60,6 +62,10 @@ The console manages **the data that OPA uses to decide rights on the catalog**. 
 | R10 | Decisions are searchable, and each records the policy version that made it |
 | R11 | One pod, at most 200 MiB of RAM (the host is short of memory, document 08) |
 | R12 | Works with Unity Catalog today and leaves room for the Spark extension's column and row rules |
+| R13 | A deny beats any allow; the fixed denies of document 06 cannot be removed from the console |
+| R14 | A grant may have an end date and stops at that date without a new version |
+| R15 | A policy may name a classification instead of a table; a new table is covered by its classification at once |
+| R16 | Masks and row filters apply on every read path in Spark, and any error refuses the query (document 06, T20 to T24) |
 
 ## 5. Architecture
 
@@ -226,21 +232,87 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 |---|---|---|
 | 1 | Console core: database, import of today's `data.json` as version 1, signed bundle endpoint; OPA switched to the bundle | The golden questions give the same answers before and after; OPA's bundle revision is `v1`; with the console stopped, Unity Catalog still gets answers |
 | 2 | Identity sync and the read-only pages | Adding `analyst3` to `grp_analyst` lets them SELECT `silver` within 70 s; removing them takes it away |
-| 3 | Editing, checks, versions, diff, rollback, access check, guards G1–G5 | A new grant works within 10 s; rollback works; each guard has a negative test |
-| 4 | Decision audit | A refused query shows up with user, privilege, resource and version within 15 s |
-| 5 (optional) | Delegated admin per catalog | A delegated admin can edit only their catalog |
+| 3 | Editing, checks, versions, diff, rollback, access check, guards G1–G5; denies with exceptions and fixed denies in Git (16.1); grants with an end date (16.2) | A new grant works within 10 s; rollback works; each guard has a negative test; a deny beats a matching grant; an expired grant stops at its end date without a new version |
+| 4 | Decision audit and access review (16.5) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
+| 5 | Policies by classification from the ODCS contracts (16.3) | A new table with a C5 column is refused to `svc-detect` without any grant or deny written for it |
+| 6 | Row filters and column masks: the Spark extension asking the shared OPA (16.4) | Tests T20 to T24 of document 06 pass; `analyst` sees `customer_name` hashed; the holdout rows are hidden from `analyst` |
+| 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
+| 8 (optional) | Delegated admin per catalog, user attributes from Keycloak in row filters, a nightly export (16.6) | A delegated admin can edit only their catalog |
 
 ## 15. Decisions and open questions
 
-To be decided by the owner (the recommended choice first):
+Decided by the owner on 24 Dec 2026:
 
-1. Who may edit: only `grp_admin`, `grp_auditor` read only (recommended); or delegated admins per catalog from the start.
-2. Changes that touch labels: take effect at once with a red warning, a reason and an alert to the auditor (recommended, as the owner asked); or need a second admin to approve, which is stricter (document 06 treats labels as a hard boundary, T15).
-3. Bundle polling: every 5–10 s (recommended); or 30 s as in Ranger.
-4. Guard G3 (self-grant): block (recommended, P3); or only warn.
+1. Who may edit: only `grp_admin`; `grp_auditor` reads only.
+2. Changes that touch labels take effect at once, with a red warning, a reason and an alert to the auditor.
+3. Bundle polling: every 5–10 s.
+4. Guard G3 (self-grant): it blocks.
+5. Row filters and column masks are enforced by the Spark extension asking OPA (document 06, section 6.6), not by Trino or by Ranger.
+6. That extension asks the shared OPA first; an OPA next to each driver is a later option.
+7. The query gateway for people is Kyuubi, built after the extension.
+8. The order of the features is phases 3 to 8 of section 14.
 
 To verify in phase 1:
 
 - **Verified on 24 Dec 2026** with OPA 1.23 (`access-console/e2e/opa_e2e.py`, also in CI). OPA loads the Rego and `bootstrap_admin` from files and the rest from the bundle at the same time, with the roots of section 8. It accepts the bundle signed by the console. It refuses one signed by another key and then denies everything but the bootstrap admin. The 34 golden questions get the same answers as with `data.json`.
 - Whether Unity Catalog caches OPA's answers; if it does, R1 has to count that cache.
 - The exact Keycloak role needed to read service-account users of clients.
+
+## 16. After phase 1: the Ranger-like features
+
+Decided by the owner on 24 Dec 2026, after a comparison with Apache Ranger. Each part says what it adds, how it is enforced and in which phase (section 14).
+
+![row filters and column masks](../images/console-05-row-filter-mask-en.png)
+
+*Figure 5: row filters and column masks. The Spark extension asks the shared OPA once per table, then puts the masks and the row filters on top of the table scan, before the user's own query.*
+
+### 16.1 Deny with exceptions (phase 3)
+
+Today the Rego only allows: a right exists when a grant gives it. Ranger also has deny policies, evaluated first, each with exceptions. Its order is: a matching deny refuses, unless a deny-exception also matches; then a matching allow grants, unless an allow-exception matches; nothing else is granted.
+
+- A new bundle root `denies`, with the same shape as a grant plus `except_roles`. The Rego refuses when a deny covers the request and its exceptions do not, whatever the grants say.
+- The hard rules of document 06 become **fixed denies in Git**, next to `bootstrap_admin`, so the console cannot remove them. For example: no `svc-*` but `svc-pipeline`, `svc-eval` and `svc-mlops` reads `aml_labels`, and `svc-detect` never reads labels. The denies in the console are for everything else.
+- The golden questions (G1) still run on every draft; a deny that changes one of their answers is refused like a grant.
+
+### 16.2 Grants with an end date (phase 3)
+
+- A grant may carry `valid_until` (and `valid_from`). The Rego compares it with the time of the decision, so the grant stops working at that moment **without a new version**.
+- Typical use: an auditor or a validator gets a right for 7 days, with the reason required.
+- The console shows the grants that end within 7 days. A daily check alerts on grants that ended and are still listed, so that someone removes them in a new version.
+
+### 16.3 Policies by classification (phase 5)
+
+Ranger's tag-based policies name a tag, not a table, so that a new table is covered as soon as it is tagged. Here the tags already exist: the ODCS contracts give each column a classification of document 06 (C0 to C6). Today 31 contracts mark 36 columns C5 (labels) and 3 columns C3 (PII).
+
+- CI turns the contracts into `classifications` (catalog, schema, table, column → class), the same way `governance/ddl.py` makes `tables.json`. The console serves them in the bundle as a root of their own. A classification changes through a pull request, like the contract.
+- A tag policy says: class → roles → `allow`, `deny` or a mask kind. Example: C3 is masked `HASH` for `analyst` and `svc-detect`; C5 is denied to every role but the readers of document 06.
+- At the catalog level (Unity Catalog, today), a table takes the strictest class of its columns. Masks need the Spark extension (16.4).
+
+### 16.4 Row filters and column masks: the Spark extension asking OPA (phase 6)
+
+The enforcement point is the Spark extension designed in document 06, section 6.6. It is a rule in the Spark driver, registered through `spark.sql.extensions`, with Kyuubi Spark AuthZ as reference code. This is how Spark with Ranger works too: the Ranger plugin runs inside the driver and the Hive Metastore takes no part in it, because it never sees a query.
+
+- **The decision.** For each table a query reads, the extension calls `POST /v1/data/aml/spark/decision` once, with `user`, `action`, `catalog`, `schema`, `table` and `columns[]`. OPA returns `allow`, `masks` (column → `HASH`, `NULL`, `LAST4` or `REDACT`) and `row_filters` (a list of `(column, operator, value)`).
+- **The plan.** The masks go on top of the table scan first, then the row filter, then the user's query: masking before filtering, so that `WHERE customer_name = 'X'` cannot reveal a masked value.
+- **A closed vocabulary.** A policy never holds free SQL: it uses four mask kinds and the operators `eq`, `ne`, `in`, `not_in`, `lt`, `le`, `gt` and `ge`. `HASH` is an HMAC with a secret salt.
+- **Mandatory behaviour** (document 06 tests T20 to T24):
+  - deny on any error or conflict;
+  - every read path goes through the rule (CTE, join, view, DataFrame, streaming, old Delta versions);
+  - no UPDATE, DELETE or MERGE on a table with a mask;
+  - one OPA call per table.
+- **Where OPA runs.** The shared OPA of today; an OPA next to each driver (sidecar) is a later option, as resilient as Ranger's cache, at a cost of about 30–60 MiB per job.
+- **The data.** Two more bundle roots, `masks` and `row_filters`, edited on the Policies screen like grants, with the same versions, checks and audit. Tag policies (16.3) produce masks too.
+- **The limit.** Until people query through Kyuubi (phase 7), the extension runs in the `svc-*` jobs only, and a hand-written job can turn it off. MinIO stays the barrier that counts (document 06, section 6.4).
+
+### 16.5 Access review (phase 4)
+
+- A report per classification and per catalog: who can read C3, C4 and C5, through which grant and which Keycloak group. It is computed from the live version and the last sync.
+- The MLRO signs it in the console every quarter, recorded as a `review` event, and it can be exported as CSV for the audit file.
+
+### 16.6 Later (phase 8, optional)
+
+- Delegated admin per catalog, as Ranger's security zones.
+- User attributes from Keycloak (branch, region) in row filters, as Ranger's user attributes.
+- A nightly export of the live version to `aml-audit`, for recovery and to map the policy to Databricks.
+
+Conditions by IP or time of day, policy priority, policy labels and data sharing are left out: they bring little on a local cluster.

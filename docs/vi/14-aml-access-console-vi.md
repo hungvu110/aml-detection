@@ -4,7 +4,7 @@ Trạng thái: **đã xây xong phase 1** (24/12/2026). Console (`access-console
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 
-Đọc nhanh: phần 1 là lý do, 2 là phạm vi, 3 là hiện trạng, 4 là yêu cầu, 5–7 là kiến trúc, cách một thay đổi có hiệu lực và nguồn danh tính, 8 là dữ liệu, 9 là các màn hình, 10 là quyền bên trong console và các guard, 11 là các tình huống hỏng, 12 là bảo mật, 13 là ảnh hưởng tới tài liệu khác, 14 là các phase và kiểm thử nghiệm thu, 15 là các quyết định và câu hỏi còn mở.
+Đọc nhanh: phần 1 là lý do, 2 là phạm vi, 3 là hiện trạng, 4 là yêu cầu, 5–7 là kiến trúc, cách một thay đổi có hiệu lực và nguồn danh tính, 8 là dữ liệu, 9 là các màn hình, 10 là quyền bên trong console và các guard, 11 là các tình huống hỏng, 12 là bảo mật, 13 là ảnh hưởng tới tài liệu khác, 14 là các phase và kiểm thử nghiệm thu, 15 là các quyết định và câu hỏi còn mở, 16 là các tính năng kiểu Ranger sau phase 1 (deny, thời hạn, phân loại, lọc dòng và che cột, rà soát quyền).
 
 ## 1. Lý do
 
@@ -17,9 +17,11 @@ Ranger cho admin một màn hình để khai báo ai được làm gì trên res
 | Plugin hỏi admin khoảng 30 giây một lần và cache policy | OPA kéo một bundle có chữ ký mỗi 5–10 giây và giữ bundle tốt gần nhất (phần 6) |
 | Phiên bản policy và audit thao tác của admin | Phiên bản bất biến, diff, rollback, change log kèm lý do (phần 8) |
 | Audit truy cập (Solr) | Decision log của OPA về console (90 ngày) và `aml-audit` (5 năm) |
-| Delegated admin theo resource | Phase 5, tùy chọn |
-| Policy che dữ liệu và lọc dòng | Khi có extension Spark (tài liệu 06, mục 6.6); mô hình dữ liệu đã chừa chỗ |
-| Policy deny và ngoại lệ | Không có ở phiên bản 1: Rego mặc định từ chối, chỉ có grant cho phép |
+| Delegated admin theo resource; security zone | Phase 8, tùy chọn (mục 16.6) |
+| Policy che dữ liệu và lọc dòng | Phase 6: extension Spark hỏi OPA (tài liệu 06, mục 6.6; mục 16.4) |
+| Policy deny và ngoại lệ | Phase 3: deny kèm ngoại lệ, deny luôn thắng allow; các luật cứng của tài liệu 06 là deny cố định trong Git (mục 16.1) |
+| Policy theo tag (Atlas) | Phase 5: policy theo mức phân loại của data contract ODCS, C0 tới C6 (mục 16.3) |
+| Thời hạn hiệu lực của policy | Phase 3: grant có ngày hết hạn (mục 16.2) |
 
 ## 2. Phạm vi
 
@@ -60,6 +62,10 @@ Console quản lý **dữ liệu mà OPA dùng để quyết định quyền tr�
 | R10 | Tìm được các quyết định, và mỗi quyết định ghi lại phiên bản chính sách đã ra quyết định đó |
 | R11 | Một pod, tối đa 200 MiB RAM (máy đang thiếu bộ nhớ, tài liệu 08) |
 | R12 | Chạy được với Unity Catalog hiện nay và chừa chỗ cho rule cột và dòng của extension Spark |
+| R13 | Deny luôn thắng allow; các deny cố định của tài liệu 06 không gỡ được từ console |
+| R14 | Một grant có thể có ngày hết hạn và hết tác dụng đúng ngày đó mà không cần phiên bản mới |
+| R15 | Một policy có thể nêu một mức phân loại thay vì một bảng; bảng mới được bảo vệ theo phân loại của nó ngay lập tức |
+| R16 | Che cột và lọc dòng áp dụng trên mọi đường đọc trong Spark, và có lỗi thì từ chối truy vấn (tài liệu 06, T20 tới T24) |
 
 ## 5. Kiến trúc
 
@@ -226,21 +232,87 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 |---|---|---|
 | 1 | Lõi console: database, nhập `data.json` hiện tại làm phiên bản 1, endpoint bundle có chữ ký; chuyển OPA sang bundle | Các câu hỏi mẫu cho cùng đáp án trước và sau; revision bundle của OPA là `v1`; dừng console thì Unity Catalog vẫn được trả lời |
 | 2 | Đồng bộ danh tính và các trang chỉ đọc | Thêm `analyst3` vào `grp_analyst` thì sau ≤ 70 giây user đó SELECT được `silver`; gỡ ra thì mất quyền |
-| 3 | Sửa, kiểm tra, phiên bản, diff, rollback, kiểm tra quyền, guard G1–G5 | Grant mới có tác dụng trong 10 giây; rollback chạy; mỗi guard có một kiểm thử âm |
-| 4 | Audit quyết định | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây |
-| 5 (tùy chọn) | Delegated admin theo catalog | Delegated admin chỉ sửa được catalog của mình |
+| 3 | Sửa, kiểm tra, phiên bản, diff, rollback, kiểm tra quyền, guard G1–G5; deny kèm ngoại lệ và deny cố định trong Git (16.1); grant có thời hạn (16.2) | Grant mới có tác dụng trong 10 giây; rollback chạy; mỗi guard có một kiểm thử âm; deny thắng grant khớp với nó; grant hết hạn ngừng tác dụng đúng hạn mà không cần phiên bản mới |
+| 4 | Audit quyết định và rà soát quyền (16.5) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
+| 5 | Policy theo phân loại từ data contract ODCS (16.3) | Một bảng mới có cột C5 bị từ chối với `svc-detect` mà không cần viết grant hay deny nào cho nó |
+| 6 | Lọc dòng và che cột: extension Spark hỏi OPA dùng chung (16.4) | Các kiểm thử T20 tới T24 của tài liệu 06 qua; `analyst` thấy `customer_name` đã băm; các dòng holdout bị ẩn với `analyst` |
+| 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |
+| 8 (tùy chọn) | Delegated admin theo catalog, thuộc tính user từ Keycloak trong row filter, xuất bản sao mỗi đêm (16.6) | Delegated admin chỉ sửa được catalog của mình |
 
 ## 15. Quyết định và câu hỏi còn mở
 
-Chủ dự án cần quyết định (lựa chọn khuyến nghị đứng trước):
+Chủ dự án đã quyết định ngày 24/12/2026:
 
-1. Ai được sửa: chỉ `grp_admin`, `grp_auditor` chỉ xem (khuyến nghị); hoặc có delegated admin theo catalog ngay từ đầu.
-2. Thay đổi chạm tới nhãn: có hiệu lực ngay kèm cảnh báo đỏ, lý do và cảnh báo cho auditor (khuyến nghị, đúng như chủ dự án muốn); hoặc cần admin thứ hai duyệt, chặt hơn (tài liệu 06 coi nhãn là ranh giới cứng, T15).
-3. Chu kỳ kéo bundle: mỗi 5–10 giây (khuyến nghị); hoặc 30 giây như Ranger.
-4. Guard G3 (tự cấp quyền): chặn (khuyến nghị, P3); hoặc chỉ cảnh báo.
+1. Ai được sửa: chỉ `grp_admin`; `grp_auditor` chỉ xem.
+2. Thay đổi chạm tới nhãn có hiệu lực ngay, kèm cảnh báo đỏ, lý do và cảnh báo cho auditor.
+3. Chu kỳ kéo bundle: mỗi 5–10 giây.
+4. Guard G3 (tự cấp quyền): chặn.
+5. Lọc dòng và che cột do extension Spark hỏi OPA thực thi (tài liệu 06, mục 6.6), không dùng Trino hay Ranger.
+6. Extension đó hỏi OPA dùng chung trước; OPA cạnh mỗi driver là lựa chọn sau này.
+7. Cổng truy vấn cho người dùng là Kyuubi, làm sau extension.
+8. Thứ tự các tính năng là phase 3 tới 8 ở phần 14.
 
 Cần kiểm chứng ở phase 1:
 
 - **Đã kiểm chứng ngày 24/12/2026** với OPA 1.23 (`access-console/e2e/opa_e2e.py`, chạy cả trong CI). OPA nạp cùng lúc Rego và `bootstrap_admin` từ file và phần còn lại từ bundle, với các root ở phần 8. Nó nhận bundle do console ký. Nó từ chối bundle ký bằng khóa khác, khi đó từ chối mọi quyền trừ admin khởi tạo. 34 câu hỏi mẫu cho cùng đáp án như khi dùng `data.json`.
 - Unity Catalog có cache câu trả lời của OPA không; nếu có, R1 phải tính cả cache đó.
 - Đúng role Keycloak nào cần để đọc user service account của các client.
+
+## 16. Sau phase 1: các tính năng kiểu Ranger
+
+Chủ dự án quyết định ngày 24/12/2026, sau khi so sánh với Apache Ranger. Mỗi mục nói nó thêm gì, được thực thi thế nào và thuộc phase nào (phần 14).
+
+![lọc dòng và che cột](../images/console-05-loc-dong-che-cot.png)
+
+*Hình 5: lọc dòng và che cột. Extension Spark hỏi OPA dùng chung một lần cho mỗi bảng, rồi đặt phần che cột và lọc dòng ngay trên scan của bảng, trước câu truy vấn của người dùng.*
+
+### 16.1 Deny kèm ngoại lệ (phase 3)
+
+Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. Ranger có thêm policy deny, được xét trước, mỗi policy có ngoại lệ. Thứ tự của nó: deny khớp thì từ chối, trừ khi có ngoại lệ của deny cũng khớp; sau đó allow khớp thì cho phép, trừ khi có ngoại lệ của allow khớp; ngoài ra không cấp gì.
+
+- Thêm root `denies` vào bundle, cùng cấu trúc với grant cộng thêm `except_roles`. Rego từ chối khi một deny phủ yêu cầu mà ngoại lệ của nó không phủ, bất kể grant nói gì.
+- Các luật cứng của tài liệu 06 trở thành **deny cố định trong Git**, cạnh `bootstrap_admin`, nên console không gỡ được. Ví dụ: không `svc-*` nào ngoài `svc-pipeline`, `svc-eval` và `svc-mlops` được đọc `aml_labels`, và `svc-detect` không bao giờ được đọc nhãn. Deny trong console dành cho các trường hợp còn lại.
+- Câu hỏi mẫu (G1) vẫn chạy trên mọi bản nháp; một deny làm đổi đáp án nào trong đó bị từ chối giống như grant.
+
+### 16.2 Grant có thời hạn (phase 3)
+
+- Một grant có thể mang `valid_until` (và `valid_from`). Rego so với thời điểm ra quyết định, nên grant hết tác dụng đúng lúc đó **mà không cần phiên bản mới**.
+- Dùng điển hình: auditor hoặc validator được cấp quyền trong 7 ngày, bắt buộc ghi lý do.
+- Console hiện các grant sắp hết hạn trong 7 ngày. Một kiểm tra hằng ngày cảnh báo các grant đã hết hạn mà vẫn còn trong danh sách, để có người gỡ chúng ở một phiên bản mới.
+
+### 16.3 Policy theo phân loại (phase 5)
+
+Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên bảng mới được bảo vệ ngay khi được gắn tag. Ở đây tag đã có sẵn: data contract ODCS gán cho mỗi cột một mức phân loại của tài liệu 06 (C0 tới C6). Hiện 31 contract đánh dấu 36 cột C5 (nhãn) và 3 cột C3 (PII).
+
+- CI biến các contract thành `classifications` (catalog, schema, bảng, cột → mức), giống cách `governance/ddl.py` tạo `tables.json`. Console phục vụ chúng trong bundle như một root riêng. Đổi phân loại thì đi qua pull request, như contract.
+- Một policy theo tag nói: mức → các role → `allow`, `deny` hoặc một kiểu che. Ví dụ: C3 bị che `HASH` với `analyst` và `svc-detect`; C5 bị deny với mọi role trừ những người được đọc theo tài liệu 06.
+- Ở mức catalog (Unity Catalog, hiện nay), một bảng nhận mức phân loại chặt nhất trong các cột của nó. Che cột cần extension Spark (16.4).
+
+### 16.4 Lọc dòng và che cột: extension Spark hỏi OPA (phase 6)
+
+Điểm thực thi là extension Spark đã thiết kế ở tài liệu 06, mục 6.6. Đây là một rule trong Spark driver, đăng ký qua `spark.sql.extensions`, lấy Kyuubi Spark AuthZ làm mã tham khảo. Spark với Ranger cũng làm như vậy: plugin Ranger chạy ngay trong driver và Hive Metastore không tham gia, vì nó không bao giờ thấy câu truy vấn.
+
+- **Quyết định.** Với mỗi bảng mà một truy vấn đọc, extension gọi `POST /v1/data/aml/spark/decision` một lần, gửi `user`, `action`, `catalog`, `schema`, `table` và `columns[]`. OPA trả `allow`, `masks` (cột → `HASH`, `NULL`, `LAST4` hoặc `REDACT`) và `row_filters` (danh sách `(cột, toán tử, giá trị)`).
+- **Kế hoạch truy vấn.** Phần che cột đặt ngay trên scan của bảng, rồi tới lọc dòng, rồi mới tới câu truy vấn của người dùng: che trước khi lọc, để `WHERE customer_name = 'X'` không lộ được giá trị đã che.
+- **Tập từ vựng đóng.** Policy không bao giờ chứa SQL tự do: chỉ có bốn kiểu che và các toán tử `eq`, `ne`, `in`, `not_in`, `lt`, `le`, `gt`, `ge`. `HASH` là HMAC với một salt bí mật.
+- **Hành vi bắt buộc** (kiểm thử T20 tới T24 của tài liệu 06):
+  - từ chối khi có bất kỳ lỗi hay xung đột nào;
+  - mọi đường đọc đều đi qua rule (CTE, join, view, DataFrame, streaming, phiên bản Delta cũ);
+  - cấm UPDATE, DELETE, MERGE trên bảng có cột bị che;
+  - mỗi bảng chỉ một lần gọi OPA.
+- **OPA chạy ở đâu.** OPA dùng chung như hiện nay; OPA cạnh mỗi driver (sidecar) là lựa chọn sau này, chịu lỗi tốt như cache của Ranger, đổi lại tốn khoảng 30–60 MiB mỗi job.
+- **Dữ liệu.** Thêm hai root vào bundle, `masks` và `row_filters`, sửa trên màn hình Chính sách như grant, với cùng cơ chế phiên bản, kiểm tra và audit. Policy theo tag (16.3) cũng sinh ra mask.
+- **Giới hạn.** Cho tới khi người dùng truy vấn qua Kyuubi (phase 7), extension chỉ chạy trong các job `svc-*`, và một job viết tay tắt được nó. MinIO vẫn là rào quyết định (tài liệu 06, mục 6.4).
+
+### 16.5 Rà soát quyền (phase 4)
+
+- Một báo cáo theo mức phân loại và theo catalog: ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào. Báo cáo được tính từ phiên bản đang chạy và lần sync gần nhất.
+- MLRO ký xác nhận trên console mỗi quý, được ghi lại như một sự kiện `review`, và có thể xuất CSV cho hồ sơ kiểm toán.
+
+### 16.6 Để sau (phase 8, tùy chọn)
+
+- Delegated admin theo catalog, như security zone của Ranger.
+- Thuộc tính user từ Keycloak (chi nhánh, khu vực) trong row filter, như thuộc tính user của Ranger.
+- Mỗi đêm xuất phiên bản đang chạy ra `aml-audit`, để khôi phục và để ánh xạ chính sách sang Databricks.
+
+Điều kiện theo IP hoặc giờ trong ngày, ưu tiên policy, nhãn policy và chia sẻ dữ liệu không đưa vào: chúng ít giá trị trên cụm local.
