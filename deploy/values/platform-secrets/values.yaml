@@ -1,4 +1,4 @@
 # Environment values for deploy/helm/platform-secrets (deployed by deploy/argocd/apps/platform-secrets.yaml). The list of Secrets
 # lives only in the chart (deploy/helm/platform-secrets/values.yaml); this file holds the image tag, which CI rewrites.
 tools:
-  tag: "sha-6967364"
+  tag: "sha-b3f43ce"
