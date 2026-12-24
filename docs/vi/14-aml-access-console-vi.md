@@ -1,6 +1,6 @@
 # AML Access Console — giao diện quản trị chính sách cho OPA
 
-Trạng thái: **thiết kế, chưa xây dựng** (24/12/2026). Chưa có phần nào trong tài liệu này đang chạy. Phần 13 và 15 liệt kê những gì sẽ đổi trong repo và trong các tài liệu khác khi xây xong, và những gì còn phải quyết định.
+Trạng thái: **đang xây phase 1** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres và phục vụ bundle có chữ ký; OPA chuyển sang dùng nó khi bật `bundle.enabled` trong `deploy/values/opa/values.yaml`. Phase 2 tới 5 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 
@@ -115,8 +115,8 @@ Database `aml_access`, thuộc role Postgres riêng của console:
 
 | Bảng | Chứa |
 |---|---|
-| `policy_version` | `version` (số nguyên tăng dần), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: grant, location grant, ánh xạ role), `bundle_sha256`. Không bao giờ sửa hay xóa |
-| `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện |
+| `policy_version` | `version` (số nguyên tăng dần), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: role, grant, location grant), `content_sha256`. Trigger từ chối UPDATE, DELETE và TRUNCATE (đã xây ở phase 1) |
+| `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện. Cũng chỉ ghi thêm (đã xây ở phase 1) |
 | `identity_snapshot` | Danh sách thành viên đọc từ Keycloak lần gần nhất và thời điểm đọc |
 | `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn) |
 
@@ -134,7 +134,7 @@ services:
     url: http://access-console.aml.svc:8080
     credentials:
       bearer:
-        token_path: /var/run/secrets/opa/console-token   # lấy từ Secret, không bao giờ nằm trong Git
+        token_path: /var/run/secrets/opa/console-token/token   # Secret access-console-opa-token, không bao giờ nằm trong Git
 bundles:
   aml-policy:
     service: console
@@ -143,14 +143,11 @@ bundles:
     polling: {min_delay_seconds: 5, max_delay_seconds: 10}
     signing: {keyid: console}
 keys:
-  console: {algorithm: RS256, key: "<public key, lấy từ ConfigMap>"}
-persistence_directory: /var/opa      # một volume nhỏ, để pod mới tìm thấy bundle cuối
-decision_logs:
-  service: console
-  reporting: {min_delay_seconds: 5, max_delay_seconds: 10}
+  console: {algorithm: RS256}        # khóa: --set-file=keys.console.key=<public_key.pem của Secret opa-bundle-key>
+persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), để pod mới tìm thấy bundle cuối
 ```
 
-Khóa ký riêng nằm trong một Secret của Kubernetes do `deploy/scripts/create-secrets.sh` tạo; public key nằm trong Git.
+Đây là file `deploy/helm/opa/files/bundle.yaml`, dùng khi `bundle.enabled` của chart là true. Decision log vẫn ghi ra log của pod cho tới phase 4, khi chúng được gửi về console. Khóa ký riêng nằm trong Secret `access-console-signing-key`, nửa public của nó nằm trong `opa-bundle-key`, Secret duy nhất mà OPA mount. `deploy/scripts/create-secrets.sh` tạo cả hai lúc cài cụm, nên public key không commit trước vào Git được.
 
 ## 9. Màn hình
 
@@ -181,7 +178,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo
 
 | # | Guard | Làm gì |
 |---|---|---|
-| G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, nằm trong Git cạnh các test Rego (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
+| G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, `deploy/helm/opa/tests/golden.json` (34 câu ở phase 1, CI kiểm bằng `golden_test.rego`) (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
 | G2 | Khóa danh tính máy | Từ chối bản nháp gỡ một quyền mà danh tính `svc-*` đã dùng trong 7 ngày qua (theo decision log), trừ khi admin xác nhận job không còn cần |
 | G3 | Tự cấp quyền | Admin không được thêm quyền cho role mà chính mình thuộc về; phải để admin khác làm (tách nhiệm vụ, tài liệu 06 P3) |
 | G4 | Admin khẩn cấp | Không sửa được `bootstrap_admin` từ console |
@@ -217,7 +214,7 @@ Khi phase 1 xây xong:
 
 ## 14. Các phase và kiểm thử nghiệm thu
 
-Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án duyệt trước khi merge.
+Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án duyệt trước khi merge. Phase 1 đi hai bước, để OPA không bao giờ chạy mà thiếu role. Pull request thứ nhất đưa console lên với `bundle.enabled: false`, nên OPA không đổi gì; sau đó `aml-access-console import` lưu `data.json` hiện tại làm phiên bản 1. Pull request thứ hai đặt `bundle.enabled: true`. Pod OPA mới chỉ sẵn sàng khi đã kích hoạt bundle, pod cũ vẫn trả lời cho tới lúc đó.
 
 | Phase | Nội dung | Nghiệm thu khi |
 |---|---|---|
@@ -238,6 +235,6 @@ Chủ dự án cần quyết định (lựa chọn khuyến nghị đứng trư�
 
 Cần kiểm chứng ở phase 1:
 
-- OPA có nạp được cùng lúc Rego và `bootstrap_admin` từ file và phần còn lại từ bundle, với các root ở phần 8. Nếu không được, phương án dự phòng là đưa cả Rego vào bundle: CI build nó từ Git vào image của console, nên vẫn được review qua pull request.
+- **Đã kiểm chứng ngày 24/12/2026** với OPA 1.23 (`access-console/e2e/opa_e2e.py`, chạy cả trong CI). OPA nạp cùng lúc Rego và `bootstrap_admin` từ file và phần còn lại từ bundle, với các root ở phần 8. Nó nhận bundle do console ký. Nó từ chối bundle ký bằng khóa khác, khi đó từ chối mọi quyền trừ admin khởi tạo. 34 câu hỏi mẫu cho cùng đáp án như khi dùng `data.json`.
 - Unity Catalog có cache câu trả lời của OPA không; nếu có, R1 phải tính cả cache đó.
 - Đúng role Keycloak nào cần để đọc user service account của các client.

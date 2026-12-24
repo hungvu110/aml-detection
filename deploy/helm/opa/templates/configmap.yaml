@@ -1,3 +1,4 @@
+{{- /* With bundle.enabled the data comes instead from the signed bundle of the AML Access Console (doc 14). */ -}}
 # The policy (files/uc.rego) and the data it reads (files/data.json). Both are in Git: a change goes through a pull request and
 # the ConfigMap checksum on the pod restarts OPA, so a decision never comes from a policy that nobody reviewed.
 apiVersion: v1
@@ -12,5 +13,13 @@ data:
     {{- .Files.Get "files/uc.rego" | nindent 4 }}
   authz.rego: |
     {{- .Files.Get "files/authz.rego" | nindent 4 }}
+{{- if .Values.bundle.enabled }}
+  # The policy data comes from the AML Access Console (doc 14); only the break-glass admin stays here, in Git.
+  bootstrap.json: |
+    {{- dict "bootstrap_admin" (.Files.Get "files/data.json" | fromJson).bootstrap_admin | toJson | nindent 4 }}
+  bundle.yaml: |
+    {{- .Files.Get "files/bundle.yaml" | nindent 4 }}
+{{- else }}
   data.json: |
     {{- .Files.Get "files/data.json" | nindent 4 }}
+{{- end }}

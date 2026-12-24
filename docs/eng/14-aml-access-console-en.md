@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **design, not built** (24 Dec 2026). Nothing in this document runs yet. Sections 13 and 15 list what changes in the repo and in other documents once it is built, and what still has to be decided.
+Status: **phase 1 being built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres and serves the signed bundle; OPA switches to it when `bundle.enabled` is set in `deploy/values/opa/values.yaml`. Phases 2 to 5 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
@@ -115,8 +115,8 @@ Database `aml_access`, owned by the console's own Postgres role:
 
 | Table | Holds |
 |---|---|
-| `policy_version` | `version` (integer, increasing), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: grants, location grants, role mapping), `bundle_sha256`. Never updated or deleted |
-| `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown |
+| `policy_version` | `version` (integer, increasing), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: roles, grants, location grants), `content_sha256`. Triggers refuse UPDATE, DELETE and TRUNCATE (built in phase 1) |
+| `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown. Append-only too (built in phase 1) |
 | `identity_snapshot` | The last membership read from Keycloak and when |
 | `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays) |
 
@@ -134,7 +134,7 @@ services:
     url: http://access-console.aml.svc:8080
     credentials:
       bearer:
-        token_path: /var/run/secrets/opa/console-token   # from a Secret, never in Git
+        token_path: /var/run/secrets/opa/console-token/token   # Secret access-console-opa-token, never in Git
 bundles:
   aml-policy:
     service: console
@@ -143,14 +143,11 @@ bundles:
     polling: {min_delay_seconds: 5, max_delay_seconds: 10}
     signing: {keyid: console}
 keys:
-  console: {algorithm: RS256, key: "<public key, from the ConfigMap>"}
-persistence_directory: /var/opa      # a small volume, so a new pod finds the last bundle
-decision_logs:
-  service: console
-  reporting: {min_delay_seconds: 5, max_delay_seconds: 10}
+  console: {algorithm: RS256}        # the key itself: --set-file=keys.console.key=<public_key.pem of Secret opa-bundle-key>
+persistence_directory: /var/opa      # a small volume (PVC opa-bundles), so a new pod finds the last bundle
 ```
 
-The private signing key lives in a Kubernetes Secret created by `deploy/scripts/create-secrets.sh`; the public key is in Git.
+This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true in the chart's values. Decision logs stay in the pod log until phase 4, which sends them to the console. The private signing key is in the Secret `access-console-signing-key`, and its public half in `opa-bundle-key`, the only one that OPA mounts. `deploy/scripts/create-secrets.sh` creates both when the cluster is installed, so the public key cannot be committed in advance.
 
 ## 9. Screens
 
@@ -181,7 +178,7 @@ Guards run on every draft. G1–G4 block Apply; G5 warns.
 
 | # | Guard | What it does |
 |---|---|---|
-| G1 | Golden questions | A list of questions with fixed answers, kept in Git next to the Rego tests (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
+| G1 | Golden questions | A list of questions with fixed answers, `deploy/helm/opa/tests/golden.json` (34 questions in phase 1, checked by `golden_test.rego` in CI) (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
 | G2 | Machine lockout | Refuses a draft that removes a right a `svc-*` identity used in the last 7 days (from the decision logs), unless the admin confirms the job no longer needs it |
 | G3 | Self-grant | An admin cannot add a right to a role they belong to; another admin must do it (separation of duties, document 06 P3) |
 | G4 | Break-glass admin | `bootstrap_admin` cannot be changed from the console |
@@ -217,7 +214,7 @@ Once phase 1 is built:
 
 ## 14. Phases and acceptance tests
 
-Each phase is one or two pull requests, each approved by the owner before merge.
+Each phase is one or two pull requests, each approved by the owner before merge. Phase 1 goes in two steps, so that OPA never runs without its roles. The first pull request deploys the console with `bundle.enabled: false`, so OPA does not change; then `aml-access-console import` stores today's `data.json` as version 1. The second pull request sets `bundle.enabled: true`. The new OPA pod becomes ready only once it has activated the bundle, and the old pod answers until then.
 
 | Phase | Content | Accepted when |
 |---|---|---|
@@ -238,6 +235,6 @@ To be decided by the owner (the recommended choice first):
 
 To verify in phase 1:
 
-- That OPA can load the Rego and `bootstrap_admin` from files and the rest from a bundle at the same time, with the roots of section 8. If it cannot, the fallback is to put the Rego into the bundle too: CI builds it from Git into the console image, so it is still reviewed by pull request.
+- **Verified on 24 Dec 2026** with OPA 1.23 (`access-console/e2e/opa_e2e.py`, also in CI). OPA loads the Rego and `bootstrap_admin` from files and the rest from the bundle at the same time, with the roots of section 8. It accepts the bundle signed by the console. It refuses one signed by another key and then denies everything but the bootstrap admin. The 34 golden questions get the same answers as with `data.json`.
 - Whether Unity Catalog caches OPA's answers; if it does, R1 has to count that cache.
 - The exact Keycloak role needed to read service-account users of clients.

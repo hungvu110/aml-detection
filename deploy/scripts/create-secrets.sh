@@ -63,7 +63,7 @@ ensure_keys "$AML" oauth2-proxy-cookie spark-history          # key that signs t
 
 # ---- platform: PostgreSQL (one password per database; the key is the database name)
 ensure_keys "$PLATFORM" postgres-admin password
-ensure_keys "$PLATFORM" postgres-users keycloak unitycatalog airflow
+ensure_keys "$PLATFORM" postgres-users keycloak unitycatalog airflow aml_access
 
 # ---- platform: Keycloak admin, then the values that fill the ${...} placeholders of the realm files
 ensure_fixed_user "$PLATFORM" keycloak-admin admin
@@ -104,7 +104,16 @@ copy_key "$PLATFORM" keycloak-clients CLIENT_AIRFLOW_DISK_GUARD "$MONITORING" ai
 for id in svc-pipeline svc-detect svc-screen svc-case svc-eval svc-mlops svc-schema; do
   copy_key "$PLATFORM" keycloak-clients "CLIENT_$(echo "$id" | tr 'a-z-' 'A-Z_')" "$AML" uc-clients "$id"
 done
+# ---- AML Access Console (namespace aml, doc 14): the password of its database aml_access (made above, in platform), the key that
+# signs the bundles of OPA, its public half in a Secret of its own (the only one that OPA mounts), and the token that OPA sends
+copy_key "$PLATFORM" postgres-users aml_access "$AML" access-console-db password
+kubectl -n "$AML" get secret access-console-signing-key >/dev/null 2>&1 ||
+  openssl genrsa 2048 2>/dev/null | kubectl -n "$AML" create secret generic access-console-signing-key --from-file=private_key.pem=/dev/stdin >/dev/null
+kubectl -n "$AML" get secret opa-bundle-key >/dev/null 2>&1 ||
+  kubectl -n "$AML" get secret access-console-signing-key -o 'jsonpath={.data.private_key\.pem}' | base64 -d | openssl rsa -pubout 2>/dev/null |
+    kubectl -n "$AML" create secret generic opa-bundle-key --from-file=public_key.pem=/dev/stdin >/dev/null
+ensure_keys "$AML" access-console-opa-token token
 # Argo CD only reads a Secret that carries this label, when `oidc.config` refers to it as $argocd-keycloak-oidc:clientSecret
 kubectl -n "$ARGOCD" label secret argocd-keycloak-oidc app.kubernetes.io/part-of=argocd --overwrite >/dev/null
 
-echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc), $MONITORING (grafana-admin, postgres-monitoring, airflow-disk-guard)"
+echo "secrets ready: $AML (minio-root, minio-users, oauth2-proxy-cookie, spark-history-oidc, unity-catalog-*, access-console-*, opa-bundle-key), $PLATFORM (postgres-*, keycloak-*), $ARGOCD (argocd-keycloak-oidc), $MONITORING (grafana-admin, postgres-monitoring, airflow-disk-guard)"

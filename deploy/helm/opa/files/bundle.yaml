@@ -1,0 +1,23 @@
+# OPA's configuration when the policy data comes from the AML Access Console (values `bundle.enabled`, doc 14 s8).
+# The Rego (uc.rego, authz.rego) and bootstrap_admin still come from this chart, through the ConfigMap; the console owns only
+# the roots of the bundle (roles, grants, location_grants). access-console/e2e/opa_e2e.py runs a real OPA with this file.
+services:
+  console:
+    url: http://access-console.aml.svc:8080
+    credentials:
+      bearer:
+        token_path: /var/run/secrets/opa/console-token/token   # Secret access-console-opa-token (create-secrets.sh)
+bundles:
+  aml-policy:
+    service: console
+    resource: bundles/aml-policy.tar.gz
+    persist: true                 # written to persistence_directory: after a restart OPA starts from the last bundle, console or not
+    polling:
+      min_delay_seconds: 5
+      max_delay_seconds: 10
+    signing:
+      keyid: console              # a bundle without a valid signature of this key is refused, and the previous one stays
+keys:
+  console:
+    algorithm: RS256              # the public key comes from --set-file=keys.console.key (Secret opa-bundle-key)
+persistence_directory: /var/opa

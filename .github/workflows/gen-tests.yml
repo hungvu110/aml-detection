@@ -21,4 +21,4 @@ jobs:
         # tests skip, and D1/D4/D5/D8/D9/D10/D12 only run where the files exist.
         run: echo "provide dataset/ibm/small/HI-Small_{Trans.csv,accounts.csv,Patterns.txt} here"
       - run: uv sync --all-packages --all-extras
-      - run: uv run pytest -q --cov=aml_common --cov=aml_datagen --cov=aml_serving --cov=aml_ingestion --cov=aml_governance --cov=aml_processing --cov-report=term-missing
+      - run: uv run pytest -q --cov=aml_common --cov=aml_datagen --cov=aml_serving --cov=aml_ingestion --cov=aml_governance --cov=aml_processing --cov=aml_access_console --cov-report=term-missing

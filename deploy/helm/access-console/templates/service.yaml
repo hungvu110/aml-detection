@@ -1,0 +1,13 @@
+# Inside the cluster only: OPA pulls the bundle here (deploy/helm/opa/files/bundle.yaml). There is no Ingress in phase 1.
+apiVersion: v1
+kind: Service
+metadata:
+  name: access-console
+  labels:
+    app.kubernetes.io/name: access-console
+    app.kubernetes.io/part-of: aml
+spec:
+  selector:
+    app.kubernetes.io/name: access-console
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http }

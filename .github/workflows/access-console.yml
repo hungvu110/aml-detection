@@ -1,0 +1,38 @@
+name: access-console
+# Tests of the AML Access Console (doc 14): the unit tests, the Postgres store against a real Postgres, and the end-to-end check
+# of phase 1: a real OPA fed by the console's signed bundle answers every golden question as OPA fed by data.json does.
+on:
+  pull_request:
+    paths: ["access-console/**", "deploy/helm/opa/**", ".github/workflows/access-console.yml"]
+  push:
+    branches: [main]
+    paths: ["access-console/**", "deploy/helm/opa/**", ".github/workflows/access-console.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: aml_access }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      UV_PYTHON: "3.11"
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --package aml-access-console --extra dev
+      - name: Unit tests and the Postgres store (database aml_access_test)
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE aml_access_test"
+          ACCESS_CONSOLE_TEST_PG="postgresql://postgres:ci@127.0.0.1:5432/aml_access_test" \
+            uv run --package aml-access-console --extra dev pytest access-console -q
+      - name: End to end with a real OPA (database aml_access)
+        run: PGDATABASE=aml_access uv run --package aml-access-console python access-console/e2e/opa_e2e.py

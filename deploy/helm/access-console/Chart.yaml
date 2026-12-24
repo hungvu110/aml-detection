@@ -1,0 +1,6 @@
+apiVersion: v2
+name: access-console
+description: AML Access Console, the policy admin of OPA (doc 14)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

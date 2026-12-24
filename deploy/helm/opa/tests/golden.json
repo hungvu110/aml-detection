@@ -1,0 +1,285 @@
+{
+ "about": "Golden questions (doc 14 s10, guard G1): fixed answers that no change of the policy data may alter. golden_test.rego checks them against files/data.json; access-console/e2e/opa_e2e.py asks a real OPA, fed once from data.json and once from the console's bundle. Changing this list goes through a pull request.",
+ "golden_questions": [
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "USE_CATALOG",
+   "catalog": "aml_labels",
+   "allow": false,
+   "why": "T2: detection never sees the labels catalog"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": false,
+   "why": "T2: detection never reads labels"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "silver",
+   "table": "transaction",
+   "allow": true,
+   "why": "detection reads silver"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_ibm",
+   "schema": "silver",
+   "table": "transaction",
+   "allow": false,
+   "why": "detection does not write silver"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_amlgentex",
+   "schema": "features",
+   "table": "account_daily",
+   "allow": true,
+   "why": "detection writes features"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "USE_SCHEMA",
+   "catalog": "aml_ibm",
+   "schema": "bronze",
+   "allow": false,
+   "why": "no right on bronze"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_other",
+   "schema": "silver",
+   "table": "transaction",
+   "allow": false,
+   "why": "T19: rights do not leak to another catalog"
+  },
+  {
+   "principal": "svc-detect@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_analysis",
+   "schema": "dq",
+   "table": "dq_result",
+   "allow": false,
+   "why": "only svc-pipeline writes quality results"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "silver",
+   "table": "account",
+   "allow": true,
+   "why": "the silver job reads silver"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_amlgentex",
+   "schema": "silver",
+   "table": "account_ext",
+   "allow": true,
+   "why": "the silver job writes silver"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_amlgentex",
+   "schema": "features",
+   "table": "account_daily_agg",
+   "allow": true,
+   "why": "the features job writes features"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_labels",
+   "schema": "amlgentex",
+   "table": "txn_label",
+   "allow": true,
+   "why": "the label job writes label tables"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_analysis",
+   "schema": "dq",
+   "table": "dq_result",
+   "allow": true,
+   "why": "the quality gate records its results"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_analysis",
+   "schema": "reporting",
+   "table": "any_view",
+   "allow": false,
+   "why": "nothing else in the analysis catalog"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "CREATE_EXTERNAL_TABLE",
+   "external_location": "aml-bronze",
+   "allow": false,
+   "why": "only svc-schema registers tables on a location"
+  },
+  {
+   "principal": "svc-pipeline@aml.local",
+   "privilege": "CREATE_CATALOG",
+   "metastore": true,
+   "allow": false,
+   "why": "only the bootstrap admin creates catalogs"
+  },
+  {
+   "principal": "svc-schema@aml.local",
+   "privilege": "CREATE_TABLE",
+   "catalog": "aml_ibm",
+   "schema": "bronze",
+   "allow": true,
+   "why": "schema_apply creates tables from the contracts"
+  },
+  {
+   "principal": "svc-schema@aml.local",
+   "privilege": "CREATE_EXTERNAL_TABLE",
+   "external_location": "aml-bronze",
+   "allow": true,
+   "why": "schema_apply registers tables on a location"
+  },
+  {
+   "principal": "svc-schema@aml.local",
+   "privilege": "CREATE_EXTERNAL_TABLE",
+   "external_location": "aml-unknown",
+   "allow": false,
+   "why": "not on an unknown location"
+  },
+  {
+   "principal": "svc-schema@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "ibm",
+   "table": "txn_label",
+   "allow": false,
+   "why": "schema_apply never reads rows"
+  },
+  {
+   "principal": "svc-schema@aml.local",
+   "privilege": "MODIFY",
+   "catalog": "aml_ibm",
+   "schema": "bronze",
+   "table": "trans",
+   "allow": false,
+   "why": "schema_apply never changes rows"
+  },
+  {
+   "principal": "svc-history@aml.local",
+   "privilege": "USE_CATALOG",
+   "catalog": "aml_ibm",
+   "allow": false,
+   "why": "the History Server has no catalog right"
+  },
+  {
+   "principal": "analyst1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "labels",
+   "table": "alert_label",
+   "allow": true,
+   "why": "P4: analyst reads labels"
+  },
+  {
+   "principal": "analyst1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "bronze",
+   "table": "transaction_raw",
+   "allow": false,
+   "why": "analyst does not read bronze"
+  },
+  {
+   "principal": "analyst1@aml.local",
+   "privilege": "OWNER",
+   "catalog": "aml_ibm",
+   "allow": false,
+   "why": "nobody but the bootstrap admin owns anything"
+  },
+  {
+   "principal": "analyst1@aml.local",
+   "privilege": "CREATE_EXTERNAL_TABLE",
+   "external_location": "aml-lake",
+   "allow": false,
+   "why": "people do not register tables"
+  },
+  {
+   "principal": "validator1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "labels",
+   "table": "alert_label",
+   "allow": true,
+   "why": "P4: validator reads labels"
+  },
+  {
+   "principal": "investigator1@aml.local",
+   "privilege": "USE_CATALOG",
+   "catalog": "aml_ibm",
+   "allow": false,
+   "why": "P7: investigators stay out of the lakehouse"
+  },
+  {
+   "principal": "admin1@aml.local",
+   "privilege": "BROWSE",
+   "catalog": "aml_labels",
+   "allow": true,
+   "why": "admin browses the catalog"
+  },
+  {
+   "principal": "admin1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "labels",
+   "table": "alert_label",
+   "allow": false,
+   "why": "admin browses but does not read labels"
+  },
+  {
+   "principal": "auditor1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "gold",
+   "table": "aml_case",
+   "allow": true,
+   "why": "auditor reads gold"
+  },
+  {
+   "principal": "auditor1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_labels",
+   "schema": "labels",
+   "table": "alert_label",
+   "allow": false,
+   "why": "auditor does not read labels"
+  },
+  {
+   "principal": "admin",
+   "privilege": "OWNER",
+   "metastore": true,
+   "allow": true,
+   "why": "the bootstrap admin (Git) may do everything"
+  },
+  {
+   "principal": "stranger@example.com",
+   "privilege": "USE_CATALOG",
+   "catalog": "aml_ibm",
+   "allow": false,
+   "why": "P1: default deny"
+  }
+ ]
+}
