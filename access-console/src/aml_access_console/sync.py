@@ -39,7 +39,9 @@ class SyncStatus:
     errors_total: int = 0
     changes_total: int = 0
     flags: list[str] = field(default_factory=list)
+    unmapped_groups: list[str] = field(default_factory=list)
     last_error: str = ""
+    wake: threading.Event = field(default_factory=threading.Event)  # "Sync now"
 
 
 def _members(role: str, users: list[dict], flags: list[str]) -> list[str]:
@@ -101,6 +103,8 @@ def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapsho
     groups = [role for role, source in live.content.role_sources.items() if source.group is not None]
     if any(before.get(role) for role in groups) and not any(membership.get(role) for role in groups):
         raise SyncRefused("every role taken from a group came back empty; the last members are kept")
+    mapped = {source.group for source in live.content.role_sources.values() if source.group}
+    status.unmapped_groups = sorted(set(directory.group_names()) - mapped)
     status.flags, status.last_success = flags, time.time()
     if last is not None and last.membership == membership:
         return None
@@ -112,7 +116,8 @@ def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapsho
 
 
 def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.Event, every: float = 60) -> None:
-    """sync_once every `every` seconds until `stop` is set; an error is counted and the next round tries again."""
+    """sync_once every `every` seconds (or at once when `status.wake` is set: "Sync now") until `stop` is set; an error is
+    counted and the next round tries again."""
     while not stop.is_set():
         try:
             sync_once(store, directory, status)
@@ -122,4 +127,5 @@ def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.
         except Exception as error:  # noqa: BLE001 - Postgres or anything else: keep going
             status.errors_total, status.last_error = status.errors_total + 1, str(error)
             log.exception("Keycloak sync failed")
-        stop.wait(every)
+        status.wake.wait(every)
+        status.wake.clear()

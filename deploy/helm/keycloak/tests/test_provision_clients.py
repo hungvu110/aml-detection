@@ -33,12 +33,22 @@ class FakeKeycloak:
         self.mappings: dict[str, list[dict]] = {}
         self.scopes = [{"id": "s-basic", "name": "basic"}, {"id": "s-admin", "name": "kc-admin-api"}]
         self.client_scopes: dict[str, list[str]] = {}
+        self.mappers: dict[str, list[dict]] = {}
         self.calls = []
 
     def call(self, method, path, body=None, form=None):
         self.calls.append((method, path))
         base, _, query = path.partition("?")
         parts = base.split("/")[4:]  # after /admin/realms/aml
+        if parts[0] == "clients" and parts[2:4] == ["protocol-mappers", "models"]:
+            have = self.mappers.setdefault(parts[1], [])
+            if method == "GET":
+                return [dict(m) for m in have]
+            if method == "POST":
+                have.append({**body, "id": f"m{len(have)}"})
+            if method == "PUT":
+                self.mappers[parts[1]] = [body if m["id"] == parts[4] else m for m in have]
+            return None
         if parts == ["client-scopes"]:
             return list(self.scopes)
         if parts[0] == "clients" and parts[2:3] == ["default-client-scopes"]:
@@ -132,3 +142,18 @@ def test_an_unknown_scope_stops_the_job(module):
     uuid = _run(module, kc)
     with pytest.raises(SystemExit, match="does not exist"):
         module.ensure_default_scopes(kc, "aml", uuid, ["no-such-scope"])
+
+
+GROUPS = {"name": "groups", "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"claim.name": "groups", "full.path": False, "id.token.claim": True}}
+
+
+def test_a_mapper_is_added_once_then_updated_when_its_config_changes(module):
+    kc = FakeKeycloak()
+    uuid = _run(module, kc)
+    module.ensure_mappers(kc, "aml", uuid, [GROUPS])
+    module.ensure_mappers(kc, "aml", uuid, [GROUPS])
+    assert len(kc.mappers[uuid]) == 1 and kc.mappers[uuid][0]["config"]["full.path"] == "false"
+    changed = {**GROUPS, "config": {**GROUPS["config"], "full.path": True}}
+    module.ensure_mappers(kc, "aml", uuid, [changed])
+    assert len(kc.mappers[uuid]) == 1 and kc.mappers[uuid][0]["config"]["full.path"] == "true"

@@ -6,6 +6,7 @@ GET /bundles/aml-policy.tar.gz   OPA only (bearer token). 200 with the live vers
 GET /healthz                     the process answers (liveness)
 GET /readyz                      a bundle can be served (readiness); shows its revision
 GET /metrics                     Prometheus text: versions, bundle requests, the sync (counts and times only, no policy)
+/ui, /auth                       the read-only pages and their Keycloak sign-in, when `ui` is given (web/ui.py)
 """
 
 from __future__ import annotations
@@ -92,7 +93,8 @@ class Metrics:
         return "\n".join(lines) + "\n"
 
 
-def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status: SyncStatus | None = None) -> FastAPI:
+def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status: SyncStatus | None = None,
+               ui=None) -> FastAPI:
     if not opa_token:
         raise ValueError("the OPA token must not be empty")
     app = FastAPI(title="AML Access Console", docs_url=None, redoc_url=None, openapi_url=None)
@@ -138,4 +140,8 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
         metrics.requests[200] += 1
         return Response(current.body, media_type="application/gzip", headers=headers)
 
+    if ui is not None:
+        from aml_access_console.web.ui import mount_ui
+
+        mount_ui(app, store, cache, metrics, sync_status, ui)
     return app

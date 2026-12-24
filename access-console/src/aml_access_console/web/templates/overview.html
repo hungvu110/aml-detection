@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Overview</h1>
+<div class="grid">
+  <div class="card"><h2>Live version</h2>
+    {% if live %}<p><b>v{{ live.version }}</b> by {{ live.created_by }}, {{ live.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</p>
+    <p class="muted">{{ live.reason }}</p><p class="mono">{{ live.content_sha256[:16] }}</p>
+    {% else %}<p class="no">No version yet.</p>{% endif %}</div>
+  <div class="card"><h2>Bundle served to OPA</h2>
+    <p><b>{{ banner.revision }}</b></p><p>OPA last pulled it {{ banner.opa_age }}.</p>
+    <p class="muted">OPA polls every 5–10 s; a revision vN.mS is policy version N with the Keycloak members of snapshot S.</p></div>
+  <div class="card"><h2>Members from Keycloak</h2>
+    {% if sync %}<p>Last read {{ sync.last_success }}; {{ sync.changes }} change(s) since the console started.</p>
+      {% if snapshot %}<p>Snapshot <b>{{ snapshot.seq }}</b>, {{ snapshot.at.strftime('%Y-%m-%d %H:%M UTC') }}</p>{% endif %}
+      {% if sync.errors %}<p class="no">{{ sync.errors }} failed read(s). Last: {{ sync.last_error }}</p>{% endif %}
+      {% for f in sync.flags %}<div class="flag">{{ f }}</div>{% endfor %}
+    {% else %}<p class="muted">The sync is off: the members are those written in the version.</p>{% endif %}</div>
+</div>
+{% endblock %}

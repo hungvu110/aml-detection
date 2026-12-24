@@ -30,6 +30,9 @@ class Directory(Protocol):
     def service_account(self, client_id: str) -> dict | None:
         """The service-account user of the client with this clientId; None if there is no such client or account."""
 
+    def group_names(self) -> list[str]:
+        """The names of the top-level groups of the realm (to show the groups that no role reads)."""
+
 
 class KeycloakDirectory:
     def __init__(self, base_url: str, realm: str, client_id: str, client_secret: str, timeout: float = 10) -> None:
@@ -72,6 +75,9 @@ class KeycloakDirectory:
             if len(page) < PAGE:
                 return members
             first += PAGE
+
+    def group_names(self) -> list[str]:
+        return sorted(g["name"] for g in self._get("/groups", briefRepresentation="true", max=PAGE) or [])
 
     def service_account(self, client_id: str) -> dict | None:
         clients = self._get("/clients", clientId=client_id) or []

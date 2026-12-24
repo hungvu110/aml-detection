@@ -12,5 +12,9 @@ provisionClients:
     redirectUris: ["https://access.aml.localhost/auth/callback"]
     webOrigins: ["https://access.aml.localhost"]
     defaultClientScopes: [kc-admin-api]   # Keycloak 26.8 accepts a token on its admin API only with this audience
+    protocolMappers:                     # the sign-in of the pages reads the groups (grp_admin edits, grp_auditor reads)
+      - name: groups
+        protocolMapper: oidc-group-membership-mapper
+        config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
     serviceAccountRoles:
       realm-management: [view-users, query-groups, view-clients]

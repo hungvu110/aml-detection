@@ -5,6 +5,8 @@
   3. the console starts with the seed and the sync: version 1, then version 2 (role sources), then the first snapshot
   4. the members in the bundle are exactly those of data.json; a real OPA answers the 34 golden questions
   5. a new user analyst3 put into grp_analyst gets SELECT on silver from OPA within 90 s, and loses it when taken out
+  6. the pages (phase 2b): admin1 signs in through Keycloak's own login form and sees the overview; analyst1 gets 403;
+     the access check asks the real OPA
 
 Needs docker, the console installed and PG* of a throwaway database. Run from the repo root: python access-console/e2e/keycloak_e2e.py
 """
@@ -12,6 +14,8 @@ Needs docker, the console installed and PG* of a throwaway database. Run from th
 from __future__ import annotations
 
 import gzip
+import html
+import http.cookiejar
 import importlib.util
 import io
 import json
@@ -23,6 +27,8 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -45,11 +51,11 @@ def load_provisioner():
     return module
 
 
-def start_keycloak(tmp: Path, admin_password: str) -> None:
+def start_keycloak(tmp: Path, admin_password: str) -> dict[str, str]:
+    """Returns the test values given to the placeholders of the realm file (the users' passwords among them)."""
     realm = REALM_FILE.read_text()
-    env = []
-    for name in sorted(set(re.findall(r"\$\{([A-Z0-9_]+)\}", realm))):
-        env += ["-e", f"{name}={secrets.token_hex(12)}"]  # test values for the placeholders of the realm file
+    values = {name: secrets.token_hex(12) for name in sorted(set(re.findall(r"\$\{([A-Z0-9_]+)\}", realm)))}
+    env = [arg for name, value in values.items() for arg in ("-e", f"{name}={value}")]
     (tmp / "import").mkdir()
     (tmp / "import" / "aml-realm.json").write_text(realm)
     subprocess.run(["docker", "rm", "-f", "kc-e2e"], capture_output=True)
@@ -60,6 +66,29 @@ def start_keycloak(tmp: Path, admin_password: str) -> None:
     base.run("docker", "start", "kc-e2e")
     base.wait("Keycloak to import the realm aml",
               lambda: base.http(f"{KC}/realms/aml/.well-known/openid-configuration")[0] == 200, seconds=240)
+    return values
+
+
+class _HttpTestCookies(http.cookiejar.DefaultCookiePolicy):
+    """Keycloak marks its login cookies Secure; in this test everything is plain http on 127.0.0.1, where a browser would
+    refuse nothing either (the cluster uses https). Without this, http.cookiejar drops them and Keycloak answers 400."""
+
+    def return_ok_secure(self, cookie, request):
+        return True
+
+
+def sign_in(username: str, password: str) -> tuple[int, str]:
+    """The browser's path: the console's /auth/login, Keycloak's login form, back to the callback, then the page."""
+    jar = http.cookiejar.CookieJar(policy=_HttpTestCookies())
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    form = opener.open(f"http://127.0.0.1:{base.CONSOLE_PORT}/auth/login?next=/ui", timeout=10).read().decode()
+    action = html.unescape(re.search(r'action="([^"]+)"', form).group(1))
+    data = urllib.parse.urlencode({"username": username, "password": password, "credentialId": ""}).encode()
+    try:
+        with opener.open(action, data=data, timeout=10) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, f"{error.url} " + error.read().decode()
 
 
 def bundle_roles(token: str) -> dict:
@@ -88,22 +117,27 @@ def main() -> int:
     failures: list[str] = []
     console = None
     try:
-        start_keycloak(tmp, admin_password)
+        realm_values = start_keycloak(tmp, admin_password)
         prov = load_provisioner()
         kc = prov.Http(KC)
         prov.admin_login(kc, "admin", admin_password, 60)
-        spec = {"realm": "aml", "clientId": "access-console", "redirectUris": ["https://access.aml.localhost/auth/callback"],
-                "webOrigins": ["https://access.aml.localhost"], "defaultClientScopes": ["kc-admin-api"],
-                "serviceAccountRoles": {"realm-management": ["view-users", "query-groups", "view-clients"]}}
+        console_url = f"http://127.0.0.1:{base.CONSOLE_PORT}"
+        values = __import__("yaml").safe_load((REPO / "deploy" / "values" / "keycloak" / "values.yaml").read_text())
+        spec = {**values["provisionClients"][0], "redirectUris": [f"{console_url}/auth/callback"],
+                "webOrigins": [console_url]}  # the chart's spec, with the address of this test
         uuid = prov.ensure_client(kc, spec, client_secret)
         prov.ensure_default_scopes(kc, "aml", uuid, spec["defaultClientScopes"])
+        prov.ensure_mappers(kc, "aml", uuid, spec["protocolMappers"])
         prov.ensure_service_account_roles(kc, "aml", uuid, spec["serviceAccountRoles"])
 
         env = {**os.environ, "ACCESS_CONSOLE_SIGNING_KEY_FILE": str(tmp / "private_key.pem"),
                "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(base.CONSOLE_PORT),
                "ACCESS_CONSOLE_SEED_FILE": str(base.CHART / "files" / "data.json"),
                "ACCESS_CONSOLE_KEYCLOAK_URL": KC, "ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE": str(tmp / "client-secret"),
-               "ACCESS_CONSOLE_SYNC_SECONDS": "5"}
+               "ACCESS_CONSOLE_SYNC_SECONDS": "5",
+               "ACCESS_CONSOLE_PUBLIC_URL": console_url, "ACCESS_CONSOLE_OIDC_ISSUER": f"{KC}/realms/aml",
+               "ACCESS_CONSOLE_SESSION_KEY_FILE": str(tmp / "token"), "ACCESS_CONSOLE_COOKIE_SECURE": "false",
+               "ACCESS_CONSOLE_OPA_URL": f"http://127.0.0.1:{base.OPA_PORTS['after']}"}
         console = subprocess.Popen(["aml-access-console", "serve"], env=env)
         base.wait("the first snapshot", lambda: ".m" in base.http(f"http://127.0.0.1:{base.CONSOLE_PORT}/readyz")[1]
                   .get("revision", ""), seconds=90)
@@ -135,6 +169,15 @@ def main() -> int:
         kc.call("DELETE", f"/admin/realms/aml/users/{user['id']}/groups/{group['id']}")
         revoked = until("OPA to take it back", lambda: base.ask(base.OPA_PORTS["after"], SILVER) is False, 90)
         print(f"analyst3: granted {granted:.0f} s after joining grp_analyst, refused {revoked:.0f} s after leaving it")
+
+        code, page = sign_in("admin1", realm_values["PW_ADMIN1"])
+        if code != 200 or "admin1 (admin)" not in page or ".m" not in page:
+            text = re.sub(r"<[^>]+>|\\s+", " ", page)[:600]
+            failures.append(f"admin1 could not sign in to the pages: {code} {text}")
+        code, page = sign_in("analyst1", realm_values["PW_ANALYST1"])
+        if code != 403 or "No access" not in page:
+            failures.append(f"analyst1 got {code} instead of 403")
+        print("pages: admin1 signed in through Keycloak's login form; analyst1 got 403")
     finally:
         if console is not None:
             console.terminate()

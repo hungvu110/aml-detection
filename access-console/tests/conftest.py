@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from aml_access_console.policy import PolicyContent
-from aml_access_console.store import Conflict, Snapshot, Version
+from aml_access_console.store import Conflict, Event, Snapshot, Version
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = REPO / "deploy" / "helm" / "opa" / "files" / "data.json"
@@ -42,6 +42,16 @@ class MemoryStore:
         if self.down:
             raise ConnectionError("database unavailable")
         return self.snapshots[-1] if self.snapshots else None
+
+    def list_versions(self, limit: int = 50) -> list[Version]:
+        return list(reversed(self.versions))[:limit]
+
+    def get_version(self, number: int) -> Version | None:
+        return next((v for v in self.versions if v.version == number), None)
+
+    def list_events(self, limit: int = 100) -> list[Event]:
+        return [Event(i + 1, datetime.now(timezone.utc), e.get("actor", "keycloak-sync"), e["kind"], e.get("version"), e)
+                for i, e in reversed(list(enumerate(self.events)))][:limit]
 
     def add_snapshot(self, membership, flags, diff) -> Snapshot:
         snapshot = Snapshot(len(self.snapshots) + 1, datetime.now(timezone.utc), membership, flags)

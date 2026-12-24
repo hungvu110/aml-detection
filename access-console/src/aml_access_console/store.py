@@ -37,6 +37,16 @@ class Version:
 
 
 @dataclass(frozen=True)
+class Event:
+    id: int
+    at: datetime
+    actor: str
+    kind: str
+    version: int | None
+    detail: dict
+
+
+@dataclass(frozen=True)
 class Snapshot:
     seq: int
     at: datetime
@@ -54,6 +64,12 @@ class Store(Protocol):
     def latest_snapshot(self) -> Snapshot | None: ...
 
     def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict) -> Snapshot: ...
+
+    def list_versions(self, limit: int = 50) -> list[Version]: ...
+
+    def get_version(self, number: int) -> Version | None: ...
+
+    def list_events(self, limit: int = 100) -> list[Event]: ...
 
 
 SCHEMA = """
@@ -161,6 +177,24 @@ class PostgresStore:
                 (json.dumps({"snapshot": number, "diff": diff, "flags": flags}),),
             )
         return _snapshot(row)
+
+
+    def list_versions(self, limit: int = 50) -> list[Version]:
+        with self._connect() as conn:
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM policy_version ORDER BY version DESC LIMIT %s", (limit,)).fetchall()
+        return [_version(r) for r in rows]
+
+    def get_version(self, number: int) -> Version | None:
+        with self._connect() as conn:
+            row = conn.execute(f"SELECT {_COLUMNS} FROM policy_version WHERE version = %s", (number,)).fetchone()
+        return _version(row) if row else None
+
+    def list_events(self, limit: int = 100) -> list[Event]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT id, at, actor, kind, version, detail FROM change_event ORDER BY id DESC LIMIT %s",
+                                (limit,)).fetchall()
+        return [Event(i, at, actor, kind, version, d if isinstance(d, dict) else json.loads(d))
+                for i, at, actor, kind, version, d in rows]
 
 
 def _snapshot(row) -> Snapshot:

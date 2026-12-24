@@ -1,0 +1,31 @@
+{{- if .Values.ui.enabled }}
+# The pages only (doc 14 s9): /, /ui and /auth. The bundle of OPA, /metrics and the probes have no route from outside the
+# cluster: OPA, Prometheus and the kubelet reach them through the Service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: access-console
+  labels:
+    app.kubernetes.io/name: access-console
+    app.kubernetes.io/part-of: aml
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: {{ .Values.ui.className }}
+  tls:
+    - hosts: [{{ .Values.ui.host | quote }}]
+      secretName: {{ .Values.ui.tlsSecret }}
+  rules:
+    - host: {{ .Values.ui.host | quote }}
+      http:
+        paths:
+          {{- range $path, $type := dict "/" "Exact" "/ui" "Prefix" "/auth" "Prefix" }}
+          - path: {{ $path }}
+            pathType: {{ $type }}
+            backend:
+              service:
+                name: access-console
+                port:
+                  name: http
+          {{- end }}
+{{- end }}

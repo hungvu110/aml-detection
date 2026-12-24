@@ -1,6 +1,6 @@
 # AML Access Console — giao diện quản trị chính sách cho OPA
 
-Trạng thái: **đã xây xong phase 1** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`). Phiên bản 1 chính là `data.json` trước đây. Phase 2 tới 5 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
+Trạng thái: **đã xây xong phase 1 và 2** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`); phiên bản 1 chính là `data.json` trước đây. Thành viên của mỗi role lấy từ Keycloak (phase 2a, phần 7), và các trang chỉ đọc ở https://access.aml.localhost (phase 2b, phần 9). Phase 3 tới 8 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 
@@ -185,7 +185,9 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 | Lịch sử | Các phiên bản, ai sửa và lý do, diff giữa hai phiên bản bất kỳ, Rollback |
 | Audit quyết định | Decision log, tìm theo user, resource, kết quả và thời gian |
 
-Thanh trên cùng luôn hiện phiên bản đang chạy và OPA đã nhận chưa ("OPA khớp, 3 giây trước"), đọc từ trạng thái bundle của OPA trong decision log.
+Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle; trạng thái bundle trong decision log sẽ có ở phase 4.
+
+**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript; HTMX sẽ có cùng trình sửa ở phase 3. Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
 
 ## 10. Quyền bên trong console và các guard
 
@@ -218,7 +220,8 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo
 
 ## 12. Bảo mật
 
-- Đăng nhập bằng Keycloak (OIDC, PKCE). Cookie phiên `HttpOnly`, `Secure`, `SameSite=Lax`; mỗi form có token CSRF. Dùng `Lax` chứ không phải `Strict`: trình duyệt không gửi cookie `Strict` khi Keycloak chuyển hướng về callback.
+- Đăng nhập bằng Keycloak (OIDC, PKCE). Cookie phiên `HttpOnly`, `Secure`, `SameSite=Lax`; mỗi form có token CSRF. ID token được kiểm: chữ ký RS256 theo khóa của realm, issuer, audience, hạn dùng và nonce. Tham số `next` sau khi đăng nhập chỉ nhận đường dẫn của console, nên không thành open redirect.
+- Ingress chỉ mở `/`, `/ui` và `/auth`. Bundle của OPA, `/metrics` và các probe không có đường vào từ ngoài cụm. Dùng `Lax` chứ không phải `Strict`: trình duyệt không gửi cookie `Strict` khi Keycloak chuyển hướng về callback.
 - Console đọc Keycloak bằng quyền chỉ đọc và đọc Unity Catalog bằng một danh tính chỉ đọc; chỉ ghi vào database của mình và `aml-audit`.
 - OPA xác thực với console bằng bearer token; console kiểm token ở endpoint bundle và decision log.
 - Bundle có chữ ký (RS256). Người gọi được cổng của console cũng không làm OPA nạp được một chính sách mà console không ký.

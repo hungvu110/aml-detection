@@ -5,7 +5,7 @@ from aml_access_console.secrets_init import Names, ensure, public_of
 
 NS = "aml"
 NAMES = Names()
-ALL = [NAMES.signing_key, NAMES.public_key, NAMES.opa_token, NAMES.db_password, NAMES.keycloak_client]
+ALL = [NAMES.signing_key, NAMES.public_key, NAMES.opa_token, NAMES.db_password, NAMES.keycloak_client, NAMES.session_key]
 
 
 class FakeApi:
@@ -32,7 +32,8 @@ def test_empty_secrets_get_every_key():
     changed = ensure(api, NS)
     assert sorted(changed) == sorted([
         "access-console-signing-key/private_key.pem", "access-console-opa-token/token",
-        "access-console-db/password", "access-console-keycloak/client-secret", "opa-bundle-key/public_key.pem"])
+        "access-console-db/password", "access-console-keycloak/client-secret", "access-console-session/session-key",
+        "opa-bundle-key/public_key.pem"])
     assert api.data[NAMES.public_key]["public_key.pem"] == public_of(api.data[NAMES.signing_key]["private_key.pem"])
     assert re.fullmatch(r"[A-Za-z0-9]{32}", api.data[NAMES.db_password]["password"])
     assert re.fullmatch(r"[0-9a-f]{64}", api.data[NAMES.opa_token]["token"])

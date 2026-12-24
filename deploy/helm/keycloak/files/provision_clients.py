@@ -10,6 +10,7 @@ PROVISION (JSON, from values): [{"realm": "aml", "clientId": "access-console",
   "redirectUris": ["https://access.aml.localhost/auth/callback"], "webOrigins": ["https://access.aml.localhost"],
   "defaultClientScopes": ["kc-admin-api"],
   "serviceAccountRoles": {"realm-management": ["view-users", "query-groups", "view-clients"]}}]
+`protocolMappers` are created or updated by name (never removed), e.g. the groups claim that the sign-in of the console reads.
 `defaultClientScopes` are added to the client (never removed): Keycloak 26.8 accepts a token on its admin API only when it
 carries the audience of the scope kc-admin-api, which admin-cli has and a client made through the API does not.
 KEYCLOAK_URL, KEYCLOAK_ADMIN_USER, KEYCLOAK_ADMIN_PASSWORD: the bootstrap admin of the realm master.
@@ -116,6 +117,20 @@ def ensure_client(kc: Http, spec: dict, secret: str) -> str:
     return kc.call("GET", f"/admin/realms/{realm}/clients?" + urllib.parse.urlencode({"clientId": client_id}))[0]["id"]
 
 
+def ensure_mappers(kc: Http, realm: str, client_uuid: str, mappers: list[dict]) -> None:
+    path = f"/admin/realms/{realm}/clients/{client_uuid}/protocol-mappers/models"
+    have = {m["name"]: m for m in kc.call("GET", path) or []}
+    for mapper in mappers:
+        wanted = {"name": mapper["name"], "protocol": "openid-connect", "protocolMapper": mapper["protocolMapper"],
+                  "config": {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in mapper["config"].items()}}
+        if mapper["name"] not in have:
+            kc.call("POST", path, wanted)
+            print(f"protocol mapper {mapper['name']} added")
+        elif have[mapper["name"]].get("config") != wanted["config"]:
+            kc.call("PUT", f"{path}/{have[mapper['name']]['id']}", {**wanted, "id": have[mapper["name"]]["id"]})
+            print(f"protocol mapper {mapper['name']} updated")
+
+
 def ensure_default_scopes(kc: Http, realm: str, client_uuid: str, names: list[str]) -> None:
     scopes = {s["name"]: s["id"] for s in kc.call("GET", f"/admin/realms/{realm}/client-scopes") or []}
     have = {s["name"] for s in kc.call("GET", f"/admin/realms/{realm}/clients/{client_uuid}/default-client-scopes") or []}
@@ -159,6 +174,8 @@ def main() -> int:
         client_uuid = ensure_client(kc, spec, secrets[spec["clientId"]])
         if spec.get("defaultClientScopes"):
             ensure_default_scopes(kc, spec["realm"], client_uuid, spec["defaultClientScopes"])
+        if spec.get("protocolMappers"):
+            ensure_mappers(kc, spec["realm"], client_uuid, spec["protocolMappers"])
         if spec.get("serviceAccountRoles"):
             ensure_service_account_roles(kc, spec["realm"], client_uuid, spec["serviceAccountRoles"])
     return 0
