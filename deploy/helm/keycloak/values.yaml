@@ -5,6 +5,7 @@ image:
   pullPolicy: IfNotPresent
 
 replicaCount: 1
+revisionHistoryLimit: 3      # old ReplicaSets kept for `kubectl rollout undo`; a real rollback goes through Git and Argo CD
 
 # Public name. Keycloak puts https://<hostname> into every token issuer and every link, so it must be the name that
 # browsers use (the wildcard certificate of deploy/scripts/create-tls.sh covers it).

@@ -5,6 +5,7 @@ metadata:
   labels: { app.kubernetes.io/name: unity-catalog-ui, app.kubernetes.io/part-of: aml }
 spec:
   replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
   selector:
     matchLabels: { app.kubernetes.io/name: unity-catalog-ui }
   template:

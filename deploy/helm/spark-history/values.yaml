@@ -1,6 +1,7 @@
 # Chart defaults. Environment values live in deploy/values/spark-history/values.yaml, which also holds the image tag
 # that CI rewrites after every image build.
 replicaCount: 1             # 0 stops it without losing anything: the logs stay in MinIO (change it in Git, not with kubectl)
+revisionHistoryLimit: 3      # old ReplicaSets kept for `kubectl rollout undo`; a real rollback goes through Git and Argo CD
 
 image:
   repository: ghcr.io/hungvu110/aml-spark-history
