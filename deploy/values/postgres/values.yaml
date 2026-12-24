@@ -8,3 +8,16 @@ provision:
   - name: aml_access                   # AML Access Console (doc 14), deploy/helm/access-console
     connectionLimit: 5
     password: { namespace: aml, secret: access-console-db, key: password }
+  # The login of the exporters of Postgres and of the pipeline (doc 12), no database of its own: the statistics views of the
+  # whole server (pg_monitor; it cannot read the tables of Keycloak or Unity Catalog), read-only sessions of at most 10 s, 5 at
+  # once. In the database airflow, SELECT on `dag` and `dag_run` is granted by the Airflow chart's bootstrap Job, as the owner of
+  # those tables (they exist only after Airflow's migration). The Secret is made by deploy/helm/platform-secrets, which lets this
+  # provisioner read it.
+  - name: monitoring
+    database: false
+    connectionLimit: 5
+    memberOf: [pg_monitor]
+    readOnly: true
+    statementTimeout: 10s
+    connect: [airflow]
+    password: { namespace: monitoring, secret: postgres-monitoring, key: password }

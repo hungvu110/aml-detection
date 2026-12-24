@@ -8,7 +8,7 @@ The one instance of doc 08 section 4.1 ("one instance, several databases"). Char
 | `keycloak` | `keycloak` | Keycloak | `keycloak` |
 | `aml_access` | `aml_access` | AML Access Console (doc 14) | none: Secret `aml/access-console-db`, made by the console chart (provisioner Job) |
 
-The superuser is `postgres`; its password is the key `password` of the Secret `postgres-admin`. Both Secrets come from `deploy/scripts/create-secrets.sh` and are not in Git.
+The superuser is `postgres`; its password is the key `password` of the Secret `postgres-admin`. Both Secrets come from `deploy/helm/platform-secrets` and are not in Git.
 
 - **Adding a database.** The init script runs only on an empty volume. For a database that MLflow, Airflow and the others need later, create the role and the database
   by hand once (`kubectl -n platform exec -it postgres-0 -- psql -U postgres`), and add the password to `postgres-users`; add the name to `databases` in `values.yaml` only so that a rebuilt volume creates it too.

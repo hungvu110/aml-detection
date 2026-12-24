@@ -16,7 +16,7 @@ airflow:
   # docs/eng/12). Turning it on restarts the scheduler, the api-server, the dag-processor and the triggerer: do it with the DAGs paused.
   statsd: {enabled: true}
   data:
-    metadataSecretName: airflow-metadata # Secrets made by deploy/scripts/create-secrets.sh
+    metadataSecretName: airflow-metadata # Secrets made by deploy/helm/platform-secrets
   fernetKeySecretName: airflow-fernet-key
   apiSecretKeySecretName: airflow-api-secret-key
   jwtSecretName: airflow-jwt

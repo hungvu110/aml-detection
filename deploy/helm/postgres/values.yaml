@@ -19,7 +19,7 @@ provisioner:
   pythonImage: python:3.12-alpine     # the init container that reads the passwords (standard library only)
 
 adminSecret:
-  name: postgres-admin        # Secret made by deploy/scripts/create-secrets.sh
+  name: postgres-admin        # Secret made by deploy/helm/platform-secrets
   key: password               # password of the superuser `postgres`
 usersSecret: postgres-users   # one key per database
 

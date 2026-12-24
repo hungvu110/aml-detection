@@ -15,7 +15,7 @@ Plan, metrics and alerts: `docs/eng/12-aml-monitoring-plan-en.md`. Telegram setu
 | Secret | Keys | How |
 |---|---|---|
 | `alertmanager-telegram` | `bot_token`, `chat_id` | by hand, `docs/eng/13`, step 5 |
-| `grafana-admin` | `admin-user`, `admin-password` | `deploy/scripts/create-secrets.sh` (idempotent; never rotates an existing key) |
+| `grafana-admin` | `admin-user`, `admin-password` | `deploy/helm/platform-secrets` (idempotent; never rotates an existing key) |
 
 Read the Grafana password when you need it, without printing it to a shared screen:
 `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.

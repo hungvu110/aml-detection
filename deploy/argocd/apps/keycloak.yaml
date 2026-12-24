@@ -1,5 +1,5 @@
 # Keycloak (doc 06 s6.3). Needs the database from the postgres Application and the Secrets keycloak-admin, keycloak-users and
-# keycloak-clients in namespace platform (deploy/scripts/create-secrets.sh; none is in Git). The realms are imported at the
+# keycloak-clients in namespace platform (the platform-secrets Application, wave 1; none is in Git). The realms are imported at the
 # first start only: a change to files/*-realm.json later does not reach a realm that exists (see deploy/values/keycloak/README.md).
 apiVersion: argoproj.io/v1alpha1
 kind: Application

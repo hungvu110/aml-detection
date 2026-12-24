@@ -7,7 +7,7 @@ settings and the reasoning behind them: doc 08 section 3.6; access rules: doc 06
 - Image: `ghcr.io/<owner>/aml-spark-history`, built from `deploy/images/spark-history` (official Spark 3.5.2 plus the S3A jars). CI builds it and
   writes the tag into `values.yaml` in this folder. It is a stop-gap until the shared Spark image of doc 08 s3.5 exists.
 - Needs, before it can start: the bucket `aml-sparklogs`, the user `svc-history` and the marker `aml-sparklogs/events/.keep` (all created by the `minio`
-  Application), and the key of `svc-history` in the Secret `minio-users` (`deploy/scripts/create-secrets.sh` adds it without touching the other keys).
+  Application), and the key of `svc-history` in the Secret `minio-users` (`deploy/helm/platform-secrets` adds it without touching the other keys).
 
 ## Open the UI
 

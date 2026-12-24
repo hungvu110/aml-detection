@@ -10,7 +10,7 @@ How it is used: `deploy/argocd/README.md`.
 | Ingress | `server.ingress` | class `traefik`, entrypoint `websecure`, TLS Secret `aml-local-tls` (through `extraTls`) | HTTPS only; Traefik redirects port 80 |
 | TLS | `configs.params."server.insecure"` | `true` | Traefik terminates TLS and talks plain HTTP to the server; otherwise the server redirects to HTTPS and the ingress loops |
 | Dex | `dex.enabled` | `false` | Not needed: Argo CD speaks OIDC to Keycloak directly |
-| Sign-in | `configs.cm."oidc.config"` | issuer `https://keycloak.platform.localhost/realms/platform`, client `argocd` (secret `$argocd-keycloak-oidc:clientSecret`), CLI client `argocd-cli`, PKCE on, `rootCA` of the AML CA | Doc 06 s6.3; the secret is in Secret `argocd-keycloak-oidc` (label `part-of=argocd`), made by `create-secrets.sh` |
+| Sign-in | `configs.cm."oidc.config"` | issuer `https://keycloak.platform.localhost/realms/platform`, client `argocd` (secret `$argocd-keycloak-oidc:clientSecret`), CLI client `argocd-cli`, PKCE on, `rootCA` of the AML CA | Doc 06 s6.3; the secret is in Secret `argocd-keycloak-oidc` (label `part-of=argocd`), made by `deploy/helm/platform-secrets` |
 | Rights | `configs.rbac` | default policy empty; `grp_platform_admin` is `role:admin`, `grp_platform_viewer` is `role:readonly`; scope `groups` | Nobody has a right unless a group of the realm `platform` gives it |
 | Keycloak name | `global.hostAliases` | `keycloak.platform.localhost` to the ClusterIP of the Traefik Service | A pod cannot resolve `*.localhost`; the address is pinned in the Traefik values |
 | Notifications | `notifications.enabled` | `false` | Not used |

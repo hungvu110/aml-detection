@@ -12,7 +12,7 @@ identity) and `platform` (the people who operate the platform). Chart `deploy/he
 ## Realm `aml`
 
 The realm is the file `deploy/helm/keycloak/files/aml-realm.json`. It holds no password and no secret, only `${NAME}` placeholders that Keycloak
-fills from the environment when it imports the realm. The values live in Kubernetes Secrets made by `deploy/scripts/create-secrets.sh`.
+fills from the environment when it imports the realm. The values live in Kubernetes Secrets made by `deploy/helm/platform-secrets`.
 
 **Roles and groups (doc 06 s2.1).** Six realm roles, and one group per role that carries it: `investigator`, `mlro`, `analyst`, `validator`, `admin`, `auditor`
 and `grp_investigator`, `grp_mlro`, `grp_analyst`, `grp_validator`, `grp_admin`, `grp_auditor`. Applications take rights from the groups: the token has a

@@ -66,6 +66,6 @@ On 23 Dec 2026 the API with `include_browse=true` gave `admin1` the five catalog
 - **The realm is imported once.** The client `unity-catalog` and the emails of the service accounts are in `aml-realm.json`, and were also created in the running Keycloak with `kcadm.sh`
   (`deploy/values/keycloak/README.md`).
 - **The database exists only if it was created.** The init script of PostgreSQL runs on an empty data directory only; on a running cluster create it by hand (role and database `unitycatalog`, password from `postgres-users`).
-- **The token key is generated once** by `deploy/scripts/create-secrets.sh`. With `jwtKeypairSecret.create: true` the chart would make a new one on every render under Argo CD and all tokens would stop working.
+- **The token key is generated once** by `deploy/helm/platform-secrets`. With `jwtKeypairSecret.create: true` the chart would make a new one on every render under Argo CD and all tokens would stop working.
 - **Spark needs the patched connector** (`deploy/images/spark`): the released 0.2.0 expects temporary S3 keys and this server gives only the endpoint (`awsCredentials` is null). With the patch, reading and writing a table through UC works (doc 08 s3.5);
   a job built with `spark_application(catalogs=[...])` signs in by itself (client credentials of its identity, Secret `uc-clients`), so no token is written in the job.

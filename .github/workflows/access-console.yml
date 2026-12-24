@@ -6,10 +6,10 @@ name: access-console
 # admin signs in, edits a draft, the golden questions run with the real opa binary, and Apply reaches OPA).
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", ".github/workflows/access-console.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", ".github/workflows/access-console.yml"]
 permissions:
   contents: read
 jobs:
@@ -44,13 +44,22 @@ jobs:
             uv run --package aml-access-console --extra dev pytest access-console -q
       - name: The provisioner of the Postgres chart
         run: |
-          uv run --package aml-access-console --extra dev pytest deploy/helm/postgres/tests deploy/helm/keycloak/tests -q
+          uv run --package aml-access-console --extra dev pytest deploy/helm/postgres/tests deploy/helm/keycloak/tests deploy/helm/platform-secrets/tests -q
           work="$(mktemp -d)"; pw="$(openssl rand -hex 16)"
           printf '%s' "$pw" > "$work/aml_prov.password"; echo 3 > "$work/aml_prov.limit"; echo aml_prov > "$work/names"
           WORK="$work" sh deploy/helm/postgres/files/provision.sh
           WORK="$work" sh deploy/helm/postgres/files/provision.sh          # idempotent
           PGUSER=aml_prov PGPASSWORD="$pw" psql -h 127.0.0.1 -d aml_prov -tAc "select current_user" | grep -qx aml_prov
           psql -h 127.0.0.1 -tAc "select rolsuper::text || rolcreatedb::text || rolconnlimit from pg_roles where rolname = 'aml_prov'" | grep -qx falsefalse3
+          # a login role only, as the role `monitoring`: no database, pg_monitor, read-only sessions of 10 s, CONNECT on another one
+          echo aml_mon >> "$work/names"; printf '%s' "$pw" > "$work/aml_mon.password"; echo 5 > "$work/aml_mon.limit"
+          printf no > "$work/aml_mon.database"; printf pg_monitor > "$work/aml_mon.member_of"; printf on > "$work/aml_mon.read_only"
+          printf 10s > "$work/aml_mon.timeout"; printf 'aml_prov,not_yet' > "$work/aml_mon.connect"
+          WORK="$work" sh deploy/helm/postgres/files/provision.sh
+          WORK="$work" sh deploy/helm/postgres/files/provision.sh          # idempotent
+          psql -h 127.0.0.1 -tAc "select count(*) from pg_database where datname = 'aml_mon'" | grep -qx 0
+          psql -h 127.0.0.1 -tAc "select pg_has_role('aml_mon', 'pg_monitor', 'member')::text || has_database_privilege('aml_mon', 'aml_prov', 'CONNECT')::text" | grep -qx truetrue
+          PGUSER=aml_mon PGPASSWORD="$pw" psql -h 127.0.0.1 -d aml_prov -tAc "show default_transaction_read_only; show statement_timeout" | tr '\n' ' ' | grep -q "on 10s"
       - name: End to end with a real OPA (database aml_access)
         run: PGDATABASE=aml_access uv run --package aml-access-console python access-console/e2e/opa_e2e.py
       - name: End to end with a real Keycloak (database aml_access_kc)

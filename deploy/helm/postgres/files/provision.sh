@@ -3,17 +3,32 @@
 # that role, idempotently. The password is read by psql from $WORK/<name>.password (never on a command line); the role is set
 # again to exactly: LOGIN, that password, no SUPERUSER/CREATEDB/CREATEROLE, CONNECTION LIMIT $WORK/<name>.limit. PUBLIC loses
 # every right on the database. Connection: PGHOST, PGUSER (the superuser), PGPASSWORD. CI runs it twice against a real Postgres.
+# Optional files (fetch_passwords.py writes them; missing means the default): <name>.database "no" makes a login role only;
+# <name>.member_of and <name>.connect are comma lists of roles to join and of databases to CONNECT to (one that does not exist yet
+# is skipped, the next run grants it); <name>.read_only "on" and <name>.timeout (10s) are set on the role, or reset.
 set -eu
 WORK="${WORK:-/work}"
 while read -r name; do
   [ -n "$name" ] || continue
-  psql -v ON_ERROR_STOP=1 -q -X --dbname postgres -v name="$name" -v limit="$(cat "$WORK/$name.limit")" <<SQL
+  opt() { if [ -f "$WORK/$name.$1" ]; then cat "$WORK/$name.$1"; else printf '%s' "$2"; fi; }
+  psql -v ON_ERROR_STOP=1 -q -X --dbname postgres -v name="$name" -v limit="$(cat "$WORK/$name.limit")" \
+    -v database="$(opt database yes)" -v memberof="$(opt member_of '')" -v readonly="$(opt read_only off)" \
+    -v timeout="$(opt timeout '')" -v connect="$(opt connect '')" <<SQL
 \set password \`cat "$WORK/$name.password"\`
 SELECT format('CREATE ROLE %I LOGIN', :'name') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'name') \gexec
 SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT %s',
               :'name', :'password', (:'limit')::int) \gexec
-SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
-SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'name') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name')
+  WHERE :'database' = 'yes' AND NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'name') WHERE :'database' = 'yes' \gexec
+SELECT format('GRANT %I TO %I', r, :'name') FROM unnest(string_to_array(:'memberof', ',')) AS r
+  WHERE r <> '' AND NOT pg_has_role(:'name', r, 'member') \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', d, :'name') FROM unnest(string_to_array(:'connect', ',')) AS d
+  WHERE d <> '' AND EXISTS (SELECT FROM pg_database WHERE datname = d) \gexec
+SELECT format('ALTER ROLE %I SET default_transaction_read_only = on', :'name') WHERE :'readonly' = 'on' \gexec
+SELECT format('ALTER ROLE %I RESET default_transaction_read_only', :'name') WHERE :'readonly' <> 'on' \gexec
+SELECT format('ALTER ROLE %I SET statement_timeout = %L', :'name', :'timeout') WHERE :'timeout' <> '' \gexec
+SELECT format('ALTER ROLE %I RESET statement_timeout', :'name') WHERE :'timeout' = '' \gexec
 SQL
-  echo "database and role ready: $name"
+  echo "role ready: $name ($(opt database yes | sed 's/yes/with its database/;s/no/login only/'))"
 done < "$WORK/names"

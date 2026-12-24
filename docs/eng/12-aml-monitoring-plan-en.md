@@ -83,7 +83,7 @@ The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6
 | Argo CD: application health and sync | chart option `controller.metrics.enabled` and its ServiceMonitor | off | `C` |
 | OPA: decision latency and refused calls | OPA serves `/metrics` on the diagnostic port | on since 22 Dec 2026 (policy change in `authz.rego`) | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metrics on the management port (9000 in Keycloak 26) | off | `C` |
-| Postgres | `postgres-exporter` (built 22 Dec 2026; role `monitoring` with `pg_monitor`, made by `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, locks, deadlocks | `C` |
+| Postgres | `postgres-exporter` (built 22 Dec 2026; role `monitoring` with `pg_monitor`, made by the Postgres chart's provisioner, `provision` in `deploy/values/postgres/values.yaml`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, locks, deadlocks | `C` |
 | Unity Catalog server | no metrics endpoint known; availability from kube-state-metrics and a readiness probe | none | `C` |
 | DAG progress ("days done", "days behind") | **pipeline exporter**: a small Python service that reads the Airflow REST API and exports `aml_dag_*` (section 6.4) | new code | design in 6.4 |
 | Laptop disk and `Docker.raw` | `node_exporter` installed on the host (needs `sudo`) with a textfile for the size of `Docker.raw`; Prometheus scrapes it through the host address of the VM | new | `C`: the address |

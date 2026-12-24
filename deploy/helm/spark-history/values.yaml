@@ -20,7 +20,7 @@ serviceAccountName: svc-history
 minio:
   endpoint: http://minio.aml.svc:9000      # in-cluster address, plain HTTP
   accessKey: svc-history                   # read-only identity (doc 06 s2.2)
-  secretName: minio-users                  # Secret made by deploy/scripts/create-secrets.sh
+  secretName: minio-users                  # Secret made by deploy/helm/platform-secrets
   secretKey: svc-history                   # key inside that Secret that holds the secret key
 
 resources:
@@ -38,7 +38,7 @@ proxy:
     repository: quay.io/oauth2-proxy/oauth2-proxy
     tag: v7.15.6
   clientId: spark-history                  # client of the realm aml (deploy/helm/keycloak/files/aml-realm.json)
-  clientSecret: { secretName: spark-history-oidc, secretKey: client-secret }   # copied from `platform` by create-secrets.sh
+  clientSecret: { secretName: spark-history-oidc, secretKey: client-secret }   # copied from `platform` by deploy/helm/platform-secrets
   cookieSecret: { secretName: oauth2-proxy-cookie, secretKey: spark-history }
   # The browser is sent to issuerUrl, which is the public name of Keycloak. A pod cannot reach that name (*.localhost is the
   # pod's own loopback), so the token and the keys are fetched from internalUrl, which is the same realm inside the cluster.

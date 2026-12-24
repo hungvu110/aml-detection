@@ -1,6 +1,6 @@
 # The PostgreSQL exporter: connections, transactions, sizes, locks and deadlocks of the one Postgres instance (namespace platform).
-# It logs in as the role `monitoring` (made by deploy/scripts/create-monitoring-role.sh; the Secret postgres-monitoring comes from
-# deploy/scripts/create-secrets.sh). The role has pg_monitor: it reads statistics, never the tables of Keycloak or Unity Catalog.
+# It logs in as the role `monitoring` (made by the Postgres chart's provisioner; the Secret postgres-monitoring comes from
+# deploy/helm/platform-secrets). The role has pg_monitor: it reads statistics, never the tables of Keycloak or Unity Catalog.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
