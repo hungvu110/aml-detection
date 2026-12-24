@@ -1,0 +1,61 @@
+# The Job may get and patch only the Secrets it handles, one Role per namespace (no create, no list, no delete).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: platform-secrets
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+{{- range $ns, $names := include "platform-secrets.byNamespace" . | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-secrets
+  namespace: {{ $ns }}
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: {{ $names | uniq | sortAlpha | toJson }}
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-secrets
+  namespace: {{ $ns }}
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: platform-secrets }
+subjects:
+  - { kind: ServiceAccount, name: platform-secrets, namespace: {{ $.Release.Namespace }} }
+{{- end }}
+{{- /* The Jobs of other charts that read one of these Secrets: `get` on that one Secret, in its namespace. */}}
+{{- range .Values.readers }}
+{{- $name := printf "%s-read-%s" .serviceAccount.name .secret | trunc 63 | trimSuffix "-" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .namespace }}
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .secret }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .namespace }}
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }} }
+subjects:
+  - { kind: ServiceAccount, name: {{ .serviceAccount.name }}, namespace: {{ .serviceAccount.namespace }} }
+{{- end }}

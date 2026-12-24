@@ -1,0 +1,55 @@
+# Fills the Secrets after they exist (wave -2) and before anything reads them: the applications that read them sync in later
+# waves (MinIO 2, Postgres 3, Keycloak 4, ...). Re-run at every sync; it changes nothing when every key is there.
+# Without an image tag (the first commit, before CI built the image) only the Secrets and the Roles are made: the commit that
+# writes the tag turns the Job on.
+{{- if .Values.tools.tag }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-secrets
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+data:
+  ensure_secrets.py: |
+    {{- .Files.Get "files/ensure_secrets.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: platform-secrets
+  labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
+    spec:
+      serviceAccountName: platform-secrets
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: ensure-secrets
+          image: "{{ .Values.tools.repository }}:{{ .Values.tools.tag }}"
+          command: [python, /scripts/ensure_secrets.py]
+          env:
+            - { name: SPEC, value: {{ dict "secrets" .Values.secrets "copies" .Values.copies | toJson | quote }} }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+      volumes:
+        - name: scripts
+          configMap: { name: platform-secrets }
+{{- end }}

@@ -52,12 +52,11 @@ deploy/argocd/
 
 Each third-party Application has two sources: the upstream chart at a pinned version, and this repo as `ref: values`, so the values
 file `deploy/values/<app>/values.yaml` is read from Git. `serving` uses the chart in `deploy/helm/serving` and its values file directly.
-Sync waves only order the Applications; they do not wait for Secrets, which is why the bootstrap below comes first.
+Sync waves only order the Applications; they do not wait for one another. The Secrets come from `platform-secrets` (wave 1), whose Job fills them inside the cluster within a minute of the first sync: a pod that started before its Secret had a key waits (`CreateContainerConfigError`) and starts by itself once it has one.
 
 ## Bootstrap (once per cluster)
 
 ```bash
-deploy/scripts/create-secrets.sh        # namespace aml, every Secret the charts read: MinIO, PostgreSQL, Keycloak, the login proxy (none in Git)
 deploy/scripts/patch-coredns.sh         # *.aml.localhost and *.platform.localhost resolve to Traefik inside the cluster (kube-system, once)
 deploy/scripts/create-tls.sh            # CA, wildcard certificate (*.aml.localhost and *.platform.localhost), Secret aml-local-tls in aml, argocd and platform
 helm repo add argo https://argoproj.github.io/argo-helm

@@ -1,5 +1,5 @@
 # The one PostgreSQL instance (doc 08 s4.1). Needs the Secrets postgres-admin and postgres-users in namespace platform first:
-# run deploy/scripts/create-secrets.sh (they are not in Git).
+# the platform-secrets Application (wave 1) makes them inside the cluster (they are not in Git).
 # No resources-finalizer on purpose: deleting this Application must never delete the StatefulSet that holds the data.
 apiVersion: argoproj.io/v1alpha1
 kind: Application

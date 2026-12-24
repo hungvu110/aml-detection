@@ -1,0 +1,100 @@
+# Chart defaults; the list lives only here (a list in Helm is replaced as a whole, never merged: a second copy in
+# deploy/values/platform-secrets/values.yaml would silently hide a change made here). That file holds the image tag only.
+#
+# What the Sync hook Job fills (files/ensure_secrets.py): every key below that is missing, never one that exists. Each Secret
+# is in the namespace of the pod that reads it (a pod can only use Secrets of its own namespace). Not here, on purpose:
+#   monitoring/alertmanager-telegram   the Telegram token comes from BotFather, made by hand (doc 13, step 5)
+#   monitoring/minio-metrics-token     a token signed with the MinIO root key, made by hand (doc 12)
+#   argocd/argocd-local-admin          a copy of the Argo CD admin password, made by hand (deploy/argocd/README.md)
+
+tools:
+  repository: ghcr.io/hungvu110/aml-platform-tools
+  tag: ""                      # required: written by .github/workflows/platform-tools-image.yml
+
+# The namespaces the Secrets live in. argocd exists before anything (Argo CD itself); the others are made here, at the first
+# sync, and never deleted with this application.
+namespaces: [aml, platform, monitoring]
+
+secrets:
+  # ---- monitoring: the admin login of Grafana (keys as the chart reads them); the login of the exporters of Postgres and of the
+  # pipeline (read-only role `monitoring`, made by the Postgres chart's provisioner from this Secret)
+  - { namespace: monitoring, name: grafana-admin, keys: { admin-user: "fixed:admin", admin-password: random } }
+  - { namespace: monitoring, name: postgres-monitoring, keys: { username: "fixed:monitoring", password: random } }
+
+  # ---- aml: MinIO (doc 06 s2.2: one key per machine identity; the access key is the user name)
+  - { namespace: aml, name: minio-root, keys: { rootUser: "fixed:minio-admin", rootPassword: random } }
+  - namespace: aml
+    name: minio-users
+    keys: { svc-pipeline: random, svc-detect: random, svc-screen: random, svc-case: random, svc-eval: random, svc-mlops: random,
+            svc-metadata: random, svc-history: random, mlflow-server: random, validator-app: random, access-sync: random,
+            svc-uc: random, svc-schema: random }
+  - { namespace: aml, name: oauth2-proxy-cookie, keys: { spark-history: random } }   # signs the cookie of the Spark History login
+
+  # ---- platform: PostgreSQL (one password per database; the key is the database name)
+  - { namespace: platform, name: postgres-admin, keys: { password: random } }
+  - { namespace: platform, name: postgres-users, keys: { keycloak: random, unitycatalog: random, airflow: random } }
+
+  # ---- platform: the Keycloak admin, then the values of the ${...} placeholders of the realm files
+  - { namespace: platform, name: keycloak-admin, keys: { username: "fixed:admin", password: random } }
+  - namespace: platform
+    name: keycloak-users
+    keys: { PW_INVESTIGATOR1: random, PW_INVESTIGATOR2: random, PW_ANALYST1: random, PW_ANALYST2: random, PW_ADMIN1: random,
+            PW_ADMIN2: random, PW_MLRO1: random, PW_AUDITOR1: random, PW_VALIDATOR1: random, PW_PLATFORMADMIN1: random,
+            PW_PLATFORMVIEWER1: random }
+  - namespace: platform
+    name: keycloak-clients
+    keys: { CLIENT_SPARK_HISTORY: random, CLIENT_SVC_PIPELINE: random, CLIENT_SVC_DETECT: random, CLIENT_SVC_SCREEN: random,
+            CLIENT_SVC_CASE: random, CLIENT_SVC_EVAL: random, CLIENT_SVC_MLOPS: random, CLIENT_SVC_METADATA: random,
+            CLIENT_SVC_HISTORY: random, CLIENT_ARGOCD: random, CLIENT_UNITY_CATALOG: random, CLIENT_AIRFLOW: random,
+            CLIENT_SVC_SCHEMA: random, CLIENT_AIRFLOW_DISK_GUARD: random }
+
+  # ---- Unity Catalog (namespace aml): the client id of its OAuth client (the secret is copied below); the key that encrypts the
+  # storage credentials kept in its database (changing it makes them unreadable); the key that signs its tokens
+  - { namespace: aml, name: unity-catalog-oauth, keys: { clientId: "fixed:unity-catalog" } }
+  - { namespace: aml, name: unity-catalog-encryption-key, keys: { encryptionKey: base64-32 } }
+  - { namespace: aml, name: unity-catalog-jwt-key, keys: { private_key.pem: rsa-2048 } }
+
+  # ---- Airflow (namespace aml): the address of its metadata database, its three keys
+  - namespace: aml
+    name: airflow-metadata
+    keys:
+      connection:
+        template: "postgresql://airflow:{0}@postgres.platform.svc.cluster.local:5432/airflow"
+        refs: [{ namespace: platform, secret: postgres-users, key: airflow }]
+  - { namespace: aml, name: airflow-fernet-key, keys: { fernet-key: fernet } }        # encrypts connections and variables
+  - { namespace: aml, name: airflow-api-secret-key, keys: { api-secret-key: random } }
+  - { namespace: aml, name: airflow-jwt, keys: { jwt-secret: random } }                # signs the tokens of the task pods
+
+# A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
+# that signs in with it. The source wins: a copy that differs is set again.
+copies:
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SPARK_HISTORY }, to: { namespace: aml, secret: spark-history-oidc, key: client-secret } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_ARGOCD }, to: { namespace: argocd, secret: argocd-keycloak-oidc, key: clientSecret } }
+  - { from: { namespace: platform, secret: postgres-users, key: unitycatalog }, to: { namespace: aml, secret: unity-catalog-db, key: password } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_UNITY_CATALOG }, to: { namespace: aml, secret: unity-catalog-oauth, key: clientSecret } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_AIRFLOW }, to: { namespace: aml, secret: airflow-keycloak, key: clientSecret } }
+  # the disk guard (deploy/k8s/monitoring/disk-guard.yaml) signs in as its own client
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_AIRFLOW_DISK_GUARD }, to: { namespace: monitoring, secret: airflow-disk-guard, key: clientSecret } }
+  # the Spark jobs that use Unity Catalog by name sign in as their identity: one key per identity (the admission policy lets a pod
+  # read only the key of its own ServiceAccount)
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_PIPELINE }, to: { namespace: aml, secret: uc-clients, key: svc-pipeline } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_DETECT }, to: { namespace: aml, secret: uc-clients, key: svc-detect } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_SCREEN }, to: { namespace: aml, secret: uc-clients, key: svc-screen } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_CASE }, to: { namespace: aml, secret: uc-clients, key: svc-case } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_EVAL }, to: { namespace: aml, secret: uc-clients, key: svc-eval } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_MLOPS }, to: { namespace: aml, secret: uc-clients, key: svc-mlops } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_SCHEMA }, to: { namespace: aml, secret: uc-clients, key: svc-schema } }
+
+# Labels a Secret must carry for the application that reads it.
+labels:
+  argocd/argocd-keycloak-oidc: { app.kubernetes.io/part-of: argocd }   # Argo CD only reads a Secret with this label ($argocd-keycloak-oidc:clientSecret)
+
+# Who else may read one of these Secrets (a Role in its namespace, `get` on that one Secret). The other charts' Jobs that need a
+# platform Secret are given it here, next to the Secret, and nowhere else.
+readers:
+  # the Postgres chart's provisioner makes the role `monitoring` with this password
+  - { namespace: monitoring, secret: postgres-monitoring, serviceAccount: { namespace: platform, name: postgres-provisioner } }
+
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+  limits: { cpu: 500m, memory: 128Mi }

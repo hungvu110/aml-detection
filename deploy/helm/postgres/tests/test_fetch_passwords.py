@@ -61,3 +61,29 @@ def test_a_password_that_is_not_letters_and_digits_is_refused(fetch, monkeypatch
 def test_a_name_that_is_not_a_plain_identifier_is_refused(fetch, monkeypatch, name):
     module, _ = fetch
     assert _run(module, monkeypatch, {"access-console-db": "A" * 32}, [{"name": name, "password": REF}]) == 1
+
+
+def test_a_login_role_gets_its_options_written_for_psql(fetch, monkeypatch):
+    module, work = fetch
+    ref = {"namespace": "monitoring", "secret": "postgres-monitoring", "key": "password"}
+    entries = [{"name": "monitoring", "database": False, "connectionLimit": 5, "memberOf": ["pg_monitor"], "readOnly": True,
+                "statementTimeout": "10s", "connect": ["airflow"], "password": ref}]
+    assert _run(module, monkeypatch, {"postgres-monitoring": "M" * 32}, entries) == 0
+    written = {suffix: (work / f"monitoring.{suffix}").read_text()
+               for suffix in ("database", "member_of", "read_only", "timeout", "connect")}
+    assert written == {"database": "no", "member_of": "pg_monitor", "read_only": "on", "timeout": "10s", "connect": "airflow"}
+
+
+def test_a_database_role_keeps_the_defaults(fetch, monkeypatch):
+    module, work = fetch
+    assert _run(module, monkeypatch, {"access-console-db": "A" * 32}, [{"name": "aml_access", "password": REF}]) == 0
+    assert (work / "aml_access.database").read_text() == "yes" and (work / "aml_access.read_only").read_text() == "off"
+    assert (work / "aml_access.member_of").read_text() == "" and (work / "aml_access.timeout").read_text() == ""
+
+
+@pytest.mark.parametrize("option", [{"memberOf": ["pg_monitor; DROP"]}, {"connect": ["Air flow"]},
+                                    {"statementTimeout": "10 s; RESET"}])
+def test_an_option_that_is_not_plain_is_refused(fetch, monkeypatch, option):
+    module, _ = fetch
+    entries = [{"name": "monitoring", "password": REF, **option}]
+    assert _run(module, monkeypatch, {"access-console-db": "A" * 32}, entries) == 1

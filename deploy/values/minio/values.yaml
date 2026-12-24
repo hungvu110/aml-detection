@@ -1,7 +1,7 @@
 # MinIO for the AML lakehouse on the Docker Desktop cluster (docs 06 s6.2, 08 s4).
 # Overrides for the upstream chart minio/minio 5.4.0 (https://charts.min.io/), installed directly, no wrapper chart.
 # Same shape as upstream-values.yaml (the untouched defaults), so the two files can be compared key by key.
-# Secrets are NOT here: run deploy/scripts/create-secrets.sh first (Secrets `minio-root` and `minio-users`).
+# Secrets are NOT here: deploy/helm/platform-secrets makes `minio-root` and `minio-users` inside the cluster (wave 1).
 
 # Reusable action sets for the policies below (plain YAML anchors, not read by Helm).
 _actions:

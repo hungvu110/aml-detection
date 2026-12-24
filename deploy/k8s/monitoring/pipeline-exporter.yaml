@@ -1,6 +1,6 @@
 # The pipeline exporter: how far each Airflow DAG has got (days done of days total, last success, failed runs that nobody has fixed, paused).
-# It reads the metadata database of Airflow with the read-only role `monitoring` (made by deploy/scripts/create-monitoring-role.sh; the
-# Secret postgres-monitoring comes from deploy/scripts/create-secrets.sh). The script is in the ConfigMap below and is tested by
+# It reads the metadata database of Airflow with the read-only role `monitoring` (made by the Postgres chart's provisioner; its SELECT on
+# dag and dag_run by the Airflow bootstrap; the Secret postgres-monitoring comes from deploy/helm/platform-secrets). The script is in the ConfigMap below and is tested by
 # deploy/k8s/monitoring/tests (the image of Airflow already holds psycopg2, so no image of our own is built).
 # PIPELINE_TOTAL_DAYS: the days each DAG has to cover (landing.py: AMLGentex 2025-01-01..2025-12-31, IBM 2022-08-01..2023-01-12).
 apiVersion: v1

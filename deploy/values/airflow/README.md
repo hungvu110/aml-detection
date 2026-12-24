@@ -11,7 +11,7 @@ Chart: the official `apache-airflow/airflow` 1.22.0 (Airflow 3.2.2), stored in G
 | Metadata | database `airflow` in the platform PostgreSQL |
 | Logs | PVC `airflow-logs` (task pods are deleted when they end) |
 | Spark | `SparkKubernetesOperator` submits a `SparkApplication` to the Spark Operator; the base spec is `dags/aml_common/spark_app.py` |
-| Secrets | `airflow-metadata`, `airflow-fernet-key`, `airflow-api-secret-key`, `airflow-jwt`, `airflow-keycloak` (`deploy/scripts/create-secrets.sh`) |
+| Secrets | `airflow-metadata`, `airflow-fernet-key`, `airflow-api-secret-key`, `airflow-jwt`, `airflow-keycloak` (`deploy/helm/platform-secrets`) |
 
 ## Why the chart is in Git
 

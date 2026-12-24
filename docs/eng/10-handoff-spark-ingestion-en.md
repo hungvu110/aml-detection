@@ -21,7 +21,7 @@ The owner's rules (they also apply to a coding agent):
 
 - Talk to the owner in Vietnamese. Code, comments, commit messages, READMEs and documents are in English; `docs/vi/` is the Vietnamese copy of `docs/eng/`.
 - **No AI identity in commits**: no `Co-Authored-By` or similar trailer. The author is the owner's git user.
-- Never print or commit a secret. Passwords, keys and client secrets live only in Kubernetes Secrets (`deploy/scripts/create-secrets.sh`). The repository is **public**.
+- Never print or commit a secret. Passwords, keys and client secrets live only in Kubernetes Secrets (`deploy/helm/platform-secrets`, made inside the cluster). The repository is **public**.
 - `dataset/` and the OpenSanctions snapshot are read only. The owner has changed the passwords of some realm users and updated the Secret: read it, never reset it.
 - State what will be deleted, how to undo it and why, before deleting anything.
 - Changes reach the cluster only by pull request → CI → merge (`gh pr merge --rebase --delete-branch`) → Argo CD (polls every 2 to 3 minutes). Merge only when **every** run of the last commit succeeded.

@@ -83,7 +83,7 @@ Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng kh
 | Argo CD: sức khoẻ và đồng bộ ứng dụng | tuỳ chọn chart `controller.metrics.enabled` và ServiceMonitor của nó | tắt | `C` |
 | OPA: độ trễ quyết định và số lần gọi bị từ chối | OPA có sẵn `/metrics` ở cổng chẩn đoán | bật từ 22/12/2026 (đổi chính sách trong `authz.rego`) | `C` |
 | Keycloak | `KC_METRICS_ENABLED=true`; metric ở cổng quản lý (9000 trong Keycloak 26) | tắt | `C` |
-| Postgres | `postgres-exporter` (dựng 22/12/2026; role `monitoring` có `pg_monitor`, tạo bằng `deploy/scripts/create-monitoring-role.sh`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, khoá, deadlock | `C` |
+| Postgres | `postgres-exporter` (dựng 22/12/2026; role `monitoring` có `pg_monitor`, do provisioner của chart Postgres tạo, mục `provision` trong `deploy/values/postgres/values.yaml`) | `pg_up`, `pg_stat_activity_count`, `pg_database_size_bytes`, khoá, deadlock | `C` |
 | Máy chủ Unity Catalog | chưa biết endpoint metric nào; tính sẵn sàng từ kube-state-metrics và readiness probe | chưa | `C` |
 | Tiến độ DAG ("số ngày đã xong", "chậm bao nhiêu ngày") | **pipeline exporter**: một dịch vụ Python nhỏ đọc REST API của Airflow và xuất `aml_dag_*` (mục 6.4) | mã mới | thiết kế ở 6.4 |
 | Đĩa máy tính và `Docker.raw` | `node_exporter` cài trên máy chủ (cần `sudo`) với một textfile cho kích thước `Docker.raw`; Prometheus lấy qua địa chỉ host của máy ảo | mới | `C`: địa chỉ |

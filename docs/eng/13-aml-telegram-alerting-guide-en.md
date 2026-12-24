@@ -90,7 +90,7 @@ kubectl -n monitoring create secret generic alertmanager-telegram \
 unset TELEGRAM_TOKEN TELEGRAM_CHAT_ID
 ```
 
-- The Secret is **not in Git**. If the cluster is rebuilt, repeat step 5 (like the Secrets of `deploy/scripts/create-secrets.sh`).
+- The Secret is **not in Git**. If the cluster is rebuilt, repeat step 5: the other Secrets are made inside the cluster by `deploy/helm/platform-secrets`, but this token comes from BotFather.
 - `--from-literal` writes the value without a trailing newline, which is what the `*_file` options need.
 - Never print it: do not run `kubectl get secret ... -o yaml` on a shared screen.
 

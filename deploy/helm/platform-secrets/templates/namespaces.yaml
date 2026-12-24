@@ -1,0 +1,12 @@
+# The namespaces of the Secrets, made at the first sync so that the Secrets can be written before the applications that read them
+# (argocd exists already). Never pruned, never deleted with this application: they hold everything else.
+{{- range .Values.namespaces }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+{{- end }}

@@ -6,7 +6,7 @@
 #   3. Keycloak: the client airflow-disk-guard of the disk guard (deploy/k8s/monitoring/disk-guard.yaml). Its service account gets one Airflow role,
 #      DiskGuard, whose only permission is Pool with the scopes GET, LIST and PUT: it can read the pools and set their slots, nothing else. Its token
 #      carries the audience `airflow`, and Airflow accepts it by the jwt-bearer grant (keycloak_auth_manager.jwt_federated_client_ids). The secret
-#      comes from the Secret keycloak-clients (key CLIENT_AIRFLOW_DISK_GUARD, made by create-secrets.sh) and is passed on stdin.
+#      comes from the Secret keycloak-clients (key CLIENT_AIRFLOW_DISK_GUARD, made by deploy/helm/platform-secrets) and is passed on stdin.
 #      Undo: delete the client airflow-disk-guard, the permission "Pool for DiskGuard", the policy DiskGuard and the client role DiskGuard of the client airflow.
 # The password of the Keycloak admin is read from the cluster and passed on stdin; it is not printed.
 set -euo pipefail
@@ -38,7 +38,7 @@ kubectl -n aml exec deploy/airflow-api-server -c api-server -- airflow pools set
 kubectl -n platform get secret keycloak-clients -o jsonpath='{.data.CLIENT_AIRFLOW_DISK_GUARD}' | base64 -d |
   kubectl -n platform exec -i deploy/keycloak -- sh -c '
 read -r secret || true
-[ -n "$secret" ] || { echo "no CLIENT_AIRFLOW_DISK_GUARD in keycloak-clients: run create-secrets.sh first"; exit 1; }
+[ -n "$secret" ] || { echo "no CLIENT_AIRFLOW_DISK_GUARD in keycloak-clients: sync the platform-secrets Application first"; exit 1; }
 K=/opt/keycloak/bin/kcadm.sh
 $K config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 || { echo "keycloak login failed"; exit 1; }
 one() { "$@" --format csv --noquotes | head -1; }

@@ -1,0 +1,77 @@
+name: platform-tools-image
+# Builds the image of the platform's own Jobs (deploy/images/platform-tools), pushes it to GHCR and writes the new tag into
+# the values files of the charts that run it; Argo CD then uses it at their next sync. A pull request only builds.
+on:
+  pull_request:
+    paths: ["deploy/images/platform-tools/**", ".github/workflows/platform-tools-image.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/images/platform-tools/**", ".github/workflows/platform-tools-image.yml"]
+concurrency:
+  group: platform-tools-image-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  IMAGE_NAME: aml-platform-tools
+  # Every values file that holds `tools.tag`.
+  VALUES_FILES: deploy/values/platform-secrets/values.yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: meta
+        run: |
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: deploy/images/platform-tools
+          push: ${{ github.event_name == 'push' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: The libraries import (the Jobs need them, offline)
+        if: github.event_name == 'pull_request'
+        run: docker run --rm --network none "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}" python -c "import cryptography, jwt; print(cryptography.__version__, jwt.__version__)"
+
+  bump-tag:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # needs a token that may push to main; with branch protection use a PR or a deploy key
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Write the new tag
+        run: for f in $VALUES_FILES; do yq -i '.tools.tag = strenv(TAG)' "$f"; done
+      - name: Commit and push
+        run: |
+          git diff --quiet && { echo "tag already ${TAG}"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $VALUES_FILES
+          git commit -m "chore(deploy): platform-tools image ${TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

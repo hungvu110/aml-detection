@@ -1,7 +1,7 @@
 # The disk guard (doc 12, R1): every 2 minutes it reads the free space of the laptop disk and of the VM disk from Prometheus, and when one is too low
 # it sets the Airflow pool `spark` to 0 slots, so no new Spark job starts. It never gives the slot back: a person does, once the disk is fine.
 # Identity: the Keycloak client airflow-disk-guard, which holds only Pool#GET and Pool#PUT in Airflow (deploy/scripts/airflow-bootstrap.sh makes it;
-# deploy/scripts/create-secrets.sh makes its secret, copied here as airflow-disk-guard). The script is in the ConfigMap below and is tested by
+# deploy/helm/platform-secrets makes its secret, copied here as airflow-disk-guard). The script is in the ConfigMap below and is tested by
 # deploy/k8s/monitoring/tests/test_disk_guard.py; it runs on the image of Airflow, read at each run (no restart needed when it changes).
 apiVersion: v1
 kind: ConfigMap

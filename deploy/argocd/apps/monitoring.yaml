@@ -1,5 +1,5 @@
 # Monitoring: Prometheus, Alertmanager (Telegram), Grafana, kube-state-metrics, node-exporter (docs 12 and 13).
-# Needs the Secrets alertmanager-telegram (by hand, doc 13 step 5) and grafana-admin (deploy/scripts/create-secrets.sh) in namespace monitoring first.
+# Needs the Secrets alertmanager-telegram (by hand, doc 13 step 5) and grafana-admin (the platform-secrets Application) in namespace monitoring first.
 # Project platform: the chart ships CRDs and ClusterRoles. ServerSideApply: the CRDs of the operator are too large for a client-side apply.
 # Wave 7: after everything the monitoring watches. The rules and dashboards are the Application monitoring-config (wave 8: it needs these CRDs).
 # No resources-finalizer on purpose: deleting this Application must not delete the CRDs (and with them every rule) or the data of Prometheus.

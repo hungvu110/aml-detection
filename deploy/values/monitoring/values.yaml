@@ -7,7 +7,7 @@
 #
 # Secrets that are NOT in Git (the repository is public):
 #   alertmanager-telegram  keys bot_token, chat_id   made by hand (doc 13 step 5)
-#   grafana-admin          keys admin-user, admin-password   made by deploy/scripts/create-secrets.sh
+#   grafana-admin          keys admin-user, admin-password   made by deploy/helm/platform-secrets
 
 # ---- what the single-node Docker Desktop cluster does not have (their targets would only be "down") -----------------
 kubeEtcd: {enabled: false}

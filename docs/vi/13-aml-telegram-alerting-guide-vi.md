@@ -90,7 +90,7 @@ kubectl -n monitoring create secret generic alertmanager-telegram \
 unset TELEGRAM_TOKEN TELEGRAM_CHAT_ID
 ```
 
-- Secret **không nằm trong Git**. Nếu cụm bị dựng lại, lặp lại bước 5 (giống các Secret của `deploy/scripts/create-secrets.sh`).
+- Secret **không nằm trong Git**. Nếu cụm bị dựng lại, lặp lại bước 5: các Secret khác được `deploy/helm/platform-secrets` tạo ngay trong cụm, còn token này lấy từ BotFather.
 - `--from-literal` ghi giá trị không có ký tự xuống dòng ở cuối, đúng thứ mà các tuỳ chọn `*_file` cần.
 - Đừng bao giờ in nó ra: không chạy `kubectl get secret ... -o yaml` trên màn hình chia sẻ.
 
