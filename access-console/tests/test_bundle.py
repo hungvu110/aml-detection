@@ -56,3 +56,12 @@ def test_one_version_always_gives_the_same_bytes_and_etag(seed, keypair):
 def test_a_new_version_gets_a_new_etag(seed, keypair):
     content = policy.from_seed(seed)
     assert bundle.build(content, 3, keypair[0]).etag != bundle.build(content, 4, keypair[0]).etag
+
+
+def test_the_members_of_a_snapshot_replace_those_of_the_version_and_name_the_revision(seed, keypair):
+    content = policy.from_seed(seed)
+    roles = {**content.roles, "analyst": ["analyst3@aml.local"]}
+    built = bundle.build(content, 2, keypair[0], roles=roles, snapshot=7)
+    files = _files(built.body)
+    assert json.loads(files["/data.json"])["roles"]["analyst"] == ["analyst3@aml.local"]
+    assert json.loads(files["/.manifest"])["revision"] == "v2.m7" and built.etag.startswith('"v2.m7-')

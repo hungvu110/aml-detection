@@ -23,3 +23,29 @@ subjects:
   - kind: ServiceAccount
     name: {{ .Values.provisioner.serviceAccount }}
     namespace: {{ .Values.provisioner.namespace }}
+---
+# The Keycloak provisioner (deploy/helm/keycloak/templates/provisioner.yaml, namespace platform) makes the client access-console
+# with the secret that secrets-init.yaml put in this Secret. It may read this one Secret of this namespace, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak-provisioner-read
+  labels: { app.kubernetes.io/name: access-console, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.keycloak.clientSecret }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak-provisioner-read
+  labels: { app.kubernetes.io/name: access-console, app.kubernetes.io/part-of: aml }
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: keycloak-provisioner-read }
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.keycloak.provisioner.serviceAccount }}
+    namespace: {{ .Values.keycloak.provisioner.namespace }}

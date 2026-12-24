@@ -110,10 +110,19 @@ Vì sao console phục vụ bundle thay vì ghi vào OPA: API của OPA vẫn đ
 *Hình 3: group và client của Keycloak trở thành danh sách email theo role mà Rego đọc.*
 
 - Mỗi role được ánh xạ tới một nguồn: một group Keycloak (`analyst` ← `grp_analyst`) hoặc một client mà user service account của nó đại diện cho một danh tính máy (`svc-pipeline` ← client `svc-pipeline`, email `svc-pipeline@aml.local`).
-- Console đọc Keycloak mỗi 60 giây và khi có người bấm "Sync now", qua client `svc-access-console` chỉ có các quyền đọc `view-users`, `query-groups` và `view-clients` của client `realm-management`.
-- Kết quả vào bundle tiếp theo dưới dạng `data.roles`, cùng cấu trúc như hiện nay, nên Rego không phải sửa. Thay đổi thành viên tới OPA chậm nhất khoảng 70 giây.
-- User bị disable thì bị bỏ ra. Group chưa ánh xạ được liệt kê và bỏ qua. Sửa ánh xạ cũng có phiên bản như grant.
-- Nếu không gọi được Keycloak, console giữ danh sách thành viên lần trước, hiện tuổi của nó trên banner, và cảnh báo sau 30 phút.
+- Ánh xạ là `role_sources`, lưu cùng phiên bản nhưng không bao giờ gửi cho OPA. Lần đầu khởi động có sync, console tự ghi nó theo quy ước của realm thành phiên bản 2: role X là group `grp_X`, `svc-X` là client `svc-X`.
+- Console đọc Keycloak mỗi 60 giây, và khi có người bấm "Sync now" (phase 2b). Nó dùng client `access-console`, do Job provisioner của chart Keycloak tạo (`provisionClients` trong `deploy/values/keycloak/values.yaml`, không làm tay).
+  - Service account của client chỉ có các quyền đọc `view-users`, `query-groups` và `view-clients` của `realm-management`.
+  - Client cũng có client scope `kc-admin-api`: Keycloak 26.8 chỉ nhận token trên admin API khi có audience đó.
+  - Cùng client này dùng để đăng nhập các trang (phase 2b).
+- Thành viên được lưu tách khỏi phiên bản, trong `identity_snapshot`: mỗi lần thay đổi một dòng, kèm một sự kiện `sync` chứa diff. Vì vậy lịch sử phiên bản chỉ ghi những gì admin sửa.
+- Bundle phục vụ snapshot mới nhất làm `data.roles`, cùng cấu trúc như trước, nên Rego không phải sửa. Revision ghi cả hai: `v2.m1` là phiên bản 2 với snapshot 1. Trong kiểm thử e2e với Keycloak thật, một user được đưa vào `grp_analyst` có quyền SELECT `silver` từ OPA sau 8 giây, và mất quyền 9 giây sau khi rời group.
+- Các guard, để một lỗi trong Keycloak hay một lần đọc hỏng không tự lấy mất quyền:
+  - Không đọc được Keycloak thì không ghi gì, và cảnh báo `AccessConsoleSyncStale` sau 30 phút.
+  - Không tìm thấy group hoặc client đã ánh xạ, hoặc service account bị disable, thì role đó giữ thành viên cũ, kèm cờ (`AccessConsoleSyncFlags`).
+  - User bị disable hoặc không có email thì bị bỏ ra, kèm cờ.
+  - Kết quả mà mọi role lấy từ group đều rỗng, trong khi trước đó có thành viên, bị từ chối cả gói.
+- `keycloak.identitySync: false` trong chart console tắt sync: khi đó bundle phục vụ thành viên viết trong phiên bản.
 
 ## 8. Dữ liệu
 
@@ -123,7 +132,7 @@ Database `aml_access`, thuộc role Postgres riêng của console:
 |---|---|
 | `policy_version` | `version` (số nguyên tăng dần), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: role, grant, location grant), `content_sha256`. Trigger từ chối UPDATE, DELETE và TRUNCATE (đã xây ở phase 1) |
 | `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện. Cũng chỉ ghi thêm (đã xây ở phase 1) |
-| `identity_snapshot` | Danh sách thành viên đọc từ Keycloak lần gần nhất và thời điểm đọc |
+| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → email), `flags`, `membership_sha256`: mỗi lần thành viên đọc từ Keycloak thay đổi thì có một dòng. Chỉ ghi thêm (đã xây ở phase 2a) |
 | `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn) |
 
 Bundle là một file tar gồm một `data.json` và một `.manifest`:
@@ -209,7 +218,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo
 
 ## 12. Bảo mật
 
-- Đăng nhập bằng Keycloak (OIDC, PKCE). Cookie phiên `HttpOnly`, `Secure`, `SameSite=Strict`; mỗi form có token CSRF.
+- Đăng nhập bằng Keycloak (OIDC, PKCE). Cookie phiên `HttpOnly`, `Secure`, `SameSite=Lax`; mỗi form có token CSRF. Dùng `Lax` chứ không phải `Strict`: trình duyệt không gửi cookie `Strict` khi Keycloak chuyển hướng về callback.
 - Console đọc Keycloak bằng quyền chỉ đọc và đọc Unity Catalog bằng một danh tính chỉ đọc; chỉ ghi vào database của mình và `aml-audit`.
 - OPA xác thực với console bằng bearer token; console kiểm token ở endpoint bundle và decision log.
 - Bundle có chữ ký (RS256). Người gọi được cổng của console cũng không làm OPA nạp được một chính sách mà console không ký.
@@ -222,7 +231,7 @@ Khi phase 1 xây xong:
 
 - **Tài liệu 06.** Nguyên tắc P9 ("chính sách là code") thành: Rego, admin khẩn cấp và các rào cứng (MinIO) là code trong Git; dữ liệu grant của OPA được quản lý trực tiếp trong console, có phiên bản và audit. Mục 7.1: `access/policy.yaml` không còn sinh dữ liệu cho OPA. Mục 8: kiểm thử T17 (drift) so revision bundle đang chạy trong OPA với phiên bản đang chạy của console.
 - **Tài liệu 08.** Ngân sách RAM thêm console (khoảng 150 MiB).
-- **Repo.** Một service mới trong `access-console/`, chart `deploy/helm/access-console`, một application Argo CD, một workflow build image, cấu hình OPA ở phần 8, client Keycloak `svc-access-console`, và `data.json` chỉ còn là dữ liệu test cho `opa test`.
+- **Repo.** Một service mới trong `access-console/`, chart `deploy/helm/access-console`, một application Argo CD, một workflow build image, cấu hình OPA ở phần 8, client Keycloak `access-console` do Job provisioner của chart Keycloak tạo, và `data.json` chỉ còn là dữ liệu test cho `opa test`.
 
 ## 14. Các phase và kiểm thử nghiệm thu
 

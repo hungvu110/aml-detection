@@ -84,3 +84,25 @@ def test_bootstrap_stops_on_an_invalid_seed(store, tmp_path):
     seed_file.write_text('{"roles": {"Bad Role": []}, "grants": [], "location_grants": []}')
     cli.bootstrap(store, seed_file, threading.Event(), every=0)
     assert store.live() is None
+
+
+def test_with_the_sync_the_bootstrap_adds_role_sources_as_a_new_version(store, seed, tmp_path):
+    seed_file = tmp_path / "data.json"
+    seed_file.write_text(json.dumps(seed))
+    assert cli.bootstrap_once(store, seed_file, with_sources=True)
+    live = store.live()
+    assert live.version == 2 and live.based_on == 1 and live.content.role_sources is not None
+    assert live.content.roles == store.versions[0].content.roles
+    assert cli.bootstrap_once(store, seed_file, with_sources=True)
+    assert len(store.versions) == 2
+
+
+def test_the_sync_starts_only_after_the_bootstrap(store, seed, tmp_path):
+    import threading
+
+    seed_file = tmp_path / "data.json"
+    seed_file.write_text(json.dumps(seed))
+    started = []
+    cli.bootstrap(store, seed_file, threading.Event(), every=0, with_sources=True,
+                  then=lambda: started.append(store.live().version))
+    assert started == [2]

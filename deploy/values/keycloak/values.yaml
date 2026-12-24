@@ -1,3 +1,16 @@
 # Environment values for the chart deploy/helm/keycloak (deployed by deploy/argocd/apps/keycloak.yaml).
 # Defaults are in the chart. The realms (roles, groups, users, clients) are the files deploy/helm/keycloak/files/*-realm.json.
 hostname: keycloak.platform.localhost
+
+# Clients made after the first start by the chart's provisioner Job (the realm file is imported only once).
+provisionClients:
+  # AML Access Console (doc 14 s7): its service account reads users, groups and clients (read-only roles) to sync the members of
+  # each role; the standard flow is the sign-in of its pages (phase 2b). The secret is made by the console chart.
+  - realm: aml
+    clientId: access-console
+    secret: { namespace: aml, secret: access-console-keycloak, key: client-secret }
+    redirectUris: ["https://access.aml.localhost/auth/callback"]
+    webOrigins: ["https://access.aml.localhost"]
+    defaultClientScopes: [kc-admin-api]   # Keycloak 26.8 accepts a token on its admin API only with this audience
+    serviceAccountRoles:
+      realm-management: [view-users, query-groups, view-clients]

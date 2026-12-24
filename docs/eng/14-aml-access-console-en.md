@@ -110,10 +110,19 @@ Why the console serves a bundle rather than writing to OPA: OPA's API stays clos
 *Figure 3: Keycloak groups and clients become the lists of e-mails per role that the Rego reads.*
 
 - A role is mapped to one source: a Keycloak group (`analyst` ← `grp_analyst`) or a client whose service-account user stands for a machine identity (`svc-pipeline` ← client `svc-pipeline`, e-mail `svc-pipeline@aml.local`).
-- The console reads Keycloak every 60 s and when someone presses "Sync now", through the client `svc-access-console` with the read-only roles `view-users`, `query-groups` and `view-clients` of the `realm-management` client.
-- The result goes into the next bundle as `data.roles`, in the same shape as today, so the Rego does not change. A membership change reaches OPA at most about 70 s later.
-- Disabled users are left out. A group with no mapping is listed and ignored. Changes to the mapping are versioned like grants.
-- If Keycloak cannot be reached, the console keeps the last membership, shows its age in a banner and raises an alert after 30 minutes.
+- The mapping is `role_sources`, kept with the version but never sent to OPA. At its first start with the sync, the console writes it by the convention of the realm as version 2: role X is group `grp_X`, and `svc-X` is client `svc-X`.
+- The console reads Keycloak every 60 s, and when someone presses "Sync now" (phase 2b). It uses its client `access-console`, made by the Keycloak chart's provisioner Job (`provisionClients` in `deploy/values/keycloak/values.yaml`, nothing by hand).
+  - The service account of that client holds only the read-only roles `view-users`, `query-groups` and `view-clients` of `realm-management`.
+  - It also has the client scope `kc-admin-api`: Keycloak 26.8 accepts a token on its admin API only with that audience.
+  - The same client is the sign-in of the pages (phase 2b).
+- The members are kept apart from the versions, in `identity_snapshot`: one row each time they change, with a `sync` event that holds the diff. The history of versions therefore shows only what admins changed.
+- The bundle serves the last snapshot as `data.roles`, in the same shape as before, so the Rego does not change. Its revision names both: `v2.m1` is version 2 with snapshot 1. In the end-to-end test against a real Keycloak, a user put into `grp_analyst` got SELECT on `silver` from OPA 8 s later, and lost it 9 s after leaving the group.
+- Guards, so that a mistake in Keycloak or a failed read cannot take rights away by itself:
+  - If Keycloak cannot be read, nothing is written, and the alert `AccessConsoleSyncStale` fires after 30 minutes.
+  - If a mapped group or client is not found, or a service account is disabled, that role keeps its last members, with a flag (`AccessConsoleSyncFlags`).
+  - A disabled user, or a user without an e-mail, is left out, with a flag.
+  - A result where every role taken from a group is empty, while some had members, is refused as a whole.
+- `keycloak.identitySync: false` in the console chart turns the sync off: the bundle then serves the members written in the version.
 
 ## 8. Data
 
@@ -123,7 +132,7 @@ Database `aml_access`, owned by the console's own Postgres role:
 |---|---|
 | `policy_version` | `version` (integer, increasing), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: roles, grants, location grants), `content_sha256`. Triggers refuse UPDATE, DELETE and TRUNCATE (built in phase 1) |
 | `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown. Append-only too (built in phase 1) |
-| `identity_snapshot` | The last membership read from Keycloak and when |
+| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → e-mails), `flags`, `membership_sha256`: one row each time the members read from Keycloak change. Append-only (built in phase 2a) |
 | `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays) |
 
 The bundle is a tar file with one `data.json` and a `.manifest`:
@@ -209,7 +218,7 @@ Guards run on every draft. G1–G4 block Apply; G5 warns.
 
 ## 12. Security
 
-- Sign-in with Keycloak (OIDC, PKCE). Session cookie `HttpOnly`, `Secure`, `SameSite=Strict`; a CSRF token on every form.
+- Sign-in with Keycloak (OIDC, PKCE). Session cookie `HttpOnly`, `Secure`, `SameSite=Lax`; a CSRF token on every form. `Lax`, not `Strict`: the browser does not send a `Strict` cookie when Keycloak redirects back to the callback.
 - The console reads Keycloak with read-only roles and Unity Catalog with a read-only identity; it writes only to its own database and to `aml-audit`.
 - OPA authenticates to the console with a bearer token; the console checks it on the bundle and decision log endpoints.
 - Bundles are signed (RS256). Someone who can reach the console's port still cannot make OPA load a policy that the console did not sign.
@@ -222,7 +231,7 @@ Once phase 1 is built:
 
 - **Document 06.** Principle P9 ("policy is code") becomes: the Rego, the break-glass admin and the hard barriers (MinIO) are code in Git; OPA's grant data is managed live in the console, with versions and audit. Section 7.1: `access/policy.yaml` no longer produces the OPA data. Section 8: test T17 (drift) compares OPA's active bundle revision with the console's live version.
 - **Document 08.** The RAM budget gains the console (about 150 MiB).
-- **Repo.** A new service under `access-console/`, a chart `deploy/helm/access-console`, an Argo CD application, an image workflow, the OPA configuration of section 8, a Keycloak client `svc-access-console`, and `data.json` reduced to test data for `opa test`.
+- **Repo.** A new service under `access-console/`, a chart `deploy/helm/access-console`, an Argo CD application, an image workflow, the OPA configuration of section 8, a Keycloak client `access-console` made by the Keycloak chart's provisioner Job, and `data.json` reduced to test data for `opa test`.
 
 ## 14. Phases and acceptance tests
 

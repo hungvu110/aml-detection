@@ -30,6 +30,20 @@ provisioner:
   namespace: platform
   serviceAccount: postgres-provisioner
 
+# The members of each role come from Keycloak (doc 14 s7): the console reads groups and service accounts every syncSeconds
+# as the client access-console (made by the Keycloak chart's provisioner, read-only roles). enabled: false serves the members
+# written in the version instead (as version 1 did).
+keycloak:
+  identitySync: true
+  url: http://keycloak.platform.svc:8080
+  realm: aml
+  clientId: access-console
+  clientSecret: access-console-keycloak        # key `client-secret`, made by the secrets Job; read by the Keycloak provisioner
+  syncSeconds: 60
+  provisioner:
+    namespace: platform
+    serviceAccount: keycloak-provisioner
+
 # Version 1 comes from data.json of the ConfigMap opa-policy (deploy/helm/opa), when the console has no version yet.
 seedConfigMap: opa-policy
 

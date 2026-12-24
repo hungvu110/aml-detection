@@ -15,6 +15,11 @@ Configuration (environment):
   ACCESS_CONSOLE_OPA_TOKEN_FILE                      the bearer token that OPA sends
   ACCESS_CONSOLE_PORT                                default 8080
   ACCESS_CONSOLE_SEED_FILE                           data.json of the ConfigMap opa-policy (version 1 only)
+  ACCESS_CONSOLE_KEYCLOAK_URL                        turns the Keycloak sync on (doc 14 s7): http://keycloak.platform.svc:8080
+  ACCESS_CONSOLE_KEYCLOAK_REALM                      default aml
+  ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID                  default access-console
+  ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE                the client secret
+  ACCESS_CONSOLE_SYNC_SECONDS                        default 60
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ DEFAULT_KEY = "/var/run/secrets/access-console/signing/private_key.pem"
 DEFAULT_TOKEN = "/var/run/secrets/access-console/opa-token/token"
 SEED_ACTOR = "seed"
 SEED_REASON = "version 1: import of deploy/helm/opa/files/data.json (ConfigMap opa-policy)"
+SOURCES_REASON = "role sources by the convention of the realm aml: role X is group grp_X, svc-X is client svc-X (doc 14 s7)"
 log = logging.getLogger("aml_access_console")
 
 
@@ -43,24 +49,36 @@ def import_seed(store: Store, seed: dict, actor: str, reason: str) -> int:
     return store.add_version(content, actor=actor, reason=reason, based_on=None).version
 
 
-def bootstrap_once(store: Store, seed_file: Path | None) -> bool:
-    """Create the tables, then import the seed when no version exists. True when nothing is left to do."""
+def bootstrap_once(store: Store, seed_file: Path | None, with_sources: bool = False) -> bool:
+    """Create the tables, import the seed when no version exists, and with the sync add role_sources by convention to a live
+    version that has none (one new version, based on it). True when nothing is left to do."""
     store.migrate()
-    if store.live() is not None or seed_file is None or not seed_file.is_file():
-        return True
-    try:
-        number = import_seed(store, json.loads(seed_file.read_text()), SEED_ACTOR, SEED_REASON)
-        log.info("seed %s imported as version %s", seed_file, number)
-    except Conflict:
-        log.info("a version appeared meanwhile; the seed is not imported")
+    if store.live() is None and seed_file is not None and seed_file.is_file():
+        try:
+            number = import_seed(store, json.loads(seed_file.read_text()), SEED_ACTOR, SEED_REASON)
+            log.info("seed %s imported as version %s", seed_file, number)
+        except Conflict:
+            log.info("a version appeared meanwhile; the seed is not imported")
+    live = store.live()
+    if with_sources and live is not None and live.content.role_sources is None:
+        content = live.content.with_role_sources(policy.default_role_sources(live.content.roles))
+        try:
+            number = store.add_version(content, SEED_ACTOR, SOURCES_REASON, based_on=live.version).version
+            log.info("role sources added as version %s", number)
+        except Conflict:
+            log.info("a version appeared meanwhile; role sources not added")
     return True
 
 
-def bootstrap(store: Store, seed_file: Path | None, stop: threading.Event, every: float = 10) -> None:
-    """bootstrap_once until it succeeds: the database may not exist yet when the pod starts (its provisioner runs in another app)."""
+def bootstrap(store: Store, seed_file: Path | None, stop: threading.Event, every: float = 10,
+              with_sources: bool = False, then=None) -> None:
+    """bootstrap_once until it succeeds (the database may not exist yet when the pod starts: its provisioner runs in another
+    app), then `then()`: the Keycloak sync starts only once the tables and the role sources are there."""
     while not stop.is_set():
         try:
-            if bootstrap_once(store, seed_file):
+            if bootstrap_once(store, seed_file, with_sources):
+                if then is not None:
+                    then()
                 return
         except policy.PolicyError:
             log.exception("the seed is not valid; nothing imported")
@@ -78,8 +96,25 @@ def _serve(store: Store) -> None:
     key = Path(os.environ.get("ACCESS_CONSOLE_SIGNING_KEY_FILE", DEFAULT_KEY)).read_bytes()
     token = Path(os.environ.get("ACCESS_CONSOLE_OPA_TOKEN_FILE", DEFAULT_TOKEN)).read_text().strip()
     seed = os.environ.get("ACCESS_CONSOLE_SEED_FILE")
-    threading.Thread(target=bootstrap, args=(store, Path(seed) if seed else None, threading.Event()), daemon=True).start()
-    app = create_app(store, key, token)
+    keycloak_url = os.environ.get("ACCESS_CONSOLE_KEYCLOAK_URL")
+    status, start_sync = None, None
+    if keycloak_url:
+        from aml_access_console import sync
+        from aml_access_console.keycloak import KeycloakDirectory
+
+        directory = KeycloakDirectory(
+            keycloak_url, os.environ.get("ACCESS_CONSOLE_KEYCLOAK_REALM", "aml"),
+            os.environ.get("ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID", "access-console"),
+            Path(os.environ["ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE"]).read_text().strip())
+        status = sync.SyncStatus()
+        every = float(os.environ.get("ACCESS_CONSOLE_SYNC_SECONDS", "60"))
+
+        def start_sync() -> None:
+            threading.Thread(target=sync.run, args=(store, directory, status, threading.Event(), every), daemon=True).start()
+
+    threading.Thread(target=bootstrap, daemon=True, args=(store, Path(seed) if seed else None, threading.Event()),
+                     kwargs={"with_sources": bool(keycloak_url), "then": start_sync}).start()
+    app = create_app(store, key, token, sync_status=status)
     # No access log: OPA polls every few seconds; the app logs when it builds a new bundle.
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("ACCESS_CONSOLE_PORT", "8080")), access_log=False)
 
@@ -90,9 +125,13 @@ def _print_live(store: Store, command: str) -> int:
         print("no version yet", file=sys.stderr)
         return 1
     if command == "live":
+        snapshot = store.latest_snapshot()
         summary = {
             "version": live.version, "created_at": live.created_at.isoformat(), "created_by": live.created_by,
             "reason": live.reason, "based_on": live.based_on, "content_sha256": live.content_sha256,
+            "role_sources": live.content.role_sources is not None,
+            "identity_snapshot": None if snapshot is None else {
+                "seq": snapshot.seq, "at": snapshot.at.isoformat(), "flags": snapshot.flags},
         }
         print(json.dumps(summary, indent=2))
     else:

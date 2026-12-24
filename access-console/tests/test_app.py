@@ -56,7 +56,7 @@ def test_while_postgres_is_down_the_last_bundle_is_still_served_and_the_pod_stay
     store.down = True
     during = client.get(BUNDLE_PATH, headers=AUTH)
     assert during.status_code == 200 and during.content == before.content
-    assert client.get("/readyz").json() == {"status": "ok", "live_version": 1}
+    assert client.get("/readyz").json() == {"status": "ok", "live_version": 1, "revision": "v1"}
 
 
 def test_postgres_down_before_any_bundle_means_nothing_to_serve(client, store, seed):
@@ -68,3 +68,33 @@ def test_postgres_down_before_any_bundle_means_nothing_to_serve(client, store, s
 def test_an_empty_token_is_refused_at_start(store, keypair):
     with pytest.raises(ValueError):
         create_app(store, keypair[0], "")
+
+
+def test_with_the_sync_the_bundle_serves_the_members_of_the_last_snapshot(store, seed, keypair):
+    import gzip
+    import io
+    import json
+    import tarfile
+
+    from aml_access_console.sync import SyncStatus
+
+    content = policy.from_seed(seed)
+    store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "v1", None)
+    store.add_snapshot({**content.roles, "analyst": ["analyst3@aml.local"]}, [], {})
+    client = TestClient(create_app(store, keypair[0], TOKEN, sync_status=SyncStatus()))
+    response = client.get(BUNDLE_PATH, headers=AUTH)
+    assert response.headers["etag"].startswith('"v1.m1-')
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.content))) as tar:
+        data = json.loads(tar.extractfile("/data.json").read())
+    assert data["roles"]["analyst"] == ["analyst3@aml.local"] and "role_sources" not in data
+
+
+def test_metrics_show_the_served_revision_and_the_requests_of_opa(client, store, seed):
+    _seeded(store, seed)
+    client.get(BUNDLE_PATH, headers=AUTH)
+    client.get(BUNDLE_PATH)
+    text = client.get("/metrics").text
+    assert "access_console_live_version 1" in text
+    assert 'access_console_bundle_requests_total{code="200"} 1' in text
+    assert 'access_console_bundle_requests_total{code="401"} 1' in text
+    assert "grants" not in text and "@aml.local" not in text

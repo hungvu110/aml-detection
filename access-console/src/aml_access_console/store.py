@@ -2,11 +2,14 @@
 
 Versions are append-only: the live policy is the highest version, a rollback writes an older content again as a new version,
 and triggers refuse UPDATE, DELETE and TRUNCATE (a guard against a bug, not against the owner of the database).
+The members read from Keycloak are kept apart, in identity_snapshot (doc 14 s7): one row each time they change, so that the
+history of versions holds only what admins changed, and the bundle revision names both (v2.m7).
 The connection comes from the libpq variables PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,12 +36,24 @@ class Version:
         return self.content.sha256()
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    seq: int
+    at: datetime
+    membership: dict[str, list[str]]
+    flags: list[str]
+
+
 class Store(Protocol):
     def migrate(self) -> None: ...
 
     def live(self) -> Version | None: ...
 
     def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version: ...
+
+    def latest_snapshot(self) -> Snapshot | None: ...
+
+    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict) -> Snapshot: ...
 
 
 SCHEMA = """
@@ -59,6 +74,13 @@ CREATE TABLE IF NOT EXISTS change_event (
     version  integer REFERENCES policy_version (version),
     detail   jsonb NOT NULL DEFAULT '{}'::jsonb
 );
+CREATE TABLE IF NOT EXISTS identity_snapshot (
+    seq                bigint PRIMARY KEY CHECK (seq > 0),
+    at                 timestamptz NOT NULL DEFAULT now(),
+    membership         jsonb NOT NULL,
+    flags              jsonb NOT NULL DEFAULT '[]'::jsonb,
+    membership_sha256  text NOT NULL
+);
 CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION '% is append-only: % is refused', TG_TABLE_NAME, TG_OP;
@@ -66,7 +88,7 @@ END $$;
 DO $$
 DECLARE t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['policy_version', 'change_event'] LOOP
+    FOREACH t IN ARRAY ARRAY['policy_version', 'change_event', 'identity_snapshot'] LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_append_only', t);
         EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION refuse_change()',
                        t || '_append_only', t);
@@ -117,6 +139,34 @@ class PostgresStore:
                 (actor, number, json.dumps(detail)),
             )
         return _version(row)
+
+
+    def latest_snapshot(self) -> Snapshot | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT seq, at, membership, flags FROM identity_snapshot ORDER BY seq DESC LIMIT 1").fetchone()
+        return _snapshot(row) if row else None
+
+    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict) -> Snapshot:
+        body = json.dumps(membership, sort_keys=True)
+        with self._connect() as conn, conn.transaction():
+            conn.execute("LOCK TABLE identity_snapshot IN SHARE ROW EXCLUSIVE MODE")
+            number = conn.execute("SELECT coalesce(max(seq), 0) + 1 FROM identity_snapshot").fetchone()[0]
+            row = conn.execute(
+                "INSERT INTO identity_snapshot (seq, membership, flags, membership_sha256) VALUES (%s, %s, %s, %s)"
+                " RETURNING seq, at, membership, flags",
+                (number, body, json.dumps(flags), hashlib.sha256(body.encode()).hexdigest()),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO change_event (actor, kind, version, detail) VALUES ('keycloak-sync', 'sync', NULL, %s)",
+                (json.dumps({"snapshot": number, "diff": diff, "flags": flags}),),
+            )
+        return _snapshot(row)
+
+
+def _snapshot(row) -> Snapshot:
+    seq, at, membership, flags = row
+    load = lambda v: v if isinstance(v, (dict, list)) else json.loads(v)  # noqa: E731
+    return Snapshot(seq, at, load(membership), load(flags))
 
 
 def _version(row) -> Version:

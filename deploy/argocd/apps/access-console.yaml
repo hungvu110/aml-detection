@@ -28,6 +28,7 @@ spec:
     - { kind: Secret, name: opa-bundle-key, jsonPointers: [/data] }
     - { kind: Secret, name: access-console-opa-token, jsonPointers: [/data] }
     - { kind: Secret, name: access-console-db, jsonPointers: [/data] }
+    - { kind: Secret, name: access-console-keycloak, jsonPointers: [/data] }
   syncPolicy:
     automated:
       prune: true

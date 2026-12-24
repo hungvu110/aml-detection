@@ -50,3 +50,23 @@ def test_versions_and_events_cannot_be_changed_or_removed(pg, seed):
             with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
                 conn.execute(sql)
         assert conn.execute("SELECT actor, kind, version FROM change_event").fetchall() == [("owner", "apply", 1)]
+
+
+def test_snapshots_follow_each_other_are_logged_and_cannot_be_changed(pg):
+    import psycopg
+
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS identity_snapshot")
+    pg.migrate()
+    assert pg.latest_snapshot() is None
+    first = pg.add_snapshot({"analyst": ["a@aml.local"]}, [], {})
+    second = pg.add_snapshot({"analyst": ["a@aml.local", "b@aml.local"]}, ["a flag"],
+                             {"analyst": {"added": ["b@aml.local"], "removed": []}})
+    assert (first.seq, second.seq) == (1, 2)
+    latest = pg.latest_snapshot()
+    assert latest.membership == {"analyst": ["a@aml.local", "b@aml.local"]} and latest.flags == ["a flag"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            conn.execute("UPDATE identity_snapshot SET flags = '[]'")
+        kinds = conn.execute("SELECT kind, actor FROM change_event WHERE kind = 'sync'").fetchall()
+    assert kinds == [("sync", "keycloak-sync"), ("sync", "keycloak-sync")]

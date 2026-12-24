@@ -7,8 +7,9 @@ is made once, in the cluster, and never passes through Git or a laptop. Nothing 
   public key    public_key.pem    derived from the private key, kept in step with it (the only key OPA mounts)
   OPA token     token             the bearer token OPA sends for the bundle
   database      password          the password of the role aml_access; the Postgres provisioner Job reads it
+  Keycloak      client-secret     the secret of the client access-console; the Keycloak provisioner Job reads it
 
-The Job's ServiceAccount may only get and patch these four Secrets (no create, no list).
+The Job's ServiceAccount may only get and patch these Secrets (no create, no list).
 """
 
 from __future__ import annotations
@@ -89,6 +90,7 @@ class Names:
     public_key: str = "opa-bundle-key"
     opa_token: str = "access-console-opa-token"
     db_password: str = "access-console-db"
+    keycloak_client: str = "access-console-keycloak"
 
 
 def ensure(api: SecretApi, namespace: str, names: Names = Names()) -> list[str]:
@@ -98,6 +100,7 @@ def ensure(api: SecretApi, namespace: str, names: Names = Names()) -> list[str]:
         (names.signing_key, "private_key.pem", new_private_key),
         (names.opa_token, "token", new_token),
         (names.db_password, "password", new_password),
+        (names.keycloak_client, "client-secret", new_password),
     ]
     for secret, key, make in generated:
         if not api.get(namespace, secret).get(key):

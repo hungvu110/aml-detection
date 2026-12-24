@@ -39,6 +39,13 @@ spec:
             - { name: ACCESS_CONSOLE_OPA_TOKEN_FILE, value: /var/run/secrets/access-console/opa-token/token }
             - { name: ACCESS_CONSOLE_PORT, value: {{ .Values.service.port | quote }} }
             - { name: ACCESS_CONSOLE_SEED_FILE, value: /seed/data.json }   # read only while there is no version
+            {{- if .Values.keycloak.identitySync }}
+            - { name: ACCESS_CONSOLE_KEYCLOAK_URL, value: {{ .Values.keycloak.url | quote }} }
+            - { name: ACCESS_CONSOLE_KEYCLOAK_REALM, value: {{ .Values.keycloak.realm | quote }} }
+            - { name: ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }} }
+            - { name: ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE, value: /var/run/secrets/access-console/keycloak/client-secret }
+            - { name: ACCESS_CONSOLE_SYNC_SECONDS, value: {{ .Values.keycloak.syncSeconds | quote }} }
+            {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }
           # Ready while it has a bundle to serve (from Postgres, or the last one built if Postgres is down).
@@ -61,6 +68,9 @@ spec:
             - { name: opa-token, mountPath: /var/run/secrets/access-console/opa-token, readOnly: true }
             - { name: tmp, mountPath: /tmp }
             - { name: seed, mountPath: /seed, readOnly: true }
+            {{- if .Values.keycloak.identitySync }}
+            - { name: keycloak, mountPath: /var/run/secrets/access-console/keycloak, readOnly: true }
+            {{- end }}
       volumes:
         - name: signing-key
           secret: { secretName: {{ .Values.signingKeySecret }}, items: [{ key: private_key.pem, path: private_key.pem }] }
@@ -70,3 +80,7 @@ spec:
           emptyDir: { sizeLimit: 16Mi }
         - name: seed                          # optional: once OPA takes the bundle, the ConfigMap no longer holds data.json
           configMap: { name: {{ .Values.seedConfigMap }}, optional: true, items: [{ key: data.json, path: data.json }] }
+        {{- if .Values.keycloak.identitySync }}
+        - name: keycloak
+          secret: { secretName: {{ .Values.keycloak.clientSecret }}, items: [{ key: client-secret, path: client-secret }] }
+        {{- end }}
