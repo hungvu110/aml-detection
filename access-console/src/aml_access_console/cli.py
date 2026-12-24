@@ -20,6 +20,11 @@ Configuration (environment):
   ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID                  default access-console
   ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE                the client secret
   ACCESS_CONSOLE_SYNC_SECONDS                        default 60
+  ACCESS_CONSOLE_PUBLIC_URL                          turns the pages on (doc 14 s9): https://access.aml.localhost
+  ACCESS_CONSOLE_OIDC_ISSUER                         https://keycloak.platform.localhost/realms/aml (as in the tokens)
+  ACCESS_CONSOLE_SESSION_KEY_FILE                    the key that signs the session cookie
+  ACCESS_CONSOLE_COOKIE_SECURE                       default true (false only for a local http test)
+  ACCESS_CONSOLE_OPA_URL                             the OPA that the access check asks: http://opa.aml.svc:8181
 """
 
 from __future__ import annotations
@@ -88,6 +93,44 @@ def bootstrap(store: Store, seed_file: Path | None, stop: threading.Event, every
         stop.wait(every)
 
 
+def _ask_opa(opa_url: str):
+    import urllib.request
+
+    def ask(principal: str, privilege: str, resource: dict) -> bool | None:
+        body = {"input": {"principal": {"id": "access-check", "email": principal}, "privilege": privilege,
+                          "resource": resource}}
+        request = urllib.request.Request(f"{opa_url.rstrip('/')}/v1/data/aml/uc/decision", data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return json.loads(response.read()).get("result", {}).get("allow")
+        except OSError:
+            log.exception("access check: OPA did not answer")
+            return None
+    return ask
+
+
+def _ui_settings():
+    public = os.environ.get("ACCESS_CONSOLE_PUBLIC_URL")
+    if not public:
+        return None
+    from aml_access_console.web.oidc import Oidc, OidcConfig
+    from aml_access_console.web.ui import UiSettings
+
+    public = public.rstrip("/")
+    config = OidcConfig(
+        issuer=os.environ["ACCESS_CONSOLE_OIDC_ISSUER"].rstrip("/"),
+        internal_url=os.environ["ACCESS_CONSOLE_KEYCLOAK_URL"],
+        realm=os.environ.get("ACCESS_CONSOLE_KEYCLOAK_REALM", "aml"),
+        client_id=os.environ.get("ACCESS_CONSOLE_KEYCLOAK_CLIENT_ID", "access-console"),
+        client_secret=Path(os.environ["ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE"]).read_text().strip(),
+        redirect_uri=f"{public}/auth/callback", after_logout=f"{public}/ui")
+    return UiSettings(oidc=Oidc(config),
+                      session_key=Path(os.environ["ACCESS_CONSOLE_SESSION_KEY_FILE"]).read_text().strip(),
+                      cookie_secure=os.environ.get("ACCESS_CONSOLE_COOKIE_SECURE", "true").lower() != "false",
+                      ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")))
+
+
 def _serve(store: Store) -> None:
     import uvicorn
 
@@ -114,7 +157,7 @@ def _serve(store: Store) -> None:
 
     threading.Thread(target=bootstrap, daemon=True, args=(store, Path(seed) if seed else None, threading.Event()),
                      kwargs={"with_sources": bool(keycloak_url), "then": start_sync}).start()
-    app = create_app(store, key, token, sync_status=status)
+    app = create_app(store, key, token, sync_status=status, ui=_ui_settings())
     # No access log: OPA polls every few seconds; the app logs when it builds a new bundle.
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("ACCESS_CONSOLE_PORT", "8080")), access_log=False)
 

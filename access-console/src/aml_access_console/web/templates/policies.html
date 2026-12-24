@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Policies{% if live %} · v{{ live.version }}{% endif %}</h1>
+<form method="get" class="inline">
+  <label>Role<select name="role"><option value="">any</option>{% for r in roles %}<option {{ 'selected' if r == chosen.role }}>{{ r }}</option>{% endfor %}</select></label>
+  <label>Catalog<input name="catalog" value="{{ chosen.catalog }}" placeholder="aml_ibm"></label>
+  <label>Privilege<select name="privilege"><option value="">any</option>{% for p in privileges %}<option {{ 'selected' if p == chosen.privilege }}>{{ p }}</option>{% endfor %}</select></label>
+  <button type="submit">Filter</button>
+</form>
+<table>
+  <tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th></tr>
+  {% for g in grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No grant matches.</td></tr>{% endfor %}
+</table>
+<h2>Location grants</h2>
+<table><tr><th>Role</th><th>Locations</th><th>Privileges</th></tr>
+  {% for g in location_grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td></tr>{% endfor %}
+</table>
+<p class="muted">Read-only in phase 2; editing comes in phase 3 (doc 14 s14).</p>
+{% endblock %}

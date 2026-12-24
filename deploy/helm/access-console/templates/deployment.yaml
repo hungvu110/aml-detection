@@ -46,6 +46,13 @@ spec:
             - { name: ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE, value: /var/run/secrets/access-console/keycloak/client-secret }
             - { name: ACCESS_CONSOLE_SYNC_SECONDS, value: {{ .Values.keycloak.syncSeconds | quote }} }
             {{- end }}
+            {{- if .Values.ui.enabled }}
+            {{- if not .Values.keycloak.identitySync }}{{ fail "ui.enabled needs keycloak.identitySync (the client secret of access-console)" }}{{ end }}
+            - { name: ACCESS_CONSOLE_PUBLIC_URL, value: "https://{{ .Values.ui.host }}" }
+            - { name: ACCESS_CONSOLE_OIDC_ISSUER, value: {{ .Values.ui.oidcIssuer | quote }} }
+            - { name: ACCESS_CONSOLE_SESSION_KEY_FILE, value: /var/run/secrets/access-console/session/session-key }
+            - { name: ACCESS_CONSOLE_OPA_URL, value: {{ .Values.ui.opaUrl | quote }} }
+            {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }
           # Ready while it has a bundle to serve (from Postgres, or the last one built if Postgres is down).
@@ -71,6 +78,9 @@ spec:
             {{- if .Values.keycloak.identitySync }}
             - { name: keycloak, mountPath: /var/run/secrets/access-console/keycloak, readOnly: true }
             {{- end }}
+            {{- if .Values.ui.enabled }}
+            - { name: session, mountPath: /var/run/secrets/access-console/session, readOnly: true }
+            {{- end }}
       volumes:
         - name: signing-key
           secret: { secretName: {{ .Values.signingKeySecret }}, items: [{ key: private_key.pem, path: private_key.pem }] }
@@ -83,4 +93,8 @@ spec:
         {{- if .Values.keycloak.identitySync }}
         - name: keycloak
           secret: { secretName: {{ .Values.keycloak.clientSecret }}, items: [{ key: client-secret, path: client-secret }] }
+        {{- end }}
+        {{- if .Values.ui.enabled }}
+        - name: session
+          secret: { secretName: {{ .Values.ui.sessionSecret }}, items: [{ key: session-key, path: session-key }] }
         {{- end }}

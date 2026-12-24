@@ -81,4 +81,5 @@ exactly the listed client roles. No other client is touched.
 
 - `access-console` (doc 14 s7): its service account reads users, groups and clients (`view-users`, `query-groups` and
   `view-clients` of `realm-management`). It needs the client scope `kc-admin-api`, because Keycloak 26.8 accepts a token on its
-  admin API only with that audience.
+  admin API only with that audience. It also has a `groups` protocol mapper, plain group names in the ID token, which the sign-in of its pages
+  reads (`protocolMappers`; the provisioner creates or updates a mapper by name and never removes one).

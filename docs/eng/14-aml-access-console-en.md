@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **phase 1 built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`). Version 1 is the former `data.json`. Phases 2 to 5 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
+Status: **phases 1 and 2 built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the read-only pages are at https://access.aml.localhost (phase 2b, section 9). Phases 3 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
@@ -185,7 +185,9 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | History | Versions, who and why, the diff between any two, Rollback |
 | Decision audit | Decision logs, searchable by user, resource, result and time |
 
-The top bar always shows the live version and whether OPA has it ("OPA in sync, 3 s ago"), read from OPA's bundle status in the decision logs.
+The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA; the bundle status in the decision logs comes with phase 4.
+
+**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript; HTMX comes with the editor in phase 3. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
 
 ## 10. Rights inside the console and guards
 
@@ -218,7 +220,8 @@ Guards run on every draft. G1–G4 block Apply; G5 warns.
 
 ## 12. Security
 
-- Sign-in with Keycloak (OIDC, PKCE). Session cookie `HttpOnly`, `Secure`, `SameSite=Lax`; a CSRF token on every form. `Lax`, not `Strict`: the browser does not send a `Strict` cookie when Keycloak redirects back to the callback.
+- Sign-in with Keycloak (OIDC, PKCE). Session cookie `HttpOnly`, `Secure`, `SameSite=Lax`; a CSRF token on every form. The ID token is checked: RS256 signature from the realm's keys, issuer, audience, expiry and nonce. `next` after the sign-in accepts only a path of the console, so it cannot be an open redirect.
+- The Ingress opens only `/`, `/ui` and `/auth`. The bundle of OPA, `/metrics` and the probes have no route from outside the cluster. `Lax`, not `Strict`: the browser does not send a `Strict` cookie when Keycloak redirects back to the callback.
 - The console reads Keycloak with read-only roles and Unity Catalog with a read-only identity; it writes only to its own database and to `aml-audit`.
 - OPA authenticates to the console with a bearer token; the console checks it on the bundle and decision log endpoints.
 - Bundles are signed (RS256). Someone who can reach the console's port still cannot make OPA load a policy that the console did not sign.

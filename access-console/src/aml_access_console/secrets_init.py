@@ -8,6 +8,7 @@ is made once, in the cluster, and never passes through Git or a laptop. Nothing 
   OPA token     token             the bearer token OPA sends for the bundle
   database      password          the password of the role aml_access; the Postgres provisioner Job reads it
   Keycloak      client-secret     the secret of the client access-console; the Keycloak provisioner Job reads it
+  session       session-key       signs the session cookie of the pages
 
 The Job's ServiceAccount may only get and patch these Secrets (no create, no list).
 """
@@ -91,6 +92,7 @@ class Names:
     opa_token: str = "access-console-opa-token"
     db_password: str = "access-console-db"
     keycloak_client: str = "access-console-keycloak"
+    session_key: str = "access-console-session"
 
 
 def ensure(api: SecretApi, namespace: str, names: Names = Names()) -> list[str]:
@@ -101,6 +103,7 @@ def ensure(api: SecretApi, namespace: str, names: Names = Names()) -> list[str]:
         (names.opa_token, "token", new_token),
         (names.db_password, "password", new_password),
         (names.keycloak_client, "client-secret", new_password),
+        (names.session_key, "session-key", new_token),
     ]
     for secret, key, make in generated:
         if not api.get(namespace, secret).get(key):

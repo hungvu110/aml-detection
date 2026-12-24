@@ -44,6 +44,18 @@ keycloak:
     namespace: platform
     serviceAccount: keycloak-provisioner
 
+# The pages (doc 14 s9): signed in with Keycloak as the client access-console (its standard flow and the groups claim come
+# from the Keycloak chart's provisioner); only grp_admin and grp_auditor get in. The Ingress opens /, /ui and /auth only:
+# /bundles, /metrics and /healthz stay inside the cluster.
+ui:
+  enabled: true
+  host: access.aml.localhost
+  className: traefik
+  tlsSecret: aml-local-tls                        # the wildcard *.aml.localhost of deploy/scripts/create-tls.sh
+  oidcIssuer: https://keycloak.platform.localhost/realms/aml   # as in the tokens, and as the browser reaches it
+  opaUrl: http://opa.aml.svc:8181                 # the access check asks this OPA the question of Unity Catalog
+  sessionSecret: access-console-session           # key `session-key`, made by the secrets Job
+
 # Version 1 comes from data.json of the ConfigMap opa-policy (deploy/helm/opa), when the console has no version yet.
 seedConfigMap: opa-policy
 

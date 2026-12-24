@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>No access</h1>
+<p>You are signed in{% if user %} as {{ user.name }}{% endif %}, but only the groups <code>grp_admin</code> and <code>grp_auditor</code> may use the console (doc 14 s10).</p>
+<p><a href="/auth/logout">Sign out</a></p>
+{% endblock %}

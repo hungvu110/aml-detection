@@ -1,0 +1,190 @@
+"""The read-only pages of the console (doc 14 s9, phase 2b) and their sign-in with Keycloak.
+
+/ui            overview: the live version, the revision served, when OPA last pulled, the Keycloak sync
+/ui/users      each role: its source in Keycloak and its members; the groups no role reads; Sync now (admins)
+/ui/policies   the grants and location grants of the live version, with filters
+/ui/history    the versions and the events (import, sync), and the diff between two versions
+/ui/check      ask the real OPA: may this user do this on that resource
+/auth/login, /auth/callback, /auth/logout
+
+Only grp_admin and grp_auditor get in (doc 14 s10); the others get 403 after signing in. Every page is read-only; the only
+POST, Sync now, needs an admin and the session's CSRF token, and changes no policy.
+"""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from aml_access_console.web import views
+from aml_access_console.web.oidc import Oidc, SignInError, new_login
+
+TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+SESSION_HOURS = 8
+PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_METADATA", "CREATE_TABLE",
+              "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
+
+
+@dataclass
+class UiSettings:
+    oidc: Oidc
+    session_key: str
+    cookie_secure: bool
+    ask_opa: Callable[[str, str, dict], bool | None]   # (e-mail, privilege, resource) -> allow, or None if OPA fails
+
+
+def _local(path: str | None) -> str:
+    """Only a path of the console's pages: never an absolute URL (no open redirect)."""
+    return path if path and path.startswith("/ui") and "//" not in path and "\\" not in path else "/ui"
+
+
+def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) -> None:
+    app.add_middleware(SessionMiddleware, secret_key=settings.session_key, session_cookie="aml_access_console",
+                       max_age=SESSION_HOURS * 3600, same_site="lax", https_only=settings.cookie_secure)
+    oidc = settings.oidc
+
+    def render(request: Request, name: str, user: dict, **context) -> HTMLResponse:
+        current = cache.get()  # the revision served now, built if OPA has not asked yet
+        banner = {
+            "revision": current.revision if current else "none",
+            "opa_age": views.age(time.time() - metrics.last_request) if metrics.last_request else "never",
+            "opa_ok": bool(metrics.last_request) and time.time() - metrics.last_request < 60,
+        }
+        return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name, **context})
+
+    def signed_in(request: Request) -> dict | Response:
+        user = request.session.get("user")
+        if not user or user.get("expires", 0) < time.time():
+            request.session.pop("user", None)
+            return RedirectResponse(f"/auth/login?next={request.url.path}", status_code=303)
+        if user.get("role") is None:
+            return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
+        return user
+
+    @app.get("/", include_in_schema=False)
+    def root() -> Response:
+        return RedirectResponse("/ui", status_code=303)
+
+    @app.get("/auth/login")
+    def login(request: Request, next: str = "/ui") -> Response:
+        attempt = new_login()
+        request.session["login"] = {**attempt, "next": _local(next)}
+        return RedirectResponse(oidc.authorize_url(attempt), status_code=303)
+
+    @app.get("/auth/callback")
+    def callback(request: Request, code: str = "", state: str = "", error: str = "") -> Response:
+        attempt = request.session.pop("login", None)
+        if error or not attempt or not code or not hmac.compare_digest(state, attempt.get("state", "")):
+            return TEMPLATES.TemplateResponse(request, "error.html", {"user": None, "message":
+                                              "The sign-in did not come back as expected. Start it again."},
+                                              status_code=400)
+        try:
+            claims, id_token = oidc.finish(code, attempt)
+        except SignInError as failure:
+            return TEMPLATES.TemplateResponse(request, "error.html", {"user": None, "message": str(failure)},
+                                              status_code=400)
+        groups = sorted(g.lstrip("/") for g in claims.get("groups", []))
+        request.session["user"] = {
+            "email": claims.get("email", ""), "name": claims.get("preferred_username", claims["sub"]), "groups": groups,
+            "role": views.console_role(groups), "expires": min(claims["exp"], time.time() + SESSION_HOURS * 3600),
+            "csrf": secrets.token_urlsafe(24), "id_token": id_token,
+        }
+        return RedirectResponse(attempt["next"], status_code=303)
+
+    @app.get("/auth/logout")
+    def logout(request: Request) -> Response:
+        id_token = (request.session.get("user") or {}).get("id_token")
+        request.session.clear()
+        return RedirectResponse(oidc.logout_url(id_token), status_code=303)
+
+    @app.get("/ui", response_class=HTMLResponse)
+    def overview(request: Request) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        live = store.live()
+        snapshot = store.latest_snapshot()
+        sync = None
+        if status is not None:
+            sync = {"last_success": views.age(time.time() - status.last_success) if status.last_success else "never",
+                    "errors": status.errors_total, "flags": status.flags, "last_error": status.last_error,
+                    "changes": status.changes_total}
+        return render(request, "overview.html", user, live=live, snapshot=snapshot, sync=sync)
+
+    @app.get("/ui/users", response_class=HTMLResponse)
+    def users(request: Request) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        live = store.live()
+        snapshot = store.latest_snapshot()
+        rows = []
+        for role, written in sorted((live.content.roles if live else {}).items()):
+            source = (live.content.role_sources or {}).get(role) if live else None
+            members = snapshot.membership.get(role, written) if snapshot and source else written
+            rows.append({"role": role, "source": source, "members": members, "from_keycloak": bool(snapshot and source)})
+        return render(request, "users.html", user, rows=rows, snapshot=snapshot,
+                      flags=status.flags if status else [], unmapped=status.unmapped_groups if status else [],
+                      sync_enabled=status is not None)
+
+    @app.post("/ui/sync")
+    def sync_now(request: Request, csrf: str = Form("")) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        if user["role"] != "admin" or not hmac.compare_digest(csrf, user.get("csrf", "")) or status is None:
+            return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
+        status.wake.set()
+        return RedirectResponse("/ui/users?synced=1", status_code=303)
+
+    @app.get("/ui/policies", response_class=HTMLResponse)
+    def policies(request: Request, role: str = "", catalog: str = "", privilege: str = "") -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        live = store.live()
+        grants = views.filter_grants(live.content, role, catalog, privilege) if live else []
+        location_grants = live.content.to_data()["location_grants"] if live else []
+        roles = sorted(live.content.roles) if live else []
+        return render(request, "policies.html", user, live=live, grants=grants, location_grants=location_grants,
+                      roles=roles, privileges=PRIVILEGES, chosen={"role": role, "catalog": catalog, "privilege": privilege})
+
+    @app.get("/ui/history", response_class=HTMLResponse)
+    def history(request: Request, a: int = 0, b: int = 0) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        versions = store.list_versions(50)
+        diff = None
+        if a and b:
+            old, new = store.get_version(a), store.get_version(b)
+            if old and new:
+                diff = {"a": a, "b": b, **views.diff_versions(old.content, new.content)}
+        return render(request, "history.html", user, versions=versions, events=store.list_events(100), diff=diff)
+
+    @app.get("/ui/check", response_class=HTMLResponse)
+    def check(request: Request, principal: str = "", privilege: str = "SELECT", catalog: str = "", schema: str = "",
+              table: str = "", location: str = "", metastore: bool = False) -> Response:
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        answer, problem = None, ""
+        if principal:
+            try:
+                answer = settings.ask_opa(principal, privilege, views.resource(catalog, schema, table, location, metastore))
+                if answer is None:
+                    problem = "OPA did not answer."
+            except ValueError as error:
+                problem = str(error)
+        asked = {"principal": principal, "privilege": privilege, "catalog": catalog, "schema": schema, "table": table,
+                 "location": location, "metastore": metastore}
+        return render(request, "check.html", user, asked=asked, answer=answer, problem=problem, privileges=PRIVILEGES)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Users &amp; groups</h1>
+{% if sync_enabled and user.role == 'admin' %}
+<form method="post" action="/ui/sync" class="inline"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+  <button type="submit">Sync now</button><span class="muted">reads Keycloak at once instead of within 60 s</span></form>
+{% endif %}
+{% for f in flags %}<div class="flag">{{ f }}</div>{% endfor %}
+<table>
+  <tr><th>Role</th><th>Source in Keycloak</th><th>Members</th></tr>
+  {% for r in rows %}
+  <tr><td><b>{{ r.role }}</b></td>
+      <td>{% if r.source and r.source.group %}group <code>{{ r.source.group }}</code>{% elif r.source %}client <code>{{ r.source.client }}</code>{% else %}<span class="muted">none: written in the version</span>{% endif %}</td>
+      <td class="mono">{{ r.members | join(', ') if r.members else '—' }}</td></tr>
+  {% endfor %}
+</table>
+<p class="muted">{% if snapshot %}Members from snapshot {{ snapshot.seq }} ({{ snapshot.at.strftime('%Y-%m-%d %H:%M UTC') }}).{% else %}No snapshot yet: members as written in the version.{% endif %}</p>
+{% if unmapped %}<h2>Groups that no role reads</h2><p>{% for g in unmapped %}<code>{{ g }}</code> {% endfor %}</p>{% endif %}
+{% endblock %}

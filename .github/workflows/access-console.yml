@@ -50,4 +50,4 @@ jobs:
       - name: End to end with a real Keycloak (database aml_access_kc)
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE aml_access_kc"
-          PGDATABASE=aml_access_kc uv run --package aml-access-console python -u access-console/e2e/keycloak_e2e.py
+          PGDATABASE=aml_access_kc uv run --package aml-access-console --extra dev python -u access-console/e2e/keycloak_e2e.py

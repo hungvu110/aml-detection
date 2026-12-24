@@ -20,6 +20,9 @@ class FakeDirectory:
             raise KeycloakError("connection refused")
         return None if group not in self.groups else list(self.groups[group])
 
+    def group_names(self):
+        return sorted(self.groups) + ["grp_unused"]
+
     def service_account(self, client_id):
         if self.down:
             raise KeycloakError("connection refused")
@@ -123,15 +126,39 @@ def test_the_loop_counts_an_unreachable_keycloak_and_keeps_going(seeded, seed):
     directory.down = True
     status, stop = sync.SyncStatus(), threading.Event()
     calls = {"n": 0}
-    real = stop.wait
 
     def wait(seconds):
         calls["n"] += 1
         if calls["n"] >= 2:
             stop.set()
-        return real(0)
+        return False
 
-    stop.wait = wait
+    status.wake.wait = wait
     sync.run(seeded, directory, status, stop, every=0)
     assert status.errors_total == 2 and "connection refused" in status.last_error
     assert seeded.snapshots == []
+
+
+def test_groups_that_no_role_reads_are_listed(seeded, seed):
+    status = sync.SyncStatus()
+    sync.sync_once(seeded, FakeDirectory(seed["roles"]), status)
+    assert status.unmapped_groups == ["grp_unused"]
+
+
+def test_sync_now_wakes_the_loop_at_once(seeded, seed):
+    import threading
+    import time
+
+    status, stop = sync.SyncStatus(), threading.Event()
+    directory = FakeDirectory(seed["roles"])
+    worker = threading.Thread(target=sync.run, args=(seeded, directory, status, stop, 3600), daemon=True)
+    worker.start()
+    time.sleep(0.3)
+    directory.groups["grp_analyst"].append({"username": "analyst3", "email": "analyst3@aml.local", "enabled": True})
+    status.wake.set()
+    deadline = time.time() + 5
+    while len(seeded.snapshots) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    stop.set()
+    status.wake.set()
+    assert len(seeded.snapshots) == 2

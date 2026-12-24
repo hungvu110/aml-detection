@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Access check</h1>
+<p class="muted">Asks the real OPA the question Unity Catalog asks (POST /v1/data/aml/uc/decision), with the bundle it has now.</p>
+<form method="get" class="inline">
+  <label>User e-mail<input name="principal" value="{{ asked.principal }}" placeholder="analyst1@aml.local" required></label>
+  <label>Privilege<select name="privilege">{% for p in privileges %}<option {{ 'selected' if p == asked.privilege }}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Catalog<input name="catalog" value="{{ asked.catalog }}" placeholder="aml_ibm"></label>
+  <label>Schema<input name="schema" value="{{ asked.schema }}" placeholder="silver"></label>
+  <label>Table<input name="table" value="{{ asked.table }}" placeholder="transaction"></label>
+  <label>or location<input name="location" value="{{ asked.location }}" placeholder="aml-lake"></label>
+  <button type="submit">Ask OPA</button>
+</form>
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+{% if answer is not none %}
+<div class="card"><span class="{{ 'ok' if answer else 'no' }}">{{ 'ALLOWED' if answer else 'DENIED' }}</span> ·
+  {{ asked.principal }} · {{ asked.privilege }} · {{ asked.location or ([asked.catalog, asked.schema, asked.table] | select | join('.')) }} · {{ banner.revision }}</div>
+{% endif %}
+{% endblock %}
