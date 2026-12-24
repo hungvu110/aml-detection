@@ -1,6 +1,6 @@
 # AML Access Console — giao diện quản trị chính sách cho OPA
 
-Trạng thái: **đã xây xong phase 1 và 2** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`); phiên bản 1 chính là `data.json` trước đây. Thành viên của mỗi role lấy từ Keycloak (phase 2a, phần 7), và các trang chỉ đọc ở https://access.aml.localhost (phase 2b, phần 9). Phase 3 tới 8 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
+Trạng thái: **đã xây xong phase 1, 2, 3a và 3b** (24/12/2026). Console (`access-console/`) giữ các phiên bản trong Postgres, và OPA lấy `roles`, `grants`, `location_grants` từ bundle có chữ ký của nó (`bundle.enabled` trong `deploy/values/opa/values.yaml`); phiên bản 1 chính là `data.json` trước đây. Thành viên của mỗi role lấy từ Keycloak (phase 2a, phần 7), và các trang ở https://access.aml.localhost (phase 2b, phần 9). Deny và grant có thời hạn nằm trong Rego (phase 3a, phần 16), và admin sửa policy ngay trên console (phase 3b, phần 6 và 10). Trang Resource (phase 3c) và phase 4 tới 8 vẫn là thiết kế. Phần 13 liệt kê những gì đổi trong repo và trong các tài liệu khác, phần 15 là những gì đã quyết định và đã kiểm chứng.
 
 OPA không có giao diện quản trị. Hiện nay các quyền mà nó quyết định (ai được dùng catalog, schema, bảng nào trong Unity Catalog) nằm trong một file JSON sửa tay, và đến được OPA qua pull request. Tài liệu này thiết kế một console web nhỏ theo tinh thần Apache Ranger admin: người có thẩm quyền sửa một quyền và nó có hiệu lực sau vài giây, không cần pull request, mọi thay đổi đều có phiên bản và audit. User, group và client lấy từ Keycloak.
 
@@ -101,7 +101,9 @@ Vì sao console phục vụ bundle thay vì ghi vào OPA: API của OPA vẫn đ
 9. Câu hỏi tiếp theo của Unity Catalog được quyết định bằng phiên bản 42.
 10. Decision log của câu hỏi đó mang revision bundle `v42`.
 
-**Rollback** là Apply lại một phiên bản cũ; nó thành phiên bản 43, không có gì bị xóa. **Nhanh hơn 5 giây:** OPA hỗ trợ long polling cho bundle (`long_polling_timeout_seconds`); console có thể thêm sau để đưa độ trễ xuống dưới một giây.
+**Đã xây ở phase 3b.** Bản nháp là một dòng cho mỗi admin trong `policy_draft` (phần 8): còn nguyên sau khi khởi động lại và không bao giờ tới OPA. Bước 2 chạy binary `opa` chính thức, chép vào image của console từ `openpolicyagent/opa:1.23.2-static`, cùng bản OPA với cụm. Nó chạy `golden_test.rego` (có trong image) trên `uc.rego` và `bootstrap.json` của ConfigMap `opa-policy`, mount ở `/policy`, cùng dữ liệu của bản nháp. Các câu hỏi nêu tên các principal kiểm thử của `data.json`, nên được hỏi với thành viên ghi trong phiên bản, không phải thành viên đọc từ Keycloak: một principal vắng khỏi group sẽ làm câu "không được" qua một cách vô nghĩa. Câu hỏi được hỏi lúc này và lại ở mỗi `valid_from`, `valid_until` sắp tới của bản nháp, nên một grant bắt đầu từ ngày mai được kiểm ngay hôm nay. Nếu thiếu binary hoặc các file đó thì Apply bị từ chối. Các kiểm tra chạy lại khi bấm Apply, và Apply chỉ nhận đúng bản nháp mà trang đã hiện (SHA-256 của nó nằm trong form): một lần sửa ở tab khác xen vào giữa sẽ bị từ chối. Ngày phải theo RFC 3339 chặt (`2027-01-31T00:00:00+07:00`), dạng mà OPA đọc được; một ngày OPA không đọc được sẽ tạo ra grant không bao giờ hết hạn. Sự kiện của lần Apply giữ lý do, kết quả câu hỏi mẫu ("38/38"), cờ G5 và các dòng tác động. Khi Conflict, console nêu phiên bản và admin đã Apply trước.
+
+**Rollback** là Apply lại một phiên bản cũ; nó thành phiên bản 43, không có gì bị xóa. Trên console là Lịch sử → "Restore into a draft". Bản nháp lấy grant, location grant và deny của phiên bản cũ, nhưng giữ role và role source của bản live, vì hai thứ đó lấy từ Keycloak. Sau đó bản nháp đi qua đúng các kiểm tra và Apply như thường. **Nhanh hơn 5 giây:** OPA hỗ trợ long polling cho bundle (`long_polling_timeout_seconds`); console có thể thêm sau để đưa độ trễ xuống dưới một giây.
 
 ## 7. Danh tính từ Keycloak
 
@@ -133,6 +135,7 @@ Database `aml_access`, thuộc role Postgres riêng của console:
 | `policy_version` | `version` (số nguyên tăng dần), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: role, grant, location grant), `content_sha256`. Trigger từ chối UPDATE, DELETE và TRUNCATE (đã xây ở phase 1) |
 | `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện. Cũng chỉ ghi thêm (đã xây ở phase 1) |
 | `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → email), `flags`, `membership_sha256`: mỗi lần thành viên đọc từ Keycloak thay đổi thì có một dòng. Chỉ ghi thêm (đã xây ở phase 2a) |
+| `policy_draft` | `editor` (email của admin, khóa chính), `based_on`, `content` (JSONB), `updated_at`: mỗi admin một bản nháp, thay ở mỗi lần sửa, bị xóa khi Apply hoặc Discard. Không chỉ-ghi-thêm: bản nháp không phải policy (đã xây ở phase 3b) |
 | `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn) |
 
 Bundle là một file tar gồm một `data.json` và một `.manifest`:
@@ -187,7 +190,9 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 
 Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle; trạng thái bundle trong decision log sẽ có ở phase 4.
 
-**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript; HTMX sẽ có cùng trình sửa ở phase 3. Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
+**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript; Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
+
+**Đã xây ở phase 3b:** trang Draft (chỉ admin) liệt kê grant, location grant và deny của bản nháp, mỗi dòng có sửa và gỡ, kèm form thêm cho từng loại. Một ngày trơn trong form nghĩa là nửa đêm giờ Hà Nội (`+07:00`). Sau đó trang hiện diff với bản live, tác động, kết quả câu hỏi mẫu, các guard, và nút Apply kèm lý do. Trang Chính sách liệt kê thêm deny và các grant có thời hạn sắp hết trong 7 ngày hoặc đã hết; Lịch sử có "Restore into a draft". Các trang vẫn không cần JavaScript (form POST thường, kèm token CSRF của phiên), nên không cần HTMX. Kiểm tra quyền chỉ hỏi OPA đang chạy; hỏi trên một bản nháp để sau. Trong CI, `admin1` dùng các form này để thêm SELECT trên `aml_labels` cho `svc-eval`, với Keycloak và OPA thật. Apply tạo v3, OPA cho phép, còn grant cho chính role của `admin1` bị từ chối.
 
 ## 10. Quyền bên trong console và các guard
 
@@ -197,15 +202,15 @@ Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần 
 | `grp_auditor` | Xem mọi trang; không tạo bản nháp, không Apply |
 | Người khác | Không gì cả (403 sau khi đăng nhập) |
 
-Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G5 chỉ cảnh báo.
+Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đánh dấu xác nhận. Đã xây ở phase 3b (`access-console/src/aml_access_console/web/checks.py`); mỗi guard có một kiểm thử âm trong `tests/test_checks.py` và `tests/test_editor.py`.
 
 | # | Guard | Làm gì |
 |---|---|---|
 | G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, `deploy/helm/opa/tests/golden.json` (38 câu từ phase 3a, CI kiểm bằng `golden_test.rego`) (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
-| G2 | Khóa danh tính máy | Từ chối bản nháp gỡ một quyền mà danh tính `svc-*` đã dùng trong 7 ngày qua (theo decision log), trừ khi admin xác nhận job không còn cần |
-| G3 | Tự cấp quyền | Admin không được thêm quyền cho role mà chính mình thuộc về; phải để admin khác làm (tách nhiệm vụ, tài liệu 06 P3) |
-| G4 | Admin khẩn cấp | Không sửa được `bootstrap_admin` từ console |
-| G5 | Nhãn niêm phong | Thay đổi chạm tới `aml_labels` hoặc holdout hiện cảnh báo đỏ, bắt buộc ghi lý do và gửi cảnh báo cho auditor (Alertmanager → Telegram, tài liệu 13); vẫn có hiệu lực ngay |
+| G2 | Khóa danh tính máy | Từ chối bản nháp gỡ một quyền mà danh tính `svc-*` đã dùng trong 7 ngày qua (theo decision log), trừ khi admin xác nhận job không còn cần. Trước khi có decision log ở phase 4, nó đòi xác nhận cho mọi quyền mà một danh tính `svc-*` bị mất |
+| G3 | Tự cấp quyền | Admin không được thêm quyền cho role mà chính mình thuộc về; phải để admin khác làm (tách nhiệm vụ, tài liệu 06 P3). Tương tự với việc thêm role của mình vào ngoại lệ của một deny, hay sửa hoặc gỡ một deny có nêu role của mình. Deny cho `*` không tính, nếu không thì không admin nào gỡ được nó |
+| G4 | Admin khẩn cấp | Không sửa được `bootstrap_admin` từ console. Các deny cố định cũng vậy: cả hai nằm trong Git, và console từ chối nội dung có chứa chúng |
+| G5 | Nhãn niêm phong | Thay đổi chạm tới `aml_labels` hoặc holdout hiện cảnh báo đỏ, bắt buộc ghi lý do và gửi cảnh báo cho auditor (Alertmanager → Telegram, tài liệu 13); vẫn có hiệu lực ngay. Đã xây: ô xác nhận, bộ đếm `access_console_sensitive_changes_total` và alert `AccessConsoleSensitiveChange` |
 
 ## 11. Các tình huống hỏng
 
@@ -251,6 +256,8 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 | 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |
 | 8 (tùy chọn) | Delegated admin theo catalog, thuộc tính user từ Keycloak trong row filter, xuất bản sao mỗi đêm (16.6) | Delegated admin chỉ sửa được catalog của mình |
 
+Phase 3 đi ba pull request. 3a gồm deny, deny cố định và ngày hiệu lực trong Rego. 3b gồm trình sửa, các kiểm tra, Apply, Restore và các guard. 3c, còn phải làm, gồm trang Resource, cần một danh tính đọc Unity Catalog.
+
 ## 15. Quyết định và câu hỏi còn mở
 
 Chủ dự án đã quyết định ngày 24/12/2026:
@@ -295,7 +302,7 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 | `bronze` | SELECT và MODIFY trên `aml_ibm.bronze`, `aml_amlgentex.bronze` | mọi người | `svc-pipeline` (bronze chứa nhãn, mục 2.3) |
 | `investigator` | mọi quyền trên mọi catalog | `investigator` | không (P7) |
 
-`labels-write` lấy đi quyền MODIFY trên `aml_labels` mà phiên bản 1 đã cấp cho `svc-eval`; ma trận của tài liệu 06 (mục 4.2) chỉ cho nó quyền R trên nhãn, và hiện chưa có job nào chạy bằng `svc-eval`. Quyền SELECT nhãn của nó là một grant cần thêm trên console (phase 3b).
+`labels-write` lấy đi quyền MODIFY trên `aml_labels` mà phiên bản 1 đã cấp cho `svc-eval`; ma trận của tài liệu 06 (mục 4.2) chỉ cho nó quyền R trên nhãn, và hiện chưa có job nào chạy bằng `svc-eval`. Quyền SELECT nhãn của nó là một grant cần thêm trên console: thay đổi thật đầu tiên làm bằng trình sửa của phase 3b.
 
 ### 16.2 Grant có thời hạn (phase 3)
 
@@ -303,7 +310,7 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 - Dùng điển hình: auditor hoặc validator được cấp quyền trong 7 ngày, bắt buộc ghi lý do.
 - Console hiện các grant sắp hết hạn trong 7 ngày. Một kiểm tra hằng ngày cảnh báo các grant đã hết hạn mà vẫn còn trong danh sách, để có người gỡ chúng ở một phiên bản mới.
 
-**Đã xây ở phase 3a:** `valid_from` và `valid_until` trên grant và location grant, theo RFC 3339 có múi giờ, được console kiểm tra và Rego đọc bằng `time.parse_rfc3339_ns`. Danh sách grant sắp hết hạn và kiểm tra hằng ngày làm cùng trình sửa (phase 3b).
+**Đã xây ở phase 3a:** `valid_from` và `valid_until` trên grant và location grant, theo RFC 3339 có múi giờ, được console kiểm tra và Rego đọc bằng `time.parse_rfc3339_ns`. **Đã xây ở phase 3b:** trang Chính sách và trang Draft liệt kê các grant có thời hạn sắp hết trong 7 ngày và những grant đã hết. Hai gauge `access_console_grants_ending_soon` và `access_console_grants_ended` cấp cho alert `AccessConsoleGrantsEnded`, alert này bắn khi một grant đã hết hạn vẫn còn trong danh sách sau 24 giờ.
 
 ### 16.3 Policy theo phân loại (phase 5)
 

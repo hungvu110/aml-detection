@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_diff.html" import show, where, dates %}
+{% block body %}
+<h1>Draft{% if draft %} · based on v{{ draft.based_on }}{% endif %}</h1>
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+{% if not draft %}
+  <p>You have no draft. A draft is a copy of the live version that only you see; OPA gets nothing until you Apply it.</p>
+  {% if live %}<form method="post" action="/ui/draft/open"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Start a draft from v{{ live.version }}</button></form>{% endif %}
+{% else %}
+  {% if stale %}<div class="flag">v{{ live.version }} was applied after you started from v{{ draft.based_on }}: Apply will be refused. Discard this draft and start again.</div>{% endif %}
+
+  <div class="card"><h2>Changes against v{{ live.version if live else '—' }}</h2>
+    {% if checks %}{{ show(checks.diff) }}{% endif %}
+  </div>
+
+  {% if checks and checks.changed %}
+  <div class="card"><h2>Checks</h2>
+    {% for line in checks.impact %}<div>• {{ line }}</div>{% endfor %}
+    <div style="margin-top:8px">{% if checks.golden_total %}Golden questions: <span class="{{ 'no' if checks.golden_wrong else 'ok' }}">{{ checks.golden_total - checks.golden_wrong | length }}/{{ checks.golden_total }} keep their answer</span>{% endif %}</div>
+    {% for line in checks.blocked %}<div class="flag">⛔ {{ line }}</div>{% endfor %}
+    {% for line in checks.warnings %}<div class="flag"><b>{{ line }}</b></div>{% endfor %}
+    {% for line in checks.needs_confirmation %}<div class="flag">{{ line }}</div>{% endfor %}
+    <form method="post" action="/ui/draft/apply" style="margin-top:10px">
+      <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="draft_sha" value="{{ draft.content.sha256() }}">
+      <label>Why (kept with the version; the auditor reads it)<textarea name="reason" rows="2" cols="80" required minlength="10"></textarea></label>
+      {% if checks.needs_confirmation %}<label style="flex-direction:row"><input type="checkbox" name="confirm" value="true"> I checked that these machine identities no longer need what they lose</label>{% endif %}
+      {% if checks.sensitive %}<label style="flex-direction:row"><input type="checkbox" name="confirm_labels" value="true"> I know this touches the sealed labels (aml_labels)</label>{% endif %}
+      <button {{ 'disabled' if checks.blocked or stale }}>Apply as v{{ (live.version + 1) if live else 1 }}</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if ending and (ending.soon or ending.ended) %}
+  <div class="card"><h2>Dated grants</h2>
+    {% for g in ending.soon %}<div>ends soon: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} until {{ g.valid_until }}</div>{% endfor %}
+    {% for g in ending.ended %}<div class="muted">ended: {{ g.role }} · {{ where(g) }} · {{ g.privileges | join(', ') }} on {{ g.valid_until }} (OPA ignores it; remove it)</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% macro buttons(kind, row) %}
+    <a href="/ui/draft?edit={{ row.id }}#form-{{ kind }}">edit</a>
+    <form method="post" action="/ui/draft/{{ kind }}" style="display:inline"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="replace" value="{{ row.id }}"><button style="padding:2px 8px;background:#b23b2e">remove</button></form>
+  {% endmacro %}
+  {% macro privilege_boxes(chosen, star=false) %}
+    <span style="display:flex;flex-wrap:wrap;gap:6px">{% if star %}<label style="flex-direction:row"><input type="checkbox" name="privileges" value="*" {{ 'checked' if '*' in chosen }}> * (all)</label>{% endif %}
+    {% for p in privileges %}<label style="flex-direction:row"><input type="checkbox" name="privileges" value="{{ p }}" {{ 'checked' if p in chosen }}> {{ p }}</label>{% endfor %}</span>
+  {% endmacro %}
+  {% set e = editing or {} %}
+
+  <h2 id="form-grants">Grants</h2>
+  <table><tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th>Dates</th><th></th></tr>
+    {% for g in rows.grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('grants', g) }}</td></tr>{% endfor %}
+  </table>
+  {% set g = e if e.kind == 'grants' else {} %}
+  <form method="post" action="/ui/draft/grants" class="inline card">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="save">
+    {% if g %}<input type="hidden" name="replace" value="{{ g.id }}"><b>Editing a grant</b>{% else %}<b>Add a grant</b>{% endif %}
+    <label>Role<select name="role">{% for r in roles %}<option {{ 'selected' if r == g.role }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Catalogs<input name="catalogs" value="{{ (g.catalogs or []) | join(', ') }}" placeholder="aml_ibm, aml_amlgentex" required></label>
+    <label>Schema<input name="schema" value="{{ g.schema or '*' }}" size="10"></label>
+    <label>Privileges{{ privilege_boxes(g.privileges or []) }}</label>
+    <label>Valid from<input name="valid_from" value="{{ g.valid_from or '' }}" placeholder="2027-01-01"></label>
+    <label>Valid until<input name="valid_until" value="{{ g.valid_until or '' }}" placeholder="2027-01-31"></label>
+    <button>{{ 'Save' if g else 'Add' }}</button>{% if g %} <a href="/ui/draft">cancel</a>{% endif %}
+  </form>
+
+  <h2 id="form-location_grants">Location grants</h2>
+  <table><tr><th>Role</th><th>Locations</th><th>Privileges</th><th>Dates</th><th></th></tr>
+    {% for g in rows.location_grants %}<tr><td>{{ g.role }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('location_grants', g) }}</td></tr>{% endfor %}
+  </table>
+  {% set g = e if e.kind == 'location_grants' else {} %}
+  <form method="post" action="/ui/draft/location_grants" class="inline card">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="save">
+    {% if g %}<input type="hidden" name="replace" value="{{ g.id }}"><b>Editing a location grant</b>{% else %}<b>Add a location grant</b>{% endif %}
+    <label>Role<select name="role">{% for r in roles %}<option {{ 'selected' if r == g.role }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Locations (buckets)<input name="locations" value="{{ (g.locations or []) | join(', ') }}" placeholder="aml-ibm" required></label>
+    <label>Privileges{{ privilege_boxes(g.privileges or []) }}</label>
+    <label>Valid from<input name="valid_from" value="{{ g.valid_from or '' }}" placeholder="2027-01-01"></label>
+    <label>Valid until<input name="valid_until" value="{{ g.valid_until or '' }}" placeholder="2027-01-31"></label>
+    <button>{{ 'Save' if g else 'Add' }}</button>{% if g %} <a href="/ui/draft">cancel</a>{% endif %}
+  </form>
+
+  <h2 id="form-denies">Denies</h2>
+  <p class="muted">A deny beats every grant. The fixed denies of doc 06 (labels, bronze, investigator) stay in Git and are not listed here.</p>
+  <table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th></th></tr>
+    {% for d in rows.denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}</td><td class="mono">{{ d.privileges | join(', ') }}</td><td>{{ buttons('denies', d) }}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}
+  </table>
+  {% set d = e if e.kind == 'denies' else {} %}
+  <form method="post" action="/ui/draft/denies" class="inline card">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="save">
+    {% if d %}<input type="hidden" name="replace" value="{{ d.id }}"><b>Editing a deny</b>{% else %}<b>Add a deny</b>{% endif %}
+    <label>Name<input name="name" value="{{ d.name or '' }}" placeholder="no-gold-for-interns" required></label>
+    <label>Why<input name="why" value="{{ d.why or '' }}" size="30"></label>
+    <label>Roles<select name="roles" multiple size="5"><option value="*" {{ 'selected' if '*' in (d.roles or []) }}>* (everyone)</option>{% for r in roles %}<option {{ 'selected' if r in (d.roles or []) }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Except roles<select name="except_roles" multiple size="5">{% for r in roles %}<option {{ 'selected' if r in (d.except_roles or []) }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Catalogs<input name="catalogs" value="{{ (d.catalogs or []) | join(', ') }}" placeholder="aml_ibm" required></label>
+    <label>Schema<input name="schema" value="{{ d.schema or '*' }}" size="10"></label>
+    <label>Privileges{{ privilege_boxes(d.privileges or [], star=true) }}</label>
+    <button>{{ 'Save' if d else 'Add' }}</button>{% if d %} <a href="/ui/draft">cancel</a>{% endif %}
+  </form>
+
+  <form method="post" action="/ui/draft/discard" style="margin-top:18px"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button style="background:#666">Discard the draft</button></form>
+{% endif %}
+{% endblock %}

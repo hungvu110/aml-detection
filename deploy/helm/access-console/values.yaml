@@ -58,6 +58,8 @@ ui:
 
 # Version 1 comes from data.json of the ConfigMap opa-policy (deploy/helm/opa), when the console has no version yet.
 seedConfigMap: opa-policy
+# The editor checks each draft with the Rego of OPA and its Git-only data (uc.rego, bootstrap.json) of this ConfigMap (G1).
+policyConfigMap: opa-policy
 
 # Doc 14 R11: at most 200 MiB.
 resources:

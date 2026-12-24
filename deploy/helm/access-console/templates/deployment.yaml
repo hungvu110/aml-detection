@@ -52,6 +52,8 @@ spec:
             - { name: ACCESS_CONSOLE_OIDC_ISSUER, value: {{ .Values.ui.oidcIssuer | quote }} }
             - { name: ACCESS_CONSOLE_SESSION_KEY_FILE, value: /var/run/secrets/access-console/session/session-key }
             - { name: ACCESS_CONSOLE_OPA_URL, value: {{ .Values.ui.opaUrl | quote }} }
+            - { name: ACCESS_CONSOLE_POLICY_DIR, value: /policy }      # uc.rego and bootstrap.json for the golden questions (G1)
+            - { name: ACCESS_CONSOLE_GOLDEN_DIR, value: /app/golden }  # in the image (access-console/Dockerfile)
             {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }
@@ -80,6 +82,7 @@ spec:
             {{- end }}
             {{- if .Values.ui.enabled }}
             - { name: session, mountPath: /var/run/secrets/access-console/session, readOnly: true }
+            - { name: policy, mountPath: /policy, readOnly: true }
             {{- end }}
       volumes:
         - name: signing-key
@@ -97,4 +100,8 @@ spec:
         {{- if .Values.ui.enabled }}
         - name: session
           secret: { secretName: {{ .Values.ui.sessionSecret }}, items: [{ key: session-key, path: session-key }] }
+        # The Rego that OPA runs and the part of its data that stays in Git: a draft is checked against exactly those. When they
+        # are missing the pod still starts and the pages work, but Apply is refused (G1 fails closed).
+        - name: policy
+          configMap: { name: {{ .Values.policyConfigMap }}, optional: true, items: [{ key: uc.rego, path: uc.rego }, { key: bootstrap.json, path: bootstrap.json }] }
         {{- end }}

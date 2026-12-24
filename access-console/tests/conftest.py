@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from aml_access_console.policy import PolicyContent
-from aml_access_console.store import Conflict, Event, Snapshot, Version
+from aml_access_console.store import Conflict, Draft, Event, Snapshot, Version
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = REPO / "deploy" / "helm" / "opa" / "files" / "data.json"
@@ -20,6 +20,7 @@ class MemoryStore:
         self.versions: list[Version] = []
         self.snapshots: list[Snapshot] = []
         self.events: list[dict] = []
+        self.drafts: dict[str, Draft] = {}
         self.down = False
 
     def migrate(self) -> None:
@@ -30,12 +31,14 @@ class MemoryStore:
             raise ConnectionError("database unavailable")
         return self.versions[-1] if self.versions else None
 
-    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None) -> Version:
+    def add_version(self, content: PolicyContent, actor: str, reason: str, based_on: int | None,
+                    detail: dict | None = None) -> Version:
         current = self.versions[-1].version if self.versions else None
         if current != based_on:
             raise Conflict(f"based on {based_on}, live is {current}")
         version = Version((current or 0) + 1, datetime.now(timezone.utc), actor, reason, based_on, content)
         self.versions.append(version)
+        self.events.append({**(detail or {}), "kind": "apply", "actor": actor, "version": version.version, "reason": reason})
         return version
 
     def latest_snapshot(self) -> Snapshot | None:
@@ -52,6 +55,16 @@ class MemoryStore:
     def list_events(self, limit: int = 100) -> list[Event]:
         return [Event(i + 1, datetime.now(timezone.utc), e.get("actor", "keycloak-sync"), e["kind"], e.get("version"), e)
                 for i, e in reversed(list(enumerate(self.events)))][:limit]
+
+    def get_draft(self, editor):
+        return self.drafts.get(editor)
+
+    def save_draft(self, editor, based_on, content):
+        self.drafts[editor] = Draft(editor, based_on, content, datetime.now(timezone.utc))
+        return self.drafts[editor]
+
+    def drop_draft(self, editor):
+        self.drafts.pop(editor, None)
 
     def add_snapshot(self, membership, flags, diff) -> Snapshot:
         snapshot = Snapshot(len(self.snapshots) + 1, datetime.now(timezone.utc), membership, flags)

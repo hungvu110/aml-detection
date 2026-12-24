@@ -47,3 +47,25 @@ def test_the_diff_shows_denies_added_removed_and_changed(seed):
     changed = policy.parse({**old.to_data(), "denies": [{**deny, "except_roles": ["auditor"]}]})
     assert [d["name"] for d in views.diff_versions(new, changed)["denies"]["changed"]] == ["gold"]
     assert [d["name"] for d in views.diff_versions(new, old)["denies"]["removed"]] == ["gold"]
+
+
+def test_dated_grants_are_split_into_ending_soon_and_ended(seed):
+    from datetime import datetime, timezone
+
+    data = policy.from_seed(seed).to_data()
+    data["grants"] += [
+        {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["MODIFY"],
+         "valid_until": "2027-01-05T00:00:00+07:00"},
+        {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["MODIFY"],
+         "valid_until": "2026-12-01T00:00:00Z"},
+        {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "bronze", "privileges": ["MODIFY"],
+         "valid_until": "2027-06-01T00:00:00Z"},
+    ]
+    result = views.ending(policy.parse(data), datetime(2027, 1, 1, tzinfo=timezone.utc))
+    assert [g["schema"] for g in result["soon"]] == ["gold"] and [g["schema"] for g in result["ended"]] == ["silver"]
+
+
+def test_an_entry_id_changes_with_its_content():
+    grant = {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    assert views.entry_id(grant) == views.entry_id(dict(reversed(list(grant.items()))))
+    assert views.entry_id(grant) != views.entry_id({**grant, "privileges": ["MODIFY"]})
