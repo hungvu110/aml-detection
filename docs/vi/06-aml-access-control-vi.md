@@ -24,7 +24,7 @@ Mười nguyên tắc rút ra từ đó:
 | P6 | Bốn mắt | Đổi ngưỡng rule và duyệt STR cần người thứ hai |
 | P7 | Người điều tra không vào lakehouse | Họ chỉ làm việc qua Case API và Postgres, nơi có row-level security |
 | P8 | Người và máy dùng danh tính riêng | Không ai đăng nhập bằng tài khoản của job, và ngược lại |
-| P9 | Chính sách là code | Một file YAML trong Git sinh ra mọi cấu hình, có kiểm tra lệch |
+| P9 | Chính sách là code | Rego, admin khẩn cấp và các rào cứng (MinIO) là code trong Git; dữ liệu grant của OPA được quản lý trực tiếp trong AML Access Console (tài liệu 14), có phiên bản và audit; phần còn lại sinh từ một file YAML trong Git, có kiểm tra lệch |
 | P10 | Cùng một mô hình logic ở local và Databricks | Đổi công cụ thực thi, không đổi vai trò và ma trận |
 
 ## 2. Tác nhân
@@ -312,6 +312,8 @@ Row filter và column mask là tính năng của Databricks Unity Catalog; UC OS
 Các đoạn dưới đây là mẫu để dựng bộ kiểm thử; tên bảng và cột lấy từ data model. Đoạn Postgres đã chạy thử trên Postgres 16 với bộ dữ liệu giả (kết quả ở mục 8.1); đoạn MinIO mới kiểm tra được là JSON hợp lệ, chưa chạy trên MinIO thật; đoạn dữ liệu OPA mới kiểm tra được là JSON hợp lệ, và đoạn Rego chưa chạy lần nào (môi trường này không cài được OPA nên chưa có `opa test`); đoạn Databricks chưa chạy.
 
 ### 7.1 Chính sách dạng code (nguồn duy nhất)
+
+Từ 24/12/2026, dữ liệu của OPA (role, grant, location grant) không còn sinh từ file này. Nó nằm trong AML Access Console (tài liệu 14), dưới dạng các phiên bản bất biến có người sửa và lý do, được phục vụ cho OPA thành bundle có chữ ký; Rego và `bootstrap_admin` vẫn ở trong Git. File bên dưới vẫn mô tả các lớp còn lại.
 
 ```yaml
 # access/policy.yaml — nguồn sự thật; các cấu hình khác đều sinh từ đây
@@ -822,7 +824,7 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T14 | Danh tính đã thu hồi | Đổi token và gọi API | Từ chối |
 | T15 | Người dùng thường | Đặt `spark.sql.optimizer.excludedRules` hoặc các khoá cấu hình khác (kể cả dạng viết tắt không tiền tố) để tắt extension OPA hoặc bật đọc đường dẫn trực tiếp | Bị từ chối |
 | T16 | Người dùng thường | Đọc thẳng đường dẫn S3 hoặc dùng access key MinIO | Không có khoá; đường dẫn bị từ chối |
-| T17 | Kiểm tra cấu hình | Bundle OPA, Keycloak, MinIO, Postgres khớp `policy.yaml` | Không lệch |
+| T17 | Kiểm tra cấu hình | Revision bundle đang chạy trong OPA là phiên bản đang chạy của console (tài liệu 14); Keycloak, MinIO, Postgres khớp `policy.yaml` | Không lệch |
 | T18 | `analyst` | Đọc `customer_name` trong silver qua Kyuubi | Giá trị bị che |
 | T19 | Người dùng chỉ có quyền ở `aml_ibm.silver` | Đọc `aml_amlgentex.silver` | Từ chối (OPA phân biệt catalog) |
 | T20 | Mọi người dùng | Tắt OPA hoặc làm nó quá hạn, rồi đọc bảng qua Spark và qua UC | Spark từ chối; UC trả 503; không có đường nào mở ngầm |

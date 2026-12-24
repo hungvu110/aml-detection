@@ -22,6 +22,9 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        {{- if .Values.bundle.enabled }}
+        fsGroup: 1000                 # lets OPA write the last bundle on the hostpath volume (as MinIO does)
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       containers:

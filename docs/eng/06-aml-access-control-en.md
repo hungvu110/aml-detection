@@ -24,7 +24,7 @@ Ten principles follow from this:
 | P6 | Four eyes | Changing a rule threshold and approving an STR need a second person |
 | P7 | Investigators stay out of the lakehouse | They work only through the Case API and Postgres, which has row-level security |
 | P8 | People and machines use separate identities | Nobody signs in with a job's account, and vice versa |
-| P9 | Policy is code | One YAML file in Git generates all configuration, with drift checking |
+| P9 | Policy is code | The Rego, the break-glass admin and the hard barriers (MinIO) are code in Git; OPA's grant data is managed live in the AML Access Console (document 14), with versions and audit; the rest is generated from one YAML file in Git, with drift checking |
 | P10 | The same logical model locally and on Databricks | Change the enforcement tools, not the roles and matrix |
 
 ## 2. Actors
@@ -312,6 +312,8 @@ This is the only part that must be written by hand. The design below is a specif
 The snippets below are samples for building the test suite; table and column names come from the data model. The Postgres snippet was run on Postgres 16 with fake data (results in section 8.1); the MinIO snippet has only been checked as valid JSON and has not run on a real MinIO; the OPA data snippet has only been checked as valid JSON, and the Rego snippet has never been run (OPA could not be installed in the environment where this document was written, so there is no `opa test` yet); the Databricks snippet has not been run.
 
 ### 7.1 Policy as code (the single source)
+
+Since 24 Dec 2026 OPA's data (roles, grants, location grants) no longer comes from this file. It lives in the AML Access Console (document 14), as immutable versions with an author and a reason, served to OPA as a signed bundle; the Rego and `bootstrap_admin` stay in Git. The file below still describes the other layers.
 
 ```yaml
 # access/policy.yaml — source of truth; all other configuration is generated from it
@@ -822,7 +824,7 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T14 | A revoked identity | Exchange the token and call the API | Denied |
 | T15 | Ordinary user | Set `spark.sql.optimizer.excludedRules` or other configuration keys (including the short form without prefix) to disable the OPA extension or to enable direct path reads | Rejected |
 | T16 | Ordinary user | Read an S3 path directly or use a MinIO access key | No key; path rejected |
-| T17 | Configuration check | The OPA bundle, Keycloak, MinIO and Postgres match `policy.yaml` | No drift |
+| T17 | Configuration check | The bundle revision active in OPA is the console's live version (document 14); Keycloak, MinIO and Postgres match `policy.yaml` | No drift |
 | T18 | `analyst` | Read `customer_name` in silver through Kyuubi | Value masked |
 | T19 | A user with rights only on `aml_ibm.silver` | Read `aml_amlgentex.silver` | Denied (OPA distinguishes catalogs) |
 | T20 | Any user | Turn OPA off or make it time out, then read a table through Spark and through UC | Spark rejects; UC returns 503; no path fails open |

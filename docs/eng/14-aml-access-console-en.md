@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **phase 1 being built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres and serves the signed bundle; OPA switches to it when `bundle.enabled` is set in `deploy/values/opa/values.yaml`. Phases 2 to 5 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
+Status: **phase 1 built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`). Version 1 is the former `data.json`. Phases 2 to 5 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
