@@ -42,6 +42,18 @@
   .tree .leaf { margin-left: 26px; padding: 1px 0; }
   .crumb { color: #666; margin-bottom: 6px; } .crumb a { color: #1f5fa8; }
   td > b { white-space: nowrap; }
+  .bar { background: #fff7e0; border: 1px solid #e9c46a; border-radius: 8px; padding: 8px 14px; margin-bottom: 14px; display: flex; gap: 10px; align-items: center; }
+  .bar.warn { background: #fbe9e7; border-color: #b23b2e; }
+  .bar .go { margin-left: auto; background: #1f5fa8; color: #fff; padding: 5px 12px; border-radius: 6px; text-decoration: none; font-weight: bold; }
+  .tabs { display: flex; gap: 4px; border-bottom: 2px solid #dbe7f6; margin-bottom: 12px; }
+  .tabs a { padding: 7px 14px; text-decoration: none; color: #333; border-radius: 6px 6px 0 0; }
+  .tabs a.on { background: #dbe7f6; color: #1f5fa8; font-weight: bold; }
+  .res { font-family: "DejaVu Sans Mono", monospace; font-size: 12.5px; background: #eef1f5; border-radius: 4px; padding: 1px 6px; margin: 1px; display: inline-block; }
+  .badge { font-size: 11px; border-radius: 8px; padding: 1px 7px; background: #fff7e0; border: 1px solid #e9c46a; color: #8a6d00; }
+  .btn { display: inline-block; padding: 5px 12px; border-radius: 6px; background: #1f5fa8; color: #fff; text-decoration: none; font-weight: bold; }
+  .btn.light { background: #eef1f5; color: #1f5fa8; } .btn.red { background: #b23b2e; }
+  .rowform td { vertical-align: middle; } .rowform select[multiple] { min-width: 150px; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; } legend { font-weight: bold; padding: 0 6px; }
   button[disabled] { background: #999; cursor: not-allowed; }
   button { padding: 6px 14px; border: 0; border-radius: 6px; background: #1f5fa8; color: #fff; font-weight: bold; cursor: pointer; }
 </style>
@@ -61,10 +73,14 @@
     <a href="/ui/policies" class="{{ 'on' if page == 'policies.html' }}">Policies</a>
     <a href="/ui/history" class="{{ 'on' if page == 'history.html' }}">History</a>
     <a href="/ui/check" class="{{ 'on' if page == 'check.html' }}">Access check</a>
-    {% if user.role == 'admin' %}<a href="/ui/draft" class="{{ 'on' if page == 'draft.html' }}">Draft</a>{% endif %}
+    {% if user.role == 'admin' %}<a href="/ui/draft" class="{{ 'on' if page == 'draft.html' }}">Review &amp; Apply</a>{% endif %}
   </nav>
   {% endif %}
-  <main>{% block body %}{% endblock %}</main>
+  <main>
+    {% if draft_bar %}<div class="bar {{ 'warn' if draft_bar.stale }}">✎ <b>Draft</b> based on v{{ draft_bar.based_on }}: {{ draft_bar.changes }} change{{ '' if draft_bar.changes == 1 else 's' }}, not served to OPA yet{% if draft_bar.stale %} · a newer version was applied since: discard and start again{% endif %}
+      <a class="go" href="/ui/draft">Review &amp; Apply ›</a></div>{% endif %}
+    {% block body %}{% endblock %}
+  </main>
 </div>
 </body>
 </html>

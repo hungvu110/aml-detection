@@ -1,6 +1,6 @@
 # AML Access Console — a policy admin UI for OPA
 
-Status: **phases 1, 2, 3a, 3b and 3c built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the pages are at https://access.aml.localhost (phase 2b, section 9). Denies and dated grants are in the Rego (phase 3a, section 16), and admins edit the policy in the console (phase 3b, sections 6 and 10). The Resources page shows the tree of Unity Catalog and who may do what on each node (phase 3c, section 9). The Ranger-like policy screens (phase 3d) and phases 4 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
+Status: **phases 1 to 3 built** (24 Dec 2026). The console (`access-console/`) keeps the versions in Postgres, and OPA takes `roles`, `grants` and `location_grants` from its signed bundle (`bundle.enabled` in `deploy/values/opa/values.yaml`); version 1 is the former `data.json`. The members of each role come from Keycloak (phase 2a, section 7), and the pages are at https://access.aml.localhost (phase 2b, section 9). Denies and dated grants are in the Rego (phase 3a, section 16), and admins edit the policy in the console (phase 3b, sections 6 and 10). The Resources page shows the tree of Unity Catalog and who may do what on each node (phase 3c, section 9). The policies are shown and edited as Ranger does (phase 3d, section 9). Phases 4 to 8 are still a design. Section 13 lists what changes in the repo and in other documents, and section 15 what was decided and verified.
 
 OPA has no admin interface. Today the rights it decides (who may use which catalog, schema and table in Unity Catalog) are a JSON file that is edited by hand and reaches OPA through a pull request. This document designs a small web console, in the spirit of the Apache Ranger admin: an authorized person edits a right and it takes effect within seconds, without a pull request, and every change is versioned and audited. Users, groups and clients come from Keycloak.
 
@@ -192,6 +192,13 @@ The top bar always shows the revision the console serves and when OPA last pulle
 
 **Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
 
+**Built in phase 3d:** the policy screens of Ranger, over the same grants and denies.
+
+- **Policies** has a tab for Unity Catalog and one for storage locations. Each row is one resource (its catalogs and schema, or its buckets): the Allow rows (role → permissions as chips, with ⏳ dates) and the Deny rows (roles, except roles). A finder takes a catalog, schema, bucket, role or privilege. A permission that a deny takes back on the whole resource is struck through, with the deny's name: `svc-eval` MODIFY on `aml_labels` shows "⛔ labels-write", a fixed deny of Git.
+- **Edit policy** is Ranger's form. The resource comes from the Unity Catalog tree: a list of the catalogs, or typed names, and a schema with suggestions. Then a table of Allow conditions (role, permission check boxes, valid from and until) and a table of Deny conditions (roles or `*`, except roles, permissions or `*`, name and why). Each table shows two empty rows, and "+ More rows" adds one, so no JavaScript is needed. Only the permissions that `uc.rego` reads at that level are offered.
+- **Saving** writes into the admin's draft and opens one if needed. Every page then shows the bar "✎ Draft based on v3: N changes, not served to OPA yet · Review & Apply ›". Review & Apply is the page of phase 3b: the diff, the checks (G1–G5) and Apply. Its entry-by-entry forms are kept under "Advanced".
+- The Resources page links each node to its policies (✎) and to "+ Add a policy on this schema", which opens the form with the resource filled in.
+
 **Built in phase 3c:** the Resources page (admins and auditors), laid out as Ranger lays out the resources of a service. The tree of Unity Catalog is on the left, with a finder; catalogs, schemas and tables open in place. The chosen node is on the right, in two parts:
 
 - **Who may do what:** one row per role, a ✓ per privilege of that level. Each answer is asked of the real Rego with the `opa` binary of the image, for a principal holding only that role; a schema shows what its tables allow.
@@ -263,7 +270,7 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
 | 8 (optional) | Delegated admin per catalog, user attributes from Keycloak in row filters, a nightly export (16.6) | A delegated admin can edit only their catalog |
 
-Phase 3 goes in four pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c holds the lookup identity and the Resources page. 3d, still to do, holds the Ranger-like policy screens (section 15).
+Phase 3 goes in four pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c holds the lookup identity and the Resources page. 3d holds the Ranger-like policy screens (section 15).
 
 ## 15. Decisions and open questions
 

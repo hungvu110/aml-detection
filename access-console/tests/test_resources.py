@@ -187,14 +187,15 @@ def test_an_auditor_sees_the_tree_and_who_may_do_what_on_a_table(page):
     node = client.get("/ui/resources?catalog=aml_labels&schema=ibm&table=txn_label")
     assert node.status_code == 200 and asked == [("table", "aml_labels", "ibm", "txn_label")]
     assert re.search(r"<b>svc-pipeline</b>.*?✓.*?✓", node.text, re.S)
-    assert "Change these in a draft" not in node.text  # an auditor reads only
+    assert "Add a policy on this" not in node.text and "/ui/policies/edit" not in node.text  # an auditor reads only
 
 
 def test_the_fixed_denies_of_git_are_marked_on_a_node(page):
     client, kc, *_ = page
     _test_ui.sign_in(client, kc)
     node = client.get("/ui/resources?catalog=aml_labels&schema=ibm").text
-    assert "labels-read" in node and "🔒 Git" in node and "Change these in a draft" in node
+    assert "labels-read" in node and "🔒 Git" in node and "Add a policy on this schema" in node
+    assert "/ui/policies/edit?kind=catalog&key=" in node
 
 
 def test_a_node_that_unity_catalog_does_not_know_is_marked(page):

@@ -71,7 +71,9 @@
           <td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ where(d) }}</td><td>{% for p in d.privileges %}<span class="chip deny">{{ p }}</span>{% endfor %}</td></tr>
         {% else %}<tr><td colspan="5" class="muted">No deny covers this {{ detail.level }}.</td></tr>{% endfor %}
       </table>
-      {% if user.role == 'admin' %}<p><a href="/ui/draft">Change these in a draft →</a></p>{% endif %}
+      {% if user.role == 'admin' %}<p>
+        {% for p in detail.policies %}<a class="btn light" href="/ui/policies/edit?kind=catalog&key={{ p.key }}">✎ {{ p.catalogs | join(', ') }} · {{ p.schema }}</a> {% endfor %}
+        <a class="btn" href="/ui/policies/edit?kind=catalog&catalog={{ chosen.catalog | urlencode }}&schema={{ (chosen.schema or '*') | urlencode }}">+ Add a policy on this {{ detail.level }}</a></p>{% endif %}
     </div>
   {% endif %}
   </div>

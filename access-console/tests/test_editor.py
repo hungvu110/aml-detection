@@ -53,7 +53,7 @@ def app(store, seed, keypair, golden):
 def admin(app):
     client, kc = app
     sign_in(client, kc)
-    page = client.get("/ui/policies").text
+    page = client.get("/ui/draft").text  # the form "Start a draft" carries the CSRF token
     return client, re.search(r'name="csrf" value="([^"]+)"', page).group(1)
 
 

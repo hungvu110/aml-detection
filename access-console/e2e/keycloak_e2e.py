@@ -121,7 +121,7 @@ def opa_binary(tmp: Path) -> str:
 def editor_flow(opener, failures: list[str]) -> None:
     """Phase 3b: admin1 adds what doc 06 P4 says svc-eval needs (SELECT on aml_labels), Apply makes v3, OPA allows it;
     a grant to admin1's own role is refused (G3)."""
-    code, page = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/ui/policies")
+    code, page = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/ui/draft")  # its form carries the CSRF token
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     if base.ask(base.OPA_PORTS["after"], LABELS) is not False:
         failures.append("svc-eval reads aml_labels before the change")

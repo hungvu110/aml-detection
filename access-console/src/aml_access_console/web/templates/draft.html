@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_diff.html" import show, where, dates %}
 {% block body %}
-<h1>Draft{% if draft %} · based on v{{ draft.based_on }}{% endif %}</h1>
+<h1>Review &amp; Apply{% if draft %} <span class="muted" style="font-size:14px;font-weight:normal">your draft, based on v{{ draft.based_on }}</span>{% endif %}</h1>
 {% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
 {% if not draft %}
-  <p>You have no draft. A draft is a copy of the live version that only you see; OPA gets nothing until you Apply it.</p>
+  <p>You have no draft. Change a policy on the <a href="/ui/policies">Policies</a> page: it goes into a draft that only you see, and OPA gets nothing until you Apply it here.</p>
   {% if live %}<form method="post" action="/ui/draft/open"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Start a draft from v{{ live.version }}</button></form>{% endif %}
 {% else %}
   {% if stale %}<div class="flag">v{{ live.version }} was applied after you started from v{{ draft.based_on }}: Apply will be refused. Discard this draft and start again.</div>{% endif %}
@@ -37,6 +37,8 @@
   </div>
   {% endif %}
 
+  <p><a class="btn light" href="/ui/policies">✎ Edit the policies of this draft</a></p>
+  <details><summary class="muted">Advanced: edit the entries one by one</summary>
   {% macro buttons(kind, row) %}
     <a href="/ui/draft?edit={{ row.id }}#form-{{ kind }}">edit</a>
     <form method="post" action="/ui/draft/{{ kind }}" style="display:inline"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="replace" value="{{ row.id }}"><button style="padding:2px 8px;background:#b23b2e">remove</button></form>
@@ -100,6 +102,7 @@
     <button>{{ 'Save' if d else 'Add' }}</button>{% if d %} <a href="/ui/draft">cancel</a>{% endif %}
   </form>
 
+  </details>
   <form method="post" action="/ui/draft/discard" style="margin-top:18px"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button style="background:#666">Discard the draft</button></form>
 {% endif %}
 {% endblock %}

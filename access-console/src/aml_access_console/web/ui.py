@@ -2,7 +2,7 @@
 
 /ui            overview: the live version, the revision served, when OPA last pulled, the Keycloak sync
 /ui/users      each role: its source in Keycloak and its members; the groups no role reads; Sync now (admins)
-/ui/policies   the grants, location grants and denies of the live version, with filters; the dated grants that end soon
+/ui/policies   the policies, as Ranger shows them: one per resource, Allow and Deny rows; edited in a draft (web/policies.py)
 /ui/history    the versions and the events (import, sync, apply), the diff between two versions, Restore (admins)
 /ui/resources  the tree of Unity Catalog (read as the lookup identity) and who may do what on each node (web/resources.py)
 /ui/check      ask the real OPA: may this user do this on that resource
@@ -19,7 +19,6 @@ import hmac
 import secrets
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -33,9 +32,11 @@ from aml_access_console.web import views
 from aml_access_console.web.checks import GoldenUnavailable, membership_roles
 from aml_access_console.web.editor import mount_editor
 from aml_access_console.web.oidc import Oidc, SignInError, new_login
+from aml_access_console.web.policies import change_count, mount_policies, policy_key
 from aml_access_console.web.resources import TreeCache
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
 SESSION_HOURS = 8
 PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_METADATA", "CREATE_TABLE",
               "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
@@ -76,8 +77,21 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             "opa_age": views.age(time.time() - metrics.last_request) if metrics.last_request else "never",
             "opa_ok": bool(metrics.last_request) and time.time() - metrics.last_request < 60,
         }
-        return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name, **context},
-                                          status_code=status_code)
+        return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name,
+                                                          "draft_bar": draft_bar(user), **context}, status_code=status_code)
+
+    def draft_bar(user: dict | None) -> dict | None:
+        """The bar of an admin who has a draft, on every page: "Draft based on v3: 2 changes · Review & Apply"."""
+        if not user or user.get("role") != "admin" or not user.get("email"):
+            return None
+        try:
+            draft, live = store.get_draft(user["email"]), store.live()
+        except Exception:  # noqa: BLE001 - a page must not fail because the bar cannot be read
+            return None
+        if draft is None or live is None:
+            return None
+        return {"based_on": draft.based_on, "changes": change_count(live.content, draft.content),
+                "stale": draft.based_on != live.version}
 
     def signed_in(request: Request) -> dict | Response:
         user = request.session.get("user")
@@ -164,21 +178,6 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         status.wake.set()
         return RedirectResponse("/ui/users?synced=1", status_code=303)
 
-    @app.get("/ui/policies", response_class=HTMLResponse)
-    def policies(request: Request, role: str = "", catalog: str = "", privilege: str = "") -> Response:
-        user = signed_in(request)
-        if isinstance(user, Response):
-            return user
-        live = store.live()
-        grants = views.filter_grants(live.content, role, catalog, privilege) if live else []
-        data = live.content.to_data() if live else {}
-        roles = sorted(live.content.roles) if live else []
-        return render(request, "policies.html", user, live=live, grants=grants,
-                      location_grants=data.get("location_grants", []), denies=data.get("denies", []),
-                      roles=roles, privileges=PRIVILEGES, chosen={"role": role, "catalog": catalog, "privilege": privilege},
-                      ending=views.ending(live.content, datetime.now(timezone.utc)) if live else None,
-                      has_draft=user["role"] == "admin" and store.get_draft(user["email"]) is not None)
-
     @app.get("/ui/history", response_class=HTMLResponse)
     def history(request: Request, a: int = 0, b: int = 0, applied: int = 0) -> Response:
         user = signed_in(request)
@@ -214,6 +213,12 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             detail = {"level": level, "node": node,
                       "effective": uc_tree.effective(settings.matrix, data, members, level, catalog, schema, table),
                       "covering": uc_tree.covering(data, fixed, catalog, schema)}
+            # The console's policies that name this node, to edit them (the fixed denies of Git are not among them).
+            seen = {}
+            for entry in [*detail["covering"]["grants"], *[d for d in detail["covering"]["denies"] if not d["fixed"]]]:
+                key = policy_key("catalog", entry["catalogs"], entry["schema"])
+                seen.setdefault(key, {"key": key, "catalogs": sorted(entry["catalogs"]), "schema": entry["schema"]})
+            detail["policies"] = list(seen.values())
         return render(request, "resources.html", user, tree=tree, catalogs=uc_tree.filter_tree(tree.catalogs, q), q=q,
                       chosen={"catalog": catalog, "schema": schema, "table": table}, detail=detail,
                       age=views.age(time.time() - tree.fetched_at))
@@ -237,3 +242,4 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         return render(request, "check.html", user, asked=asked, answer=answer, problem=problem, privileges=PRIVILEGES)
 
     metrics.editor = mount_editor(app, store, cache, settings, render, signed_in)
+    mount_policies(app, store, settings, render, signed_in)
