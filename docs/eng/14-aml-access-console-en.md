@@ -147,7 +147,13 @@ keys:
 persistence_directory: /var/opa      # a small volume (PVC opa-bundles), so a new pod finds the last bundle
 ```
 
-This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true in the chart's values. Decision logs stay in the pod log until phase 4, which sends them to the console. The private signing key is in the Secret `access-console-signing-key`, and its public half in `opa-bundle-key`, the only one that OPA mounts. `deploy/scripts/create-secrets.sh` creates both when the cluster is installed, so the public key cannot be committed in advance.
+This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true in the chart's values. Decision logs stay in the pod log until phase 4, which sends them to the console. The private signing key is in the Secret `access-console-signing-key`, and its public half in `opa-bundle-key`, the only one that OPA mounts. Both are made inside the cluster, as described below, so the public key cannot be committed in advance.
+
+**Everything goes through the charts.** Nothing is run by hand against the cluster; Argo CD applies these from Git:
+
+- *Secrets.* The console chart creates its four Secrets empty: the signing key, the public key, the OPA token and the database password. A hook Job (`aml-access-console init-secrets`, before the Deployment) fills the keys that are missing and never replaces one. Its ServiceAccount may only get and patch those four Secrets: no `create`, so it cannot mint a token for another ServiceAccount. The Argo CD Application ignores their `data`, so a sync never empties them.
+- *Database.* The Postgres chart has a provisioner Job (PostSync) for the databases listed under `provision` in `deploy/values/postgres/values.yaml`. It reads the password from the owning application's Secret; the console chart grants it `get` on that one Secret. It then makes the role and the database idempotently, without touching the StatefulSet.
+- *Version 1.* The console imports it by itself at start, from `data.json` of the ConfigMap `opa-policy`, when it has no version yet.
 
 ## 9. Screens
 
@@ -202,7 +208,7 @@ Guards run on every draft. G1–G4 block Apply; G5 warns.
 - OPA authenticates to the console with a bearer token; the console checks it on the bundle and decision log endpoints.
 - Bundles are signed (RS256). Someone who can reach the console's port still cannot make OPA load a policy that the console did not sign.
 - A NetworkPolicy lets the console reach only Keycloak, Unity Catalog, Postgres and MinIO, and lets only OPA and the Ingress reach the console.
-- No secret goes into Git (the repository is public): tokens and the private key are in Secrets from `create-secrets.sh`.
+- No secret goes into Git (the repository is public): the private key, the token and the database password are made inside the cluster by the console chart's hook Job (section 8).
 
 ## 13. Changes to other documents and to the repo
 
@@ -214,7 +220,7 @@ Once phase 1 is built:
 
 ## 14. Phases and acceptance tests
 
-Each phase is one or two pull requests, each approved by the owner before merge. Phase 1 goes in two steps, so that OPA never runs without its roles. The first pull request deploys the console with `bundle.enabled: false`, so OPA does not change; then `aml-access-console import` stores today's `data.json` as version 1. The second pull request sets `bundle.enabled: true`. The new OPA pod becomes ready only once it has activated the bundle, and the old pod answers until then.
+Each phase is one or two pull requests, each approved by the owner before merge. Phase 1 goes in two steps, so that OPA never runs without its roles. The first pull request deploys the console with `bundle.enabled: false`, so OPA does not change. The console fills its Secrets, the Postgres chart makes its database, and the console stores today's `data.json` as version 1 by itself. The second pull request sets `bundle.enabled: true`. The new OPA pod becomes ready only once it has activated the bundle, and the old pod answers until then.
 
 | Phase | Content | Accepted when |
 |---|---|---|

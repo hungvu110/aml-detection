@@ -11,17 +11,27 @@ image:
 service:
   port: 8080
 
-# The database aml_access on the shared Postgres (deploy/scripts/create-access-console-db.sh makes it); the role has the same name.
+# The database aml_access on the shared Postgres; the role has the same name. The Postgres chart's provisioner Job makes both
+# (deploy/values/postgres/values.yaml, `provision`), with the password that the secrets Job put in passwordSecret.
 database:
   host: postgres.platform.svc
   port: 5432
   name: aml_access
   user: aml_access
-  passwordSecret: access-console-db          # key `password`, copied from postgres-users by create-secrets.sh
+  passwordSecret: access-console-db          # key `password`, made by the secrets Job (templates/secrets-init.yaml)
 
-# The private key that signs the bundles, and the token that OPA sends (both from create-secrets.sh, never in Git).
-signingKeySecret: access-console-signing-key  # key `private_key.pem`; its public half is in opa-bundle-key for OPA
-opaTokenSecret: access-console-opa-token      # key `token`, mounted by OPA too
+# Made empty by templates/secrets.yaml and filled in the cluster by the secrets Job; no value is ever in Git.
+signingKeySecret: access-console-signing-key  # key `private_key.pem`: signs the bundles (only the console mounts it)
+publicKeySecret: opa-bundle-key               # key `public_key.pem`: its public half, the only key OPA mounts
+opaTokenSecret: access-console-opa-token      # key `token`: the bearer token OPA sends, mounted by OPA too
+
+# Who may read passwordSecret to make the database role: the provisioner Job of the Postgres chart.
+provisioner:
+  namespace: platform
+  serviceAccount: postgres-provisioner
+
+# Version 1 comes from data.json of the ConfigMap opa-policy (deploy/helm/opa), when the console has no version yet.
+seedConfigMap: opa-policy
 
 # Doc 14 R11: at most 200 MiB.
 resources:

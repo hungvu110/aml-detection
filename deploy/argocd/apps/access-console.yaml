@@ -1,7 +1,7 @@
 # AML Access Console (doc 14): the versions of OPA's policy data, served to OPA as a signed bundle. The chart is ours; the image
 # tag in deploy/values/access-console/values.yaml is written by the access-console-image workflow after each build.
-# Needs, before its pod can start: the Secrets of deploy/scripts/create-secrets.sh and the database of
-# deploy/scripts/create-access-console-db.sh.
+# Everything comes from the chart: the hook Job fills the Secrets inside the cluster, the Postgres chart's provisioner makes
+# the database, and the console imports version 1 from the ConfigMap opa-policy by itself. No script to run.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -22,7 +22,20 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: aml
+  # The chart creates these Secrets empty and the secrets Job fills them: a sync must never put them back to empty.
+  ignoreDifferences:
+    - { kind: Secret, name: access-console-signing-key, jsonPointers: [/data] }
+    - { kind: Secret, name: opa-bundle-key, jsonPointers: [/data] }
+    - { kind: Secret, name: access-console-opa-token, jsonPointers: [/data] }
+    - { kind: Secret, name: access-console-db, jsonPointers: [/data] }
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - RespectIgnoreDifferences=true
+    # The first sync after a merge runs before the image of that commit exists (its tag is written a few minutes later),
+    # so the secrets Job can fail once; the next try, or the tag commit, completes it.
+    retry:
+      limit: 5
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

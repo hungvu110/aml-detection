@@ -27,3 +27,8 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+    # The provisioner Job (PostSync) waits for the password of a new application, which that application's own sync makes;
+    # if it gives up first, the next try makes the database.
+    retry:
+      limit: 5
+      backoff: { duration: 2m, factor: 2, maxDuration: 15m }

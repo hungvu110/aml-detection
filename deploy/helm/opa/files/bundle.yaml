@@ -6,7 +6,7 @@ services:
     url: http://access-console.aml.svc:8080
     credentials:
       bearer:
-        token_path: /var/run/secrets/opa/console-token/token   # Secret access-console-opa-token (create-secrets.sh)
+        token_path: /var/run/secrets/opa/console-token/token   # Secret access-console-opa-token (console chart)
 bundles:
   aml-policy:
     service: console
@@ -19,5 +19,5 @@ bundles:
       keyid: console              # a bundle without a valid signature of this key is refused, and the previous one stays
 keys:
   console:
-    algorithm: RS256              # the public key comes from --set-file=keys.console.key (Secret opa-bundle-key)
+    algorithm: RS256              # the public key comes from --set-file=keys.console.key (Secret opa-bundle-key, console chart)
 persistence_directory: /var/opa

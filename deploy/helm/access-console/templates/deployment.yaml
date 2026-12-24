@@ -38,6 +38,7 @@ spec:
             - { name: ACCESS_CONSOLE_SIGNING_KEY_FILE, value: /var/run/secrets/access-console/signing/private_key.pem }
             - { name: ACCESS_CONSOLE_OPA_TOKEN_FILE, value: /var/run/secrets/access-console/opa-token/token }
             - { name: ACCESS_CONSOLE_PORT, value: {{ .Values.service.port | quote }} }
+            - { name: ACCESS_CONSOLE_SEED_FILE, value: /seed/data.json }   # read only while there is no version
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }
           # Ready while it has a bundle to serve (from Postgres, or the last one built if Postgres is down).
@@ -59,6 +60,7 @@ spec:
             - { name: signing-key, mountPath: /var/run/secrets/access-console/signing, readOnly: true }
             - { name: opa-token, mountPath: /var/run/secrets/access-console/opa-token, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+            - { name: seed, mountPath: /seed, readOnly: true }
       volumes:
         - name: signing-key
           secret: { secretName: {{ .Values.signingKeySecret }}, items: [{ key: private_key.pem, path: private_key.pem }] }
@@ -66,3 +68,5 @@ spec:
           secret: { secretName: {{ .Values.opaTokenSecret }}, items: [{ key: token, path: token }] }
         - name: tmp
           emptyDir: { sizeLimit: 16Mi }
+        - name: seed                          # optional: once OPA takes the bundle, the ConfigMap no longer holds data.json
+          configMap: { name: {{ .Values.seedConfigMap }}, optional: true, items: [{ key: data.json, path: data.json }] }
