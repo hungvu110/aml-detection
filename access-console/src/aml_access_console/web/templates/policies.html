@@ -4,6 +4,11 @@
 <h1>Policies <span class="muted" style="font-size:14px;font-weight:normal">{% if draft %}your draft (based on v{{ draft.based_on }}){% elif live %}live version v{{ live.version }}{% endif %}</span></h1>
 {% if request.query_params.get('saved') %}<div class="card ok">Saved in your draft. OPA still serves v{{ live.version if live else '—' }} until you Review &amp; Apply.</div>{% endif %}
 
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+{% if user.role == 'admin' and movable and not draft %}<div class="card"><b>Move to Keycloak users and groups</b> (doc 14 s16.7)
+  <p class="muted">The live version still names roles. This writes a draft where each role is replaced by what it stands for: its group (<span class="mono">grp_analyst</span>), the service account of its client (<span class="mono">service-account-svc-pipeline</span>), or the accounts of its members. Nobody gains or loses a right; the draft goes through the checks (golden questions, self-grant, machine lockout) and Apply like any change.</p>
+  <form method="post" action="/ui/policies/convert"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Write the draft with users and groups</button></form></div>{% endif %}
+
 <div class="tabs">
   <a href="/ui/policies?tab=catalog" class="{{ 'on' if tab == 'catalog' }}">🗄 Unity Catalog</a>
   <a href="/ui/policies?tab=location" class="{{ 'on' if tab == 'location' }}">🪣 Storage locations</a>
@@ -11,7 +16,7 @@
 
 <form method="get" class="inline">
   <input type="hidden" name="tab" value="{{ tab }}">
-  <input name="q" value="{{ q }}" placeholder="find a catalog, schema, bucket, role or privilege" size="44">
+  <input name="q" value="{{ q }}" placeholder="find a catalog, schema, table, user, group, role or privilege" size="44">
   <button>Find</button>
   {% if q %}<a href="/ui/policies?tab={{ tab }}">clear</a>{% endif %}
   <span class="muted">{{ policies | length }} of {{ total }} policies</span>

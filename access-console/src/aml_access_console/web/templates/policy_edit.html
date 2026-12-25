@@ -12,6 +12,11 @@
   <span style="display:flex;flex-wrap:wrap;gap:4px 8px">{% if star %}<label style="flex-direction:row"><input type="checkbox" name="{{ name }}" value="*" {{ 'checked' if '*' in chosen }}> * (all)</label>{% endif %}
   {% for p in names.privileges %}<label style="flex-direction:row"><input type="checkbox" name="{{ name }}" value="{{ p }}" {{ 'checked' if p in chosen }}> {{ p }}</label>{% endfor %}</span>
 {% endmacro %}
+{% macro pick(name, offered, chosen, star=false, size=5) %}
+  <select name="{{ name }}" multiple size="{{ [[offered | length + (1 if star else 0), 2] | max, size] | min }}">
+    {% if star %}<option value="*" {{ 'selected' if '*' in chosen }}>* (everyone)</option>{% endif %}
+    {% for o in (offered + (chosen | reject('in', offered) | reject('equalto', '*') | list)) %}<option {{ 'selected' if o in chosen }}>{{ o }}</option>{% endfor %}</select>
+{% endmacro %}
 {% macro role_select(name, chosen, multiple=false, star=false) %}
   <select name="{{ name }}" {{ 'multiple size=4' if multiple }}>{% if not multiple %}<option value="">— role —</option>{% endif %}
     {% if star %}<option value="*" {{ 'selected' if '*' in chosen }}>* (everyone)</option>{% endif %}
@@ -31,7 +36,15 @@
       <label>Schema<input name="schema" list="schemas" value="{{ policy.schema }}" placeholder="* for every schema">
         <datalist id="schemas"><option value="*">{% for s in names.schemas %}<option value="{{ s }}">{% endfor %}</datalist></label>
     </div>
-    <p class="muted">A policy covers every table of the schema (Unity Catalog asks per table; rights are kept per schema, doc 06).</p>
+    <div class="inline" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-top:8px">
+      <label>Tables{% if names.tables %}<select name="tables" multiple size="{{ [names.tables | length, 6] | min }}">
+        {% for t in names.tables %}<option {{ 'selected' if t in (policy.tables or []) }}>{{ t }}</option>{% endfor %}</select>{% endif %}</label>
+      <label>or type tables<input name="tables_typed" placeholder="empty: every table" value="{{ ((policy.tables or []) | reject('in', names.tables) | list) | join(', ') }}"></label>
+      <label>Columns{% if names.columns %}<select name="columns" multiple size="{{ [names.columns | length, 6] | min }}">
+        {% for c in names.columns %}<option {{ 'selected' if c in (policy.columns or []) }}>{{ c }}</option>{% endfor %}</select>{% endif %}</label>
+      <label>or type columns<input name="columns_typed" placeholder="empty: every column" value="{{ ((policy.columns or []) | reject('in', names.columns) | list) | join(', ') }}"></label>
+    </div>
+    <p class="muted">Catalog → schema → tables → columns, as Ranger's resources (doc 14 s16.8). The lists of tables and columns follow the schema and tables chosen: press "+ More rows" to refresh them. Empty means every one. Unity Catalog asks about tables only: a grant limited to columns gives nothing there until the Spark extension of phase 6, and a deny limited to columns refuses the whole table.</p>
     {% else %}
     <label>Locations (buckets)<input name="locations" list="buckets" size="40" value="{{ policy.locations | join(', ') }}" placeholder="aml-lake">
       <datalist id="buckets">{% for b in names.buckets %}<option value="{{ b }}">{% endfor %}</datalist></label>
@@ -39,31 +52,37 @@
   </fieldset>
 
   <fieldset><legend>✅ Allow conditions</legend>
-    <table class="rowform"><tr><th>Role</th><th>Permissions</th><th>Valid from</th><th>Valid until</th></tr>
+    <table class="rowform"><tr><th>Groups</th><th>Users</th>{% if names.with_roles %}<th>Role (older form)</th>{% endif %}<th>Permissions</th><th>Valid from</th><th>Valid until</th></tr>
       {% set allows = policy.allows + [{}] * extra %}
       {% for a in allows %}
-      <tr><td>{{ role_select('allow-' ~ loop.index0 ~ '-role', a.role or '') }}</td>
+      <tr><td>{{ pick('allow-' ~ loop.index0 ~ '-groups', names.groups, a.groups or []) }}</td>
+        <td>{{ pick('allow-' ~ loop.index0 ~ '-users', names.users, a.users or []) }}</td>
+        {% if names.with_roles %}<td>{{ role_select('allow-' ~ loop.index0 ~ '-role', a.role or '') }}</td>{% endif %}
         <td>{{ privilege_boxes('allow-' ~ loop.index0 ~ '-privileges', a.privileges or []) }}</td>
         <td><input name="allow-{{ loop.index0 }}-valid_from" value="{{ a.valid_from or '' }}" placeholder="yyyy-mm-dd" size="12"></td>
         <td><input name="allow-{{ loop.index0 }}-valid_until" value="{{ a.valid_until or '' }}" placeholder="yyyy-mm-dd" size="12"></td></tr>
       {% endfor %}
     </table>
-    <p class="muted">Leave the role empty to remove a row. A bare date means midnight in Hanoi (+07:00).</p>
+    <p class="muted">Groups and users come from Keycloak (the last sync). Choose no one to remove a row. A bare date means midnight in Hanoi (+07:00).</p>
   </fieldset>
 
   {% if catalog_kind %}
   <fieldset><legend>⛔ Deny conditions</legend>
-    <table class="rowform"><tr><th>Roles</th><th>Except roles</th><th>Permissions</th><th>Name · why</th></tr>
+    <table class="rowform"><tr><th>Groups</th><th>Users</th><th>Except groups</th><th>Except users</th>{% if names.with_roles %}<th>Roles · except roles (older form)</th>{% endif %}<th>Permissions</th><th>Name · why</th></tr>
       {% set denies = policy.denies + [{}] * extra %}
       {% for d in denies %}
-      <tr><td>{{ role_select('deny-' ~ loop.index0 ~ '-roles', d.roles or [], multiple=true, star=true) }}</td>
-        <td>{{ role_select('deny-' ~ loop.index0 ~ '-except_roles', d.except_roles or [], multiple=true) }}</td>
+      <tr><td>{{ pick('deny-' ~ loop.index0 ~ '-groups', names.groups, d.groups or [], star=true) }}</td>
+        <td>{{ pick('deny-' ~ loop.index0 ~ '-users', names.users, d.users or [], star=true) }}</td>
+        <td>{{ pick('deny-' ~ loop.index0 ~ '-except_groups', names.groups, d.except_groups or []) }}</td>
+        <td>{{ pick('deny-' ~ loop.index0 ~ '-except_users', names.users, d.except_users or []) }}</td>
+        {% if names.with_roles %}<td>{{ role_select('deny-' ~ loop.index0 ~ '-roles', d.roles or [], multiple=true, star=true) }}
+          {{ role_select('deny-' ~ loop.index0 ~ '-except_roles', d.except_roles or [], multiple=true) }}</td>{% endif %}
         <td>{{ privilege_boxes('deny-' ~ loop.index0 ~ '-privileges', d.privileges or [], star=true) }}</td>
         <td><input name="deny-{{ loop.index0 }}-name" value="{{ d.name or '' }}" placeholder="name (made if empty)" size="18"><br>
             <input name="deny-{{ loop.index0 }}-why" value="{{ d.why or '' }}" placeholder="why" size="18" style="margin-top:4px"></td></tr>
       {% endfor %}
     </table>
-    <p class="muted">A deny beats every grant, unless the user holds one of the except roles. Select no role to remove a row.</p>
+    <p class="muted">A deny beats every grant, unless the user is one of its exceptions. * is everyone. Choose no one to remove a row.</p>
   </fieldset>
   {% endif %}
 

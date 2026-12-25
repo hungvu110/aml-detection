@@ -18,12 +18,14 @@ import hmac
 import re
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from aml_access_console.policy import PolicyContent, PolicyError, canonical_json, names_users_or_groups, parse
+from aml_access_console import subjects
+from aml_access_console.policy import PolicyContent, PolicyError, canonical_json, parse
 from aml_access_console.web import views
+from aml_access_console.web.checks import membership_roles
 from aml_access_console.web.editor import _plain, _when
 
 KINDS = ("catalog", "location")
@@ -110,9 +112,14 @@ def rows_from_form(form, prefix: str) -> list[dict]:
         many = lambda name: [v for v in form.getlist(f"{prefix}-{i}-{name}") if v]  # noqa: E731
         row = {"role": get("role"), "privileges": many("privileges"), "valid_from": get("valid_from"),
                "valid_until": get("valid_until"), "name": get("name"), "why": get("why"), "roles": many("roles"),
-               "except_roles": many("except_roles")}
-        if (prefix == "allow" and row["role"]) or (prefix == "deny" and row["roles"]):
+               "except_roles": many("except_roles"), "users": many("users"), "groups": many("groups"),
+               "except_users": many("except_users"), "except_groups": many("except_groups")}
+        # A row names someone (a role, users or groups) or it is left out: that is how a row is removed.
+        if (prefix == "allow" and (row["role"] or row["users"] or row["groups"])) or \
+                (prefix == "deny" and (row["roles"] or row["users"] or row["groups"])):
             rows.append(row)
+        elif row["privileges"] or row["except_users"] or row["except_groups"] or row["except_roles"]:
+            rows.append({**row, "incomplete": True})   # filled in part: say so rather than drop it
     return rows
 
 
@@ -125,18 +132,33 @@ def policy_from_form(form) -> dict:
         typed = [w for w in re.split(r"[,\s]+", str(form.get("catalogs_typed", ""))) if w]
         policy["catalogs"] = sorted(set(form.getlist("catalogs")) | set(typed))
         policy["schema"] = str(form.get("schema", "")).strip() or "*"
+        for level in ("tables", "columns"):   # doc 14 s16.8: none (or "*") is every one
+            typed = [w for w in re.split(r"[,\s]+", str(form.get(f"{level}_typed", ""))) if w]
+            chosen = sorted(set(form.getlist(level)) | set(typed))
+            policy[level] = None if not chosen or chosen == ["*"] else chosen
     else:
         policy["locations"] = sorted({w for w in re.split(r"[,\s]+", str(form.get("locations", ""))) if w})
     return policy
+
+
+def _place_of(policy: dict) -> dict:
+    if policy["kind"] != "catalog":
+        return {"locations": policy["locations"]}
+    place = {"catalogs": policy["catalogs"], "schema": policy["schema"]}
+    for level in ("tables", "columns"):
+        if policy.get(level):
+            place[level] = policy[level]
+    return place
 
 
 def entries(policy: dict, taken_names: set[str]) -> tuple[list[dict], list[dict]]:
     """The grants (or location grants) and denies that the form of a policy stands for."""
     allows, denies = [], []
     for row in policy["allows"]:
-        place = {"catalogs": policy["catalogs"], "schema": policy["schema"]} if policy["kind"] == "catalog" \
-            else {"locations": policy["locations"]}
-        entry = {"role": row["role"], **place, "privileges": row["privileges"]}
+        place = _place_of(policy)
+        # All that the row names: a role next to users or groups is refused by the model, never cut here.
+        who = {k: row[k] for k in ("role", "users", "groups") if row.get(k)}
+        entry = {**who, **place, "privileges": row["privileges"]}
         for field in ("valid_from", "valid_until"):
             value = _when(row.get(field, ""))
             if value:
@@ -145,8 +167,8 @@ def entries(policy: dict, taken_names: set[str]) -> tuple[list[dict], list[dict]
     for i, row in enumerate(policy["denies"]):
         name = row["name"] or _deny_name(policy, i, taken_names)
         taken_names.add(name)
-        denies.append({"name": name, "why": row["why"], "roles": row["roles"], "except_roles": row["except_roles"],
-                       "catalogs": policy["catalogs"], "schema": policy["schema"],
+        who = {k: row[k] for k in ("roles", "except_roles", "users", "groups", "except_users", "except_groups") if row.get(k)}
+        denies.append({"name": name, "why": row["why"], **who, **_place_of(policy),
                        "privileges": ["*"] if "*" in row["privileges"] else row["privileges"]})
     return allows, denies
 
@@ -157,11 +179,6 @@ def replace(content: PolicyContent, policy: dict, delete: bool = False) -> Polic
     old = find(content, policy["kind"], policy["key"]) if policy["key"] else None
     if policy["key"] and old is None:
         raise PolicyError("this policy is no longer in the draft (the page was stale): open the list again")
-    if old is not None and any(names_users_or_groups(e) or e.get("tables") or e.get("columns")
-                               for e in old["allows"] + old["denies"]):
-        # The rows of this form are roles only: saving it would drop those entries without a word.
-        raise PolicyError("this policy names Keycloak users or groups, or tables and columns, which the forms edit from step"
-                          " B2b of doc 14 s16.7; it is kept as it is")
     grants_key = "grants" if policy["kind"] == "catalog" else "location_grants"
     old_allows = [canonical_json(e) for e in (old["allows"] if old else [])]
     old_denies = {d["name"] for d in (old["denies"] if old else [])}
@@ -175,6 +192,8 @@ def replace(content: PolicyContent, policy: dict, delete: bool = False) -> Polic
         raise PolicyError("write at least one location (a bucket)")
     if not policy["allows"] and not policy["denies"]:
         raise PolicyError("a policy needs at least one Allow or Deny row (or delete it)")
+    if any(row.get("incomplete") for row in policy["allows"] + policy["denies"]):
+        raise PolicyError("a row has permissions or exceptions but names no one: choose its groups or users, or clear it")
     allows, denies = entries(policy, {d["name"] for d in kept_denies})
     return parse({**data, grants_key: kept_grants + allows, "denies": kept_denies + denies})
 
@@ -227,11 +246,25 @@ def mount_policies(app: FastAPI, store, settings, render, signed_in) -> None:
         schemas = {s["name"] for c in tree.catalogs for s in c["schemas"]} | {g["schema"] for g in data["grants"]}
         buckets = {b for g in data["location_grants"] for b in g["locations"]}
         kind = (policy or {}).get("kind", "catalog")
-        written = {p for row in [*(policy or {}).get("allows", []), *(policy or {}).get("denies", [])]
-                   for p in row.get("privileges", []) if p != "*"}
+        rows = [*(policy or {}).get("allows", []), *(policy or {}).get("denies", [])]
+        written = {p for row in rows for p in row.get("privileges", []) if p != "*"}
         offered = PERMISSIONS[kind] + sorted(written - set(PERMISSIONS[kind]))
+        # The tables of the chosen catalogs and schema, and the columns of the chosen tables, from Unity Catalog's tree
+        # (doc 14 s16.8): the form lists them once the schema is chosen (press "+ More rows" to refresh the lists).
+        chosen = set((policy or {}).get("catalogs") or [])
+        schema = (policy or {}).get("schema") or "*"
+        tables = [t for c in tree.catalogs if c["name"] in chosen or "*" in chosen for sch in c["schemas"]
+                  if schema in ("*", sch["name"]) for t in sch["tables"]]
+        picked = set((policy or {}).get("tables") or [])
+        columns = sorted({col["name"] for t in tables if t["name"] in picked for col in t.get("columns", [])})
+        snapshot = store.latest_snapshot()
+        maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
         return {"catalogs": sorted(catalogs - {"*"}), "schemas": sorted(schemas - {"*"}), "buckets": sorted(buckets),
-                "roles": sorted(content.roles), "privileges": offered}
+                "roles": sorted(content.roles), "privileges": offered,
+                "tables": sorted({t["name"] for t in tables}), "columns": columns,
+                "users": sorted(maps["users"]), "groups": sorted(maps["groups"]),
+                # The older role form is offered only to a policy that still has a row with a role.
+                "with_roles": any(row.get("role") or row.get("roles") or row.get("except_roles") for row in rows)}
 
     def working(user: dict):
         """The content an admin works on (their draft, or the live version) and whether it is a draft."""
@@ -240,7 +273,7 @@ def mount_policies(app: FastAPI, store, settings, render, signed_in) -> None:
         return live, draft, (draft.content if draft else live.content if live else None)
 
     @app.get("/ui/policies")
-    def list_page(request: Request, q: str = "", tab: str = "catalog") -> Response:
+    def list_page(request: Request, q: str = "", tab: str = "catalog", problem: str = "") -> Response:
         user = signed_in(request)
         if isinstance(user, Response):
             return user
@@ -258,11 +291,18 @@ def mount_policies(app: FastAPI, store, settings, render, signed_in) -> None:
                       *(read_fixed_denies(settings.policy_dir) if settings.policy_dir else [])]
             for p in shown:
                 p["overridden"] = [overridden(p, a, denies) for a in p["allows"]]
+        # Fixed codes only: a link cannot put its own words in the red flag; the move's reason comes from the session.
+        problem = {"draft": "Apply or discard your draft first: the move to users and groups starts from the live version.",
+                   "nothing": "The live version names no role: there is nothing to move.",
+                   "move": request.session.pop("move_problem", "")}.get(problem, "")
+        movable = bool(live) and subjects.names_roles(live.content)
         return render(request, "policies.html", user, live=live, draft=draft, policies=shown, q=q, tab=tab,
+                      problem=problem, movable=movable,
                       total=len(policies), ending=views.ending(content, datetime.now(timezone.utc)) if content else None)
 
     @app.get("/ui/policies/edit")
-    def edit_page(request: Request, kind: str = "catalog", key: str = "", catalog: str = "", schema: str = "") -> Response:
+    def edit_page(request: Request, kind: str = "catalog", key: str = "", catalog: str = "", schema: str = "",
+                  table: str = "") -> Response:
         user = signed_in(request)
         if isinstance(user, Response):
             return user
@@ -277,9 +317,36 @@ def mount_policies(app: FastAPI, store, settings, render, signed_in) -> None:
                 "This policy is no longer there (the draft changed): open the list again."), status_code=404)
         if policy is None:  # a new one, maybe started from the Resources page
             policy = {"kind": kind, "key": "", "catalogs": [catalog] if catalog else [], "schema": schema or "*",
-                      "locations": [], "allows": [], "denies": []}
+                      "tables": [table] if table else None, "columns": None, "locations": [], "allows": [], "denies": []}
         return render(request, "policy_edit.html", user, policy=policy, names=names(content, policy), problem="",
                       extra=EMPTY_ROWS)
+
+    @app.post("/ui/policies/convert")
+    def convert(request: Request, csrf: str = Form("")) -> Response:
+        """Move the live version from roles to Keycloak users and groups (doc 14 s16.7, B2b), as a draft: it then goes
+        through the checks and Apply like any change."""
+        user = signed_in(request)
+        if isinstance(user, Response):
+            return user
+        if user["role"] != "admin" or not user.get("email") or not hmac.compare_digest(csrf, user.get("csrf", "")):
+            return render(request, "denied.html", user, status_code=403)
+        live = store.live()
+        if live is None:
+            return RedirectResponse("/ui/policies", status_code=303)
+        if store.get_draft(user["email"]) is not None:
+            return RedirectResponse("/ui/policies?problem=draft", status_code=303)
+        if not subjects.names_roles(live.content):
+            return RedirectResponse("/ui/policies?problem=nothing", status_code=303)
+        snapshot = store.latest_snapshot()
+        maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
+        members = membership_roles(live.content, snapshot.membership if snapshot and live.content.role_sources else {})
+        try:
+            moved = subjects.to_users_and_groups(live.content, members, maps)
+        except PolicyError as error:
+            request.session["move_problem"] = _plain(str(error))[:500]
+            return RedirectResponse("/ui/policies?problem=move", status_code=303)
+        store.save_draft(user["email"], live.version, moved)
+        return RedirectResponse("/ui/draft", status_code=303)
 
     @app.post("/ui/policies/save")
     async def save(request: Request) -> Response:

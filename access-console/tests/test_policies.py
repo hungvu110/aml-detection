@@ -239,16 +239,6 @@ def _with_subjects(seed):
     return policy.parse(data)
 
 
-def test_a_policy_that_holds_a_user_or_group_entry_is_not_saved_by_the_role_form(seed):
-    content = _with_subjects(seed)
-    found = next(p for p in policies.catalog_policies(content) if p["catalogs"] == ["aml_ibm"] and p["schema"] == "gold")
-    form = {"kind": "catalog", "key": found["key"], "catalogs": ["aml_ibm"], "schema": "gold", "allows": [], "denies": []}
-    with pytest.raises(PolicyError, match="users or groups"):
-        policies.replace(content, form)
-    with pytest.raises(PolicyError, match="users or groups"):
-        policies.replace(content, form, delete=True)
-
-
 def test_the_finder_and_the_deny_marks_read_users_and_groups(seed):
     content = _with_subjects(seed)
     found = next(p for p in policies.catalog_policies(content) if p["catalogs"] == ["aml_ibm"] and p["schema"] == "gold")
@@ -269,3 +259,84 @@ def test_a_deny_on_some_tables_does_not_strike_the_privileges_of_another_resourc
     assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold", "tables": ["aml_case"]}, allow, [deny]) == {}
     assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"]}, allow, [deny]) == \
         {"SELECT": "d"}
+
+
+
+IDENTITIES = __import__("json").loads((Path(__file__).resolve().parents[2] / "deploy" / "helm" / "opa" / "tests" /
+                                       "golden_identities.json").read_text())["golden_identities"]
+
+
+def test_a_policy_with_groups_users_tables_and_columns_is_saved_through_the_form_and_kept(app, store):
+    client, kc = app
+    store.add_snapshot(store.latest_snapshot().membership, [], {}, IDENTITIES)
+    _test_ui.sign_in(client, kc)
+    page = client.get("/ui/policies/edit?kind=catalog&catalog=aml_ibm&schema=gold&table=alert").text
+    assert "grp_analyst" in page and "service-account-svc-eval" in page and "Role (older form)" not in page
+    fields = [("csrf", csrf_of(page)), ("kind", "catalog"), ("key", ""), ("catalogs", "aml_ibm"), ("schema", "gold"),
+              ("tables_typed", "alert"), ("columns_typed", "score"),
+              ("allow-0-groups", "grp_analyst"), ("allow-0-users", "validator1"), ("allow-0-privileges", "SELECT"),
+              ("deny-0-users", "*"), ("deny-0-except_groups", "grp_analyst"), ("deny-0-privileges", "MODIFY")]
+    assert client.post("/ui/policies/save", data=as_form(fields), follow_redirects=False).status_code == 303
+    data = store.get_draft(ADMIN).content.to_data()
+    grant = next(g for g in data["grants"] if g.get("groups"))
+    assert grant == {"groups": ["grp_analyst"], "users": ["validator1"], "catalogs": ["aml_ibm"], "schema": "gold",
+                     "tables": ["alert"], "columns": ["score"], "privileges": ["SELECT"]}
+    deny = data["denies"][0]
+    assert deny["users"] == ["*"] and deny["except_groups"] == ["grp_analyst"] and deny["tables"] == ["alert"]
+    key = policies.policy_key("catalog", ["aml_ibm"], "gold", ["alert"], ["score"])
+    again = client.get(f"/ui/policies/edit?kind=catalog&key={key}").text
+    assert re.search(r"<option selected>grp_analyst</option>", again) and 'value="alert"' in again
+    resave = [("csrf", csrf_of(again)), ("kind", "catalog"), ("key", key)] + fields[3:] + [("deny-0-name", deny["name"])]
+    assert client.post("/ui/policies/save", data=as_form(resave), follow_redirects=False).status_code == 303
+    assert store.get_draft(ADMIN).content.to_data() == data          # saved unchanged: nothing is lost
+
+
+def test_the_move_to_users_and_groups_writes_a_draft_once(app, store):
+    client, kc = app
+    store.add_snapshot(store.latest_snapshot().membership, [], {}, IDENTITIES)
+    _test_ui.sign_in(client, kc)
+    page = client.get("/ui/policies").text
+    assert "Write the draft with users and groups" in page
+    moved = client.post("/ui/policies/convert", data={"csrf": csrf_of(page)}, follow_redirects=False)
+    assert moved.status_code == 303 and moved.headers["location"] == "/ui/draft"
+    data = store.get_draft(ADMIN).content.to_data()
+    assert data["grants"] and all("role" not in g for g in data["grants"])
+    again = client.post("/ui/policies/convert", data={"csrf": csrf_of(page)}, follow_redirects=False)
+    assert "problem=draft" in again.headers["location"]
+    review = client.get("/ui/draft").text
+    assert "G3 self-grant" not in review and "golden" in review.lower()
+
+
+def test_the_move_says_what_is_missing_in_keycloak(app, store):
+    client, kc = app
+    store.add_snapshot(store.latest_snapshot().membership, [], {}, {"users": {}, "groups": {}})
+    _test_ui.sign_in(client, kc)
+    page = client.get("/ui/policies").text
+    moved = client.post("/ui/policies/convert", data={"csrf": csrf_of(page)}, follow_redirects=True)
+    assert "cannot move" in moved.text and store.get_draft(ADMIN) is None
+
+
+def test_a_row_with_a_role_and_users_is_refused_not_cut(app, store):
+    client, kc = app
+    _test_ui.sign_in(client, kc)
+    page = client.get("/ui/policies/edit?kind=catalog").text
+    fields = [("csrf", csrf_of(page)), ("kind", "catalog"), ("key", ""), ("catalogs", "aml_ibm"), ("schema", "gold"),
+              ("allow-0-role", "analyst"), ("allow-0-users", "validator1"), ("allow-0-privileges", "SELECT")]
+    refused = client.post("/ui/policies/save", data=as_form(fields), follow_redirects=False)
+    assert refused.status_code == 400 and "either a role or users and groups" in refused.text
+    half = [("csrf", csrf_of(page)), ("kind", "catalog"), ("key", ""), ("catalogs", "aml_ibm"), ("schema", "gold"),
+            ("allow-0-privileges", "SELECT")]
+    assert client.post("/ui/policies/save", data=as_form(half), follow_redirects=False).status_code == 400
+
+
+def test_the_move_needs_an_admin_and_the_csrf_token(app, store):
+    client, kc = app
+    store.add_snapshot(store.latest_snapshot().membership, [], {}, IDENTITIES)
+    _test_ui.sign_in(client, kc)
+    assert client.post("/ui/policies/convert", data={"csrf": "wrong"}, follow_redirects=False).status_code == 403
+    kc.groups = ["grp_auditor"]
+    _test_ui.sign_in(client, kc)
+    page = client.get("/ui/policies").text
+    assert "Write the draft with users and groups" not in page
+    assert client.post("/ui/policies/convert", data={"csrf": "x"}, follow_redirects=False).status_code == 403
+    assert store.get_draft(ADMIN) is None
