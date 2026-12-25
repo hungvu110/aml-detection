@@ -103,7 +103,7 @@ One bucket per security group, so that policies stay simple to write and verify.
 | `aml-bronze`   | `bronze` schema of both source catalogs            |                                        | `svc-pipeline`                               |
 | `aml-lake`     | `silver`, `features`, `gold`, `ml`, `aml_analysis` |                                        | Per the matrix in doc 06                     |
 | `aml-labels`   | `aml_labels.*`, including the 8-week holdout       |                                        | `svc-pipeline`                               |
-| `aml-config`   | `aml_shared.*`                                     |                                        | `access-sync`                                |
+| `aml-config`   | `aml_shared.*`                                     |                                        | none yet (empty: the fx rates ship in the image) |
 | `aml-audit`    | Access logs                                        | Object lock on (versioning is implied), default retention GOVERNANCE 5 years | `access-console` (put only, under `access-console/`) |
 | `aml-mlflow`   | MLflow artifacts                                   |                                        | `mlflow-server`                              |
 | `aml-evidence` | Model validation reports                           | Versioning on                          | `validator-app`                              |
@@ -150,7 +150,6 @@ test G18 checks they hold no secrets). `svc-history` is read-only. The 14-day cl
 | --------------- | -------------------------------------------------------------------------------- | ----------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `mlflow-server` | Doc 06 s6.2: the MLflow server has its own key limited to `aml-mlflow`           | `aml-mlflow`                        | RW `aml-mlflow`       | none                                                                                                                                       |
 | `validator-app` | Doc 06 s6.2: the validator stores reports through an app                         | `aml-evidence` (including versions) | put on `aml-evidence` | delete of objects and versions                                                                                                             |
-| `access-sync`   | Doc 06 s3: the `access_sync` DAG applies policy and writes `aml-config`          | `aml-config`                        | RW `aml-config`       | none. IAM actions: create, delete, enable, disable, get and list users; create, delete and get policies; list user policies; attach policy |
 | `access-console` | Doc 14 s8: the console's hourly copy to `aml-audit` (locked 5 years, GOVERNANCE) | none (reads only the bucket's default retention) | put on `aml-audit/access-console/*` | read, list, delete, and changing the lock or the bucket |
 | `minio-admin`   | Root (doc 06 `infraAdmin`/`iamAdmin`), used by the console and the bootstrap job | everything                          | everything            | none                                                                                                                                       |
 
@@ -194,7 +193,7 @@ All other buckets are empty.
   fork `pgsty/minio` and `pgsty/mc`, pinned by tag. Check the fork before using it outside a lab, or build the image from source.
 - **Holdout.** The Deny on the 8-week holdout partitions for `svc-mlops` is a TODO until `holdout_start` is set (doc 06 s7.1).
 - **Prefix assumption.** If the Delta table paths differ from the layout above, update the policies.
-- **`access-sync` can grant itself rights**, because it may create users and attach policies. That is inherent to an IAM-admin identity; protect the DAG repo as doc 06 s6.4 says.
+- **No identity has MinIO admin rights** but root. The user `access-sync` (IAM admin, for an `access_sync` DAG that was never written) was removed on 25 Dec 2026: the chart only creates users, so `customCommands` removes it and its policy, idempotently (tested in `access-console/e2e/audit_e2e.py`). Its old key stays in the Secret `minio-users`, unused (platform-secrets adds keys, it never deletes one). When `aml_shared` gets data, a loader identity that writes only `aml-config` comes with it.
 - **Lifecycle.** `aml-landing` expires after 30 days by object age (about 11 Jan 2027 for the current data). Doc 08 says 30 days after bronze loads successfully, which MinIO cannot express.
 - **Config changes restart the whole cluster.** The chart hashes the policies, users and buckets into the pod template (`checksum/config`) and the StatefulSet has `podManagementPolicy: Parallel`, so a change to any of them replaces all three pods at once. Data is not affected, but MinIO is unavailable for a short while (not measured). A change to a Service or an Ingress, such as an annotation, restarts nothing.
 - **Landing is immutable.** A day with a manifest is skipped on replay; `aml-gen replay --redrop` writes into a `drop_id=` folder instead.

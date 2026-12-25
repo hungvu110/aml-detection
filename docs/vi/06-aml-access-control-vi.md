@@ -66,7 +66,7 @@ Tám danh tính, mỗi danh tính ứng với một ranh giới dữ liệu khá
 
 Mọi danh tính có chạy Spark còn ghi event log của chính nó vào `aml-sparklogs` (mục 6.2). Đó là ghi vào một bucket giám sát, không phải vào một vùng dữ liệu, nên không có cột trong ma trận ở mục 4.2.
 
-Ba chức năng trước có danh tính riêng nay chỉ là cấu hình: scheduler Airflow (không đọc dữ liệu), DAG áp chính sách `access_sync` (chỉ có quyền IAM), và DAG đưa mô hình lên `champion` (nay chạy bằng `svc-mlops`; quy trình duyệt trước khi lên `champion` nằm ở tài liệu 07).
+Ba chức năng trước có danh tính riêng nay chỉ là cấu hình: scheduler Airflow (không đọc dữ liệu), DAG `access_sync` lẽ ra áp chính sách (chỉ có quyền IAM; chưa bao giờ được viết, và user của nó đã bị gỡ ngày 25/12/2026: AML Access Console và chart MinIO làm thay việc đó, tài liệu 14), và DAG đưa mô hình lên `champion` (nay chạy bằng `svc-mlops`; quy trình duyệt trước khi lên `champion` nằm ở tài liệu 07).
 
 Nhãn: chỉ `svc-pipeline` ghi `aml_labels`; chỉ `svc-eval`, `svc-mlops` và vai `analyst` đọc nó. Trước đây `svc-eval` vừa huấn luyện vừa đo, nên một lỗi trong code huấn luyện có thể ảnh hưởng số đo; tách huấn luyện sang `svc-mlops` bỏ được rủi ro đó. Đổi lại có thêm một danh tính đọc nhãn, nên T13 và việc chia train/val/test theo thời gian vẫn cần.
 
@@ -226,7 +226,7 @@ Quy ước bố trí lưu trữ: **một bucket cho mỗi nhóm bảo mật**, �
 | `aml-bronze` | Schema bronze của cả hai nguồn | `svc-pipeline` | `svc-pipeline` |
 | `aml-labels` | Catalog `aml_labels` | `svc-pipeline` | `svc-eval`, `svc-mlops` |
 | `aml-lake` | Silver (gồm cột PII, theo D2), features, gold, ml | theo ma trận | theo ma trận |
-| `aml-config` | `aml_shared.*` | DAG `access_sync` sau khi pull request được duyệt | mọi danh tính máy |
+| `aml-config` | `aml_shared.*` | chưa có: một danh tính nạp dữ liệu khi `aml_shared` có dữ liệu (DAG `access_sync` dự định ở đây chưa bao giờ được viết, và user của nó đã bị gỡ ngày 25/12/2026) | mọi danh tính máy |
 | `aml-audit` | Nhật ký truy cập, bật khoá đối tượng (object lock) | các nguồn nhật ký | `auditor` |
 | `aml-evidence` | Báo cáo kiểm định mô hình (tài liệu 07), bật versioning | `validator` (qua ứng dụng, người không có khoá MinIO) | `auditor`, `svc-mlops` (chỉ kiểm đường dẫn tồn tại) |
 | `aml-mlflow` | Artifact của MLflow (đổi tên từ `mlflow-artifacts` cho cùng quy ước `aml-*`) | máy chủ MLflow, bằng một khoá riêng chỉ cho bucket này (client đi qua proxy) | theo quyền MLflow |
@@ -875,7 +875,7 @@ Pháp luật yêu cầu lưu hồ sơ, báo cáo và kết quả phân tích **0
 | Postgres | Mọi lần đổi trạng thái case, ai làm, từ đâu sang đâu | Bảng `case_mgmt.audit_log`, chỉ cho phép `INSERT`, bổ sung `pgaudit` nếu cần |
 | Keycloak | Đăng nhập, đăng nhập lỗi, thu hồi, đổi nhóm | Xuất định kỳ sang `aml-audit` |
 | Airflow | Ai kích hoạt, xoá, sửa DAG | Audit log của Airflow, xuất định kỳ |
-| `access-sync` | Mỗi lần áp chính sách và mỗi lần phát hiện lệch | `aml_analysis.audit.access_event` |
+| AML Access Console (thay cho `access-sync`) | Mọi phiên bản chính sách, apply, rollback, sync và review | Postgres riêng của nó (`change_event`), sao mỗi giờ sang `aml-audit` (tài liệu 14 mục 8) |
 
 Hai điều kiện để nhật ký có giá trị: nhật ký **không thuộc quyền ghi của người bị theo dõi**, và có một truy vấn mẫu cho `auditor` trả lời "ai đã đọc dữ liệu của tài khoản X trong 30 ngày qua".
 

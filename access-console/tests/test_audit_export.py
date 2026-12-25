@@ -136,11 +136,11 @@ def test_only_the_console_may_write_aml_audit_and_only_by_putting_objects():
                       ("access-console", ["s3:GetBucketObjectLockConfiguration"], ["arn:aws:s3:::aml-audit"])]
 
 
-def test_no_policy_may_bypass_the_lock_and_only_access_sync_holds_admin_rights():
+def test_no_policy_may_bypass_the_lock_nor_hold_minio_admin_rights():
+    """With admin rights an identity could give itself the bypass (access-sync had them until 25 Dec 2026)."""
     statements = [(p["name"], s) for p in minio_policies() for s in p["statements"] if s.get("effect", "Allow") == "Allow"]
     assert not any(a in ("s3:*", "s3:BypassGovernanceRetention") for _, s in statements for a in s["actions"])
-    # access-sync could give itself the bypass with these (doc 14 s8): a known exception, to be narrowed in its own PR
-    assert sorted({name for name, s in statements if any(a.startswith("admin:") for a in s["actions"])}) == ["access-sync"]
+    assert not any(a.startswith("admin:") for _, s in statements for a in s["actions"])
 
 
 def test_nothing_is_written_to_a_bucket_whose_objects_would_not_be_locked(filled, opa_log):

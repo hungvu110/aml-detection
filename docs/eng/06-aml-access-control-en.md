@@ -66,7 +66,7 @@ Eight identities, each matching a different data boundary. `svc-mlops` and `svc-
 
 Every identity that runs Spark also writes its own event log to `aml-sparklogs` (section 6.2). That is a write to a monitoring bucket, not to a data zone, so it has no column in the matrix of section 4.2.
 
-Three functions that previously had their own identity are now just configuration: the Airflow scheduler (reads no data), the `access_sync` DAG that applies policy (IAM rights only), and the DAG that promotes a model to `champion` (now run as `svc-mlops`; the approval process before `champion` is in document 07).
+Three functions that previously had their own identity are now just configuration: the Airflow scheduler (reads no data), the `access_sync` DAG that was to apply policy (IAM rights only; never written, and its user was removed on 25 Dec 2026: the AML Access Console and the MinIO chart do its work, document 14), and the DAG that promotes a model to `champion` (now run as `svc-mlops`; the approval process before `champion` is in document 07).
 
 Labels: only `svc-pipeline` writes `aml_labels`; only `svc-eval`, `svc-mlops` and the `analyst` role read it. Previously `svc-eval` both trained and measured, so a bug in training code could affect the measurements; moving training to `svc-mlops` removes that risk. In exchange there is one more identity that reads labels, so T13 and the time-based train/validation/test split are still needed.
 
@@ -226,7 +226,7 @@ Storage layout convention: **one bucket per security group**, so that MinIO poli
 | `aml-bronze` | Bronze schema of both sources | `svc-pipeline` | `svc-pipeline` |
 | `aml-labels` | Catalog `aml_labels` | `svc-pipeline` | `svc-eval`, `svc-mlops` |
 | `aml-lake` | Silver (including PII columns, per D2), features, gold, ml | per matrix | per matrix |
-| `aml-config` | `aml_shared.*` | `access_sync` DAG after a pull request is approved | all machine identities |
+| `aml-config` | `aml_shared.*` | none yet: a loader identity when `aml_shared` gets data (the `access_sync` DAG planned here was never written, and its user was removed on 25 Dec 2026) | all machine identities |
 | `aml-audit` | Access logs, object lock enabled | the log sources | `auditor` |
 | `aml-evidence` | Model validation reports (document 07), versioning on | `validator` (through an app; people hold no MinIO keys) | `auditor`, `svc-mlops` (checks the path exists only) |
 | `aml-mlflow` | MLflow artifacts (renamed from `mlflow-artifacts` to follow the `aml-*` convention) | the MLflow server, with its own key limited to this bucket (clients go through the proxy) | per MLflow rights |
@@ -875,7 +875,7 @@ The law requires records, reports and analysis results to be kept for **5 years*
 | Postgres | Every case status change, who made it, from which state to which | Table `case_mgmt.audit_log`, `INSERT` only, add `pgaudit` if needed |
 | Keycloak | Sign-ins, failed sign-ins, revocations, group changes | Exported periodically to `aml-audit` |
 | Airflow | Who triggered, deleted, edited a DAG | Airflow audit log, exported periodically |
-| `access-sync` | Every policy application and every drift detected | `aml_analysis.audit.access_event` |
+| AML Access Console (instead of `access-sync`) | Every policy version, apply, rollback, sync and review | Its own Postgres (`change_event`), copied every hour to `aml-audit` (doc 14 s8) |
 
 Two conditions make the logs worth having: the logs are **not writable by the people being monitored**, and there is a sample query for `auditor` that answers "who read the data of account X in the last 30 days".
 
