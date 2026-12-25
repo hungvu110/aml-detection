@@ -3,6 +3,7 @@
 {% macro link(c, s='', t='') %}/ui/resources?catalog={{ c | urlencode }}{% if s %}&schema={{ s | urlencode }}{% endif %}{% if t %}&table={{ t | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
 <h1>Resources</h1>
+{% if subjects_unread %}<div class="flag">The live version has grants or denies that name Keycloak users or groups: the matrix below asks the roles only, so those are not counted yet (doc 14 s16.7, step B2).</div>{% endif %}
 {% if tree.source == 'policy' %}<div class="flag">Unity Catalog could not be read ({{ tree.error }}): the names below come from the policy only, without tables.</div>
 {% elif tree.error %}<div class="flag">Unity Catalog did not answer the last read ({{ tree.error }}): this tree is {{ age }} old.</div>{% endif %}
 <div class="split">
@@ -63,12 +64,12 @@
 
     <div class="card"><h2 style="margin-top:0">Policies on this {{ detail.level }}</h2>
       <table><tr><th>Allow</th><th>On</th><th>Privileges</th><th>Dates</th></tr>
-        {% for g in detail.covering.grants %}<tr><td><b>{{ g.role }}</b></td><td class="mono">{{ where(g) }}</td><td>{% for p in g.privileges %}<span class="chip">{{ p }}</span>{% endfor %}</td><td class="mono">{{ dates(g) }}</td></tr>
+        {% for g in detail.covering.grants %}<tr><td><b>{{ g | who }}</b></td><td class="mono">{{ where(g) }}</td><td>{% for p in g.privileges %}<span class="chip">{{ p }}</span>{% endfor %}</td><td class="mono">{{ dates(g) }}</td></tr>
         {% else %}<tr><td colspan="4" class="muted">No grant names this {{ detail.level }}.</td></tr>{% endfor %}
       </table>
       <table><tr><th>Deny</th><th>Roles</th><th>Except</th><th>On</th><th>Privileges</th></tr>
         {% for d in detail.covering.denies %}<tr><td><b>{{ d.name }}</b>{% if d.fixed %} <span class="chip off" title="fixed deny of doc 06: in Git (ConfigMap opa-policy), not editable here">🔒 Git</span>{% endif %}<div class="muted">{{ d.why }}</div></td>
-          <td>{{ d.roles | join(', ') }}</td><td>{{ d.except_roles | join(', ') }}</td><td class="mono">{{ where(d) }}</td><td>{% for p in d.privileges %}<span class="chip deny">{{ p }}</span>{% endfor %}</td></tr>
+          <td>{{ d | who }}</td><td>{{ d | excepts }}</td><td class="mono">{{ where(d) }}</td><td>{% for p in d.privileges %}<span class="chip deny">{{ p }}</span>{% endfor %}</td></tr>
         {% else %}<tr><td colspan="5" class="muted">No deny covers this {{ detail.level }}.</td></tr>{% endfor %}
       </table>
       {% if user.role == 'admin' %}<p>

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timedelta
 
-from aml_access_console.policy import PolicyContent, canonical_json
+from aml_access_console.policy import PolicyContent, canonical_json, who
 
 ADMIN_GROUP, AUDITOR_GROUP, MLRO_GROUP = "grp_admin", "grp_auditor", "grp_mlro"
 
@@ -24,21 +24,21 @@ def console_role(groups: list[str]) -> str | None:
 
 
 def _grant_key(grant: dict) -> tuple:
-    return (grant["role"], tuple(grant.get("catalogs", grant.get("locations", []))), grant.get("schema", ""),
+    return (who(grant), tuple(grant.get("catalogs", grant.get("locations", []))), grant.get("schema", ""),
             tuple(grant["privileges"]), grant.get("valid_from") or "", grant.get("valid_until") or "")
 
 
 def filter_grants(content: PolicyContent, role: str = "", catalog: str = "", privilege: str = "") -> list[dict]:
     rows = []
     for grant in content.to_data()["grants"]:
-        if role and grant["role"] != role:
+        if role and role not in (grant.get("role"), *grant.get("users", []), *grant.get("groups", [])):
             continue
         if catalog and catalog not in grant["catalogs"] and "*" not in grant["catalogs"]:
             continue
         if privilege and privilege not in grant["privileges"]:
             continue
         rows.append(grant)
-    return sorted(rows, key=lambda g: (g["role"], g["catalogs"], g["schema"]))
+    return sorted(rows, key=lambda g: (who(g), g["catalogs"], g["schema"]))
 
 
 def diff_versions(old: PolicyContent, new: PolicyContent) -> dict:

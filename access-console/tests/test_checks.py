@@ -260,3 +260,28 @@ def test_the_real_opa_catches_a_machine_grant_that_ends_tomorrow(store, live, ma
                                     store, live_now, moments, now))
     [line] = result.replay.refused
     assert "the draft refuses it from " in line
+
+
+# --- grants and denies that name Keycloak users or groups (doc 14 s16.7): not checked before step B2, so not applied
+
+def test_a_draft_with_a_user_or_group_grant_or_deny_is_blocked_until_the_editor_checks_them(live):
+    grant = {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    draft = add(live, "grants", grant)
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right)
+    assert any(b.startswith("users and groups") for b in result.blocked)
+    deny = {"name": "g", "groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    draft = policy.parse({**live.to_data(), "denies": [deny]})
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right)
+    assert any(b.startswith("users and groups") for b in result.blocked)
+
+
+def test_removing_or_changing_a_user_or_group_entry_is_blocked_too(live):
+    grant = {"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    deny = {"name": "g", "users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with_both = policy.parse({**live.to_data(), "grants": [*live.to_data()["grants"], grant], "denies": [deny]})
+    without = policy.parse({**with_both.to_data(), "grants": live.to_data()["grants"], "denies": []})
+    result = checks.check_draft(with_both, without, ADMIN, live.roles, all_right)
+    assert any(b.startswith("users and groups") for b in result.blocked)
+    narrowed = policy.parse({**with_both.to_data(), "denies": [{**deny, "users": ["dave"]}]})
+    result = checks.check_draft(with_both, narrowed, ADMIN, live.roles, all_right)
+    assert any(b.startswith("users and groups") for b in result.blocked)

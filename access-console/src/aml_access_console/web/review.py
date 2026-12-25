@@ -30,6 +30,7 @@ from typing import Callable
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from aml_access_console.policy import names_users_or_groups
 from aml_access_console.web.checks import membership_roles
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 from aml_access_console.web.resources import ANY_TABLE, covering, node_resource, read_fixed_denies
@@ -249,6 +250,11 @@ def build(classification: dict, live, snapshot, tree, asker: Callable | None, bo
     if asker is None:
         report.error = "the review needs the opa binary, which is not configured"
         return report
+    if any(names_users_or_groups(e) for kind in ("grants", "location_grants", "denies") for e in data[kind]):
+        # Step B1 of doc 14 s16.7: the readers are asked role by role, so one through a user or group grant would be missed.
+        report.error = ("the live version has grants or denies that name Keycloak users or groups, which this review does not"
+                        " read yet (doc 14 s16.7, step B2): it cannot be signed")
+        return report
     asked = principals(sorted(data["roles"]), members)
     try:
         readers = asker(data, items, asked)
@@ -321,6 +327,8 @@ def mount_review(app: FastAPI, store, settings, render, signed_in) -> None:
         current = report()
         if current is None:
             return Response("no live version\n", status_code=404, media_type="text/plain")
+        if current.error:   # a refused report would read as "nobody but the admin reads"
+            return Response(f"no review: {current.error}\n", status_code=409, media_type="text/plain")
         name = f"access-review-v{current.live_version}-{current.generated_at:%Y%m%d}.csv"
         return Response(current.csv(), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})

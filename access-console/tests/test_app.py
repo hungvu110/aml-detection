@@ -87,6 +87,27 @@ def test_with_the_sync_the_bundle_serves_the_members_of_the_last_snapshot(store,
     with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.content))) as tar:
         data = json.loads(tar.extractfile("/data.json").read())
     assert data["roles"]["analyst"] == ["analyst3@aml.local"] and "role_sources" not in data
+    assert data["users"] == {} and data["groups"] == {}   # a snapshot written before the maps: empty, uc.rego fails closed
+
+
+def test_the_bundle_serves_the_keycloak_users_and_groups_of_the_last_snapshot(store, seed, keypair):
+    import gzip
+    import io
+    import json
+    import tarfile
+
+    from aml_access_console.sync import SyncStatus
+
+    content = policy.from_seed(seed)
+    store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "v1", None)
+    maps = {"users": {"carol": "carol@aml.local"}, "groups": {"grp_reporting": ["carol"]}}
+    store.add_snapshot(dict(content.roles), [], {}, maps)
+    client = TestClient(create_app(store, keypair[0], TOKEN, sync_status=SyncStatus()))
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(client.get(BUNDLE_PATH, headers=AUTH).content))) as tar:
+        data = json.loads(tar.extractfile("/data.json").read())
+        manifest = json.loads(tar.extractfile("/.manifest").read())
+    assert data["users"] == maps["users"] and data["groups"] == maps["groups"]
+    assert {"users", "groups"} <= set(manifest["roots"])
 
 
 def test_metrics_show_the_served_revision_and_the_requests_of_opa(client, store, seed):

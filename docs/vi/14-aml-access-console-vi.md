@@ -136,7 +136,7 @@ Database `aml_access`, thuộc role Postgres riêng của console:
 |---|---|
 | `policy_version` | `version` (số nguyên tăng dần), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: role, grant, location grant), `content_sha256`. Trigger từ chối UPDATE, DELETE và TRUNCATE (đã xây ở phase 1) |
 | `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện. Cũng chỉ ghi thêm (đã xây ở phase 1) |
-| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → email), `flags`, `membership_sha256`: mỗi lần thành viên đọc từ Keycloak thay đổi thì có một dòng. Chỉ ghi thêm (đã xây ở phase 2a) |
+| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → email), `flags`, `membership_sha256`, `directory` (JSONB: user và group Keycloak của mục 16.7, từ bước B1; NULL ở các dòng cũ): mỗi lần thành viên, user hay group đọc từ Keycloak thay đổi thì có một dòng. Chỉ ghi thêm (đã xây ở phase 2a) |
 | `policy_draft` | `editor` (email của admin, khóa chính), `based_on`, `content` (JSONB), `updated_at`: mỗi admin một bản nháp, thay ở mỗi lần sửa, bị xóa khi Apply hoặc Discard. Không chỉ-ghi-thêm: bản nháp không phải policy (đã xây ở phase 3b) |
 | `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn); không dòng nào bị sửa (đã xây ở phase 4a) |
 
@@ -393,8 +393,9 @@ Một policy item của Ranger ghi user và group. Ở đây mỗi grant ghi m�
 theo quy ước (`analyst` từ `grp_analyst`, `svc-x` từ client `svc-x`). Chủ dự án chọn cách của Ranger: grant hay deny ghi thẳng
 **user theo username** Keycloak và **group** Keycloak, mọi group của realm `aml`. Không có loại thứ ba: role bị bỏ.
 
-- Unity Catalog chỉ gửi e-mail của người hỏi, nên bundle sẽ mang hai bảng đọc từ Keycloak (từ bước B): `data.users` (username →
-  e-mail, so không phân biệt hoa thường; tài khoản không có e-mail bị bỏ qua) và `data.groups` (group → các username).
+- Unity Catalog chỉ gửi e-mail của người hỏi, nên bundle mang hai bảng đọc từ Keycloak (từ bước B1): `data.users` (username →
+  e-mail, viết thường; tài khoản bị tắt hoặc không có e-mail bị bỏ qua, như service account của client `airflow`) và
+  `data.groups` (group cấp cao nhất → các username).
 - Grant hay ngoại lệ theo user hoặc group chỉ tới một tài khoản: khi hai tài khoản dùng chung e-mail, không tài khoản nào nhận.
   Deny thì tới mọi tài khoản có thể ứng với e-mail đó. Các dạng theo role vẫn đi theo e-mail cho tới bước C.
 - Deny an toàn khi thiếu thông tin: khi hai bảng không xác định được người hỏi (không tài khoản nào có e-mail đó, hoặc không có
@@ -408,5 +409,6 @@ Ba pull request, để OPA không bao giờ chạy thiếu các quyền hiện c
 | Bước | Nội dung | Đạt khi |
 |---|---|---|
 | A (đã xây) | `uc.rego` nhận `users` và `groups` trong grant, location grant và deny, bên cạnh `role`; `data.users` và `data.groups` là tùy chọn | Mọi câu golden giữ câu trả lời; `tests/subjects_test.rego` phủ user, group, e-mail dùng chung, deny cho mọi người và ngoại lệ |
-| B | Console phục vụ hai bảng, ghi một phiên bản dùng user và group thay cho role, form chọn user và group từ Keycloak; Resources, Rà soát quyền và các guard đi theo | Các câu golden giữ câu trả lời trước và sau khi chuyển; với Keycloak thật, user được thêm vào group thì nhận quyền của group và mất khi bị gỡ ra |
+| B1 (đã xây) | Mỗi lần sync giữ user (kể cả service account, đọc qua client của chúng) và group Keycloak trong snapshot, bundle phục vụ chúng dưới dạng `data.users` và `data.groups`. Một phiên bản có thể ghi user và group: Policies và History hiển thị chúng, và form giữ nguyên policy chứa chúng. Cho tới B2, guard từ chối draft thay đổi entry như vậy, Resources và Rà soát quyền ghi rõ là chưa tính chúng (không ký được, và từ chối tải CSV), và import seed có chúng bị từ chối. Group được phiên bản đang chạy nhắc tới mà không có trong Keycloak sẽ bị gắn cờ. Thành viên của subgroup không được tính vào group cha | Với Keycloak thật, bundle liệt kê user và service account của realm theo username cùng các group, và user được thêm vào group xuất hiện trong `data.groups` |
+| B2 | Một phiên bản dùng user và group thay cho role; form chọn user và group từ Keycloak; Resources, Rà soát quyền và các guard (G2, G3) đọc chúng | Các câu golden giữ câu trả lời trước và sau khi chuyển; với Keycloak thật, user được thêm vào group thì nhận quyền của group và mất khi bị gỡ ra |
 | C | Bỏ đường role khỏi Rego, các deny cố định trong Git ghi user và group, bỏ `role_sources`; tài liệu 06 và 14 | `opa test` không còn role; các câu golden giữ câu trả lời |

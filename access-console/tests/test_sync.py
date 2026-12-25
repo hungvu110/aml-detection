@@ -28,6 +28,16 @@ class FakeDirectory:
             raise KeycloakError("connection refused")
         return self.clients.get(client_id)
 
+    def users(self):
+        if self.down:
+            raise KeycloakError("connection refused")
+        found = {u["username"]: u for members in self.groups.values() for u in members}
+        found.update({a["username"]: a for a in self.clients.values()})
+        found.update({u["username"]: u for u in self.loose})
+        return [found[n] for n in sorted(found)]
+
+    loose: list = []   # users in no group
+
 
 @pytest.fixture
 def seeded(store, seed):
@@ -48,7 +58,9 @@ def test_the_first_sync_of_the_realm_gives_exactly_the_members_of_version_1(seed
     status = sync.SyncStatus()
     snapshot = sync.sync_once(seeded, FakeDirectory(seed["roles"]), status)
     assert snapshot.membership == {r: sorted(m) for r, m in seed["roles"].items()}
-    assert seeded.events[-1]["diff"] == {}  # the same members as written in the version
+    roles_diff = {k: v for k, v in seeded.events[-1]["diff"].items() if k in seed["roles"]}
+    assert roles_diff == {}  # the same members as written in the version; the maps are new, so they are all "added"
+    assert seeded.events[-1]["diff"]["users"]["removed"] == []
     assert status.flags == [] and status.last_success > 0
 
 
@@ -65,7 +77,9 @@ def test_a_new_member_makes_a_new_snapshot_with_its_diff(seeded, seed):
     directory.groups["grp_analyst"].append({"username": "analyst3", "email": "analyst3@aml.local", "enabled": True})
     snapshot = sync.sync_once(seeded, directory, sync.SyncStatus())
     assert "analyst3@aml.local" in snapshot.membership["analyst"]
-    assert seeded.events[-1]["diff"] == {"analyst": {"added": ["analyst3@aml.local"], "removed": []}}
+    assert seeded.events[-1]["diff"] == {"analyst": {"added": ["analyst3@aml.local"], "removed": []},
+                                         "users": {"added": ["analyst3"], "removed": []},
+                                         "group grp_analyst": {"added": ["analyst3"], "removed": []}}
 
 
 def test_a_disabled_user_or_one_without_an_email_is_left_out_with_a_flag(seeded, seed):
@@ -84,7 +98,8 @@ def test_a_missing_group_keeps_its_last_members(seeded, seed):
     del directory.groups["grp_auditor"]
     status = sync.SyncStatus()
     sync.sync_once(seeded, directory, status)
-    assert len(seeded.snapshots) == 1  # nothing changed: auditor kept auditor1
+    assert seeded.snapshots[-1].membership["auditor"] == ["auditor1@aml.local"]  # the role auditor kept auditor1
+    assert "grp_auditor" not in seeded.snapshots[-1].directory["groups"]        # the group itself is gone from the map
     assert any("grp_auditor not found" in f for f in status.flags)
 
 
@@ -200,3 +215,101 @@ def test_a_snapshot_that_cannot_be_written_is_not_a_good_read(seeded, seed, monk
     with pytest.raises(RuntimeError):
         sync.sync_once(seeded, directory, status)
     assert status.last_success == 0.0
+
+
+
+# --- the Keycloak maps of doc 14 s16.7: users by username, groups by name
+
+def test_a_snapshot_keeps_every_user_and_group_of_the_realm(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    directory.loose = [{"username": "carol", "email": "Carol@AML.local", "enabled": True}]
+    snapshot = sync.sync_once(seeded, directory, sync.SyncStatus())
+    users, groups = snapshot.directory["users"], snapshot.directory["groups"]
+    assert users["analyst1"] == "analyst1@aml.local" and users["carol"] == "carol@aml.local"   # e-mails kept in lower case
+    assert users["service-account-svc-pipeline"] == "svc-pipeline@aml.local"
+    assert groups["grp_analyst"] == ["analyst1", "analyst2"] and groups["grp_unused"] == []
+
+
+def test_a_user_who_cannot_be_matched_is_left_out_of_the_maps_and_listed(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    directory.groups["grp_analyst"] += [{"username": "off", "email": "off@aml.local", "enabled": False},
+                                         {"username": "mailless", "enabled": True}]
+    status = sync.SyncStatus()
+    snapshot = sync.sync_once(seeded, directory, status)
+    assert "off" not in snapshot.directory["users"] and "mailless" not in snapshot.directory["users"]
+    assert snapshot.directory["groups"]["grp_analyst"] == ["analyst1", "analyst2"]
+    assert "off (disabled)" in status.left_out and "mailless (no e-mail)" in status.left_out
+    assert any("analyst: user mailless has no e-mail" in f for f in status.flags)   # the role path flags it, as before
+
+
+def test_a_new_user_in_no_role_still_makes_a_new_snapshot(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.loose = [{"username": "carol", "email": "carol@aml.local", "enabled": True}]
+    snapshot = sync.sync_once(seeded, directory, sync.SyncStatus())
+    assert snapshot is not None and snapshot.directory["users"]["carol"] == "carol@aml.local"
+    assert seeded.events[-1]["diff"]["users"] == {"added": ["carol"], "removed": []}
+    assert sync.sync_once(seeded, directory, sync.SyncStatus()) is None
+
+
+def test_a_group_change_alone_makes_a_new_snapshot_with_its_diff(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    directory.loose = [{"username": "carol", "email": "carol@aml.local", "enabled": True}]
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.groups["grp_reporting"] = [{"username": "carol", "email": "carol@aml.local", "enabled": True}]
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    assert seeded.events[-1]["diff"]["group grp_reporting"] == {"added": ["carol"], "removed": []}
+
+
+def test_no_users_at_all_after_some_is_refused_and_the_maps_are_kept(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    first = sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.users = lambda: []
+    with pytest.raises(sync.SyncRefused, match="no user"):
+        sync.sync_once(seeded, directory, sync.SyncStatus())
+    assert seeded.latest_snapshot() == first
+
+
+def test_a_failed_read_of_the_maps_keeps_the_last_ones_and_still_writes_the_role_changes(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    first = sync.sync_once(seeded, directory, sync.SyncStatus())
+
+    def down():
+        raise KeycloakError("GET /users: timed out")
+
+    directory.users = down
+    directory.groups["grp_analyst"] = directory.groups["grp_analyst"][:1]   # analyst2 leaves: the role must lose them
+    status = sync.SyncStatus()
+    snapshot = sync.sync_once(seeded, directory, status)
+    assert snapshot.membership["analyst"] == ["analyst1@aml.local"]
+    assert snapshot.directory == first.directory
+    assert any("users and groups could not be read" in f for f in status.flags)
+
+
+def test_an_email_change_shows_in_the_diff(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    directory.loose = [{"username": "carol", "email": "carol@aml.local", "enabled": True}]
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.loose = [{"username": "carol", "email": "carol@other.local", "enabled": True}]
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    assert seeded.events[-1]["diff"]["user carol"] == {"added": ["carol@other.local"], "removed": ["carol@aml.local"]}
+
+
+def test_a_group_the_live_version_names_but_keycloak_lacks_is_flagged(store, seed):
+    content = policy.from_seed(seed)
+    content = content.with_role_sources(policy.default_role_sources(content.roles))
+    data = content.to_data()
+    data["denies"] = [{"name": "g", "groups": ["grp_gone"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
+    store.add_version(policy.parse(data), "seed", "v1", None)
+    status = sync.SyncStatus()
+    sync.sync_once(store, FakeDirectory(seed["roles"]), status)
+    assert any("grp_gone" in f and "not found in Keycloak" in f for f in status.flags)
+
+
+def test_no_human_user_left_is_refused_even_when_service_accounts_remain(seeded, seed):
+    directory = FakeDirectory(seed["roles"])
+    first = sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.users = lambda: list(directory.clients.values())   # /users came back empty; only the clients answered
+    with pytest.raises(sync.SyncRefused, match="no user"):
+        sync.sync_once(seeded, directory, sync.SyncStatus())
+    assert seeded.latest_snapshot() == first

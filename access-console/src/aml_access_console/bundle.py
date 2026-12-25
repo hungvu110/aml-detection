@@ -1,7 +1,7 @@
 """The signed OPA bundle that the console serves (doc 14 s6 and s8).
 
 A gzipped tar with three files:
-  /data.json          roles, grants, location_grants (the bundle's roots)
+  /data.json          roles, grants, location_grants, denies, users, groups (the bundle's roots)
   /.manifest          {"revision": "v<version>", "roots": [...]}
   /.signatures.json   one RS256 JWT that lists the SHA-256 of the two files above
 
@@ -62,10 +62,12 @@ def _signature(files: dict[str, Any], private_key_pem: bytes) -> str:
 
 
 def build(content: PolicyContent, version: int, private_key_pem: bytes,
-          roles: dict[str, list[str]] | None = None, snapshot: int | None = None) -> Bundle:
-    """`roles` and `snapshot`: the members read from Keycloak (doc 14 s7), in place of those written in the version."""
+          roles: dict[str, list[str]] | None = None, snapshot: int | None = None,
+          users: dict[str, str] | None = None, groups: dict[str, list[str]] | None = None) -> Bundle:
+    """`roles` and `snapshot`: the members read from Keycloak (doc 14 s7), in place of those written in the version; `users`
+    and `groups`: the Keycloak maps of that snapshot (doc 14 s16.7)."""
     files: dict[str, Any] = {
-        "data.json": content.bundle_data(roles),
+        "data.json": content.bundle_data(roles, users, groups),
         ".manifest": {"revision": revision(version, snapshot), "roots": list(ROOTS)},
     }
     signatures = {"signatures": [_signature(files, private_key_pem)]}

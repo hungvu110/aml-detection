@@ -33,6 +33,9 @@ class Directory(Protocol):
     def group_names(self) -> list[str]:
         """The names of the top-level groups of the realm (to show the groups that no role reads)."""
 
+    def users(self) -> list[dict]:
+        """Every user of the realm (username, email, enabled), the service accounts of the clients included."""
+
 
 class KeycloakDirectory:
     def __init__(self, base_url: str, realm: str, client_id: str, client_secret: str, timeout: float = 10) -> None:
@@ -77,7 +80,27 @@ class KeycloakDirectory:
             first += PAGE
 
     def group_names(self) -> list[str]:
-        return sorted(g["name"] for g in self._get("/groups", briefRepresentation="true", max=PAGE) or [])
+        # Top-level groups only: the members of a subgroup are not counted in its parent (doc 14 s16.7).
+        return sorted(g["name"] for g in self._paged("/groups", briefRepresentation="true"))
+
+    def _paged(self, path: str, **query: str | int) -> list[dict]:
+        items, first = [], 0
+        while True:
+            page = self._get(path, first=first, max=PAGE, **query) or []
+            items += page
+            if len(page) < PAGE:
+                return items
+            first += PAGE
+
+    def users(self) -> list[dict]:
+        # The user list of the admin API may leave the service accounts out: they are read from their clients too.
+        found = {u["username"]: u for u in self._paged("/users", briefRepresentation="true") if u.get("username")}
+        for client in self._paged("/clients"):
+            if client.get("serviceAccountsEnabled"):
+                account = self._get(f"/clients/{client['id']}/service-account-user")
+                if account and account.get("username"):
+                    found.setdefault(account["username"], account)
+        return [found[name] for name in sorted(found)]
 
     def service_account(self, client_id: str) -> dict | None:
         clients = self._get("/clients", clientId=client_id) or []

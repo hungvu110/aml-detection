@@ -203,3 +203,12 @@ def test_the_break_glass_admin_is_in_the_csv_and_in_the_hash(classification, liv
     asker = fake_asker({})
     named = review.build(classification, live, None, None, asker, "admin")
     assert "bootstrap_admin" in named.csv() and named.sha256 != review.build(classification, live, None, None, asker).sha256
+
+
+def test_a_live_version_with_user_or_group_grants_is_not_reported_until_the_review_reads_them(classification, live):
+    """Step B1 of doc 14 s16.7: the review asks the roles only, so a reader through a user or group grant would be missed."""
+    data = live.content.to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]})
+    both = Version(3, NOW, "admin1@aml.local", "by group", 2, policy.parse(data))
+    report = review.build(classification, both, None, None, fake_asker({}))
+    assert not report.complete and "users or groups" in report.error

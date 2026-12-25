@@ -123,3 +123,11 @@ def test_without_the_minio_key_the_console_starts_and_the_copy_fails_counted(sto
     writer = audit_export.MinioWriter("http://127.0.0.1:9", "aml-audit", "access-console", "")
     with pytest.raises(audit_export.NotConfigured):
         audit_export.Exporter(store, writer).run_once()
+
+
+def test_import_of_a_seed_that_names_users_or_groups_is_refused_until_the_console_checks_them(store, seed, monkeypatch, capsys):
+    data = {**seed, "grants": [*seed["grants"], {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold",
+                                                 "privileges": ["SELECT"]}]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(data)))
+    assert cli.main(["import", "--actor", "admin", "--reason", "seed"], store=store) == 1
+    assert "users or groups" in capsys.readouterr().err and store.live() is None

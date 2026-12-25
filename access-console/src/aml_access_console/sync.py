@@ -10,6 +10,12 @@ rights away by itself:
   - A disabled user, or a user without an e-mail, is left out, with a flag.
   - A result where every role taken from a group is empty, while some had members, is refused as a whole: it looks like a
     failure (a client that lost query-groups, another realm) rather than everyone leaving at once.
+
+The same read keeps the Keycloak maps of doc 14 s16.7 in the snapshot, for the grants that name users and groups: every user
+of the realm (username -> e-mail in lower case, the service accounts included) and every top-level group (name -> usernames).
+A disabled user or one without an e-mail is left out of both (listed in SyncStatus.left_out, not flagged: Unity Catalog
+names who asks by the e-mail, so such an account never asks OPA; the airflow client's service account has none). A read with no user at all, while the last one had
+some, is refused as a whole too.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ class SyncStatus:
     changes_total: int = 0
     flags: list[str] = field(default_factory=list)
     unmapped_groups: list[str] = field(default_factory=list)
+    left_out: list[str] = field(default_factory=list)   # accounts kept out of the Keycloak maps, with why
     last_error: str = ""
     last_failure: float = 0.0
     wake: threading.Event = field(default_factory=threading.Event)  # "Sync now"
@@ -97,6 +104,49 @@ def diff(old: dict[str, list[str]], new: dict[str, list[str]]) -> dict[str, dict
     return changes
 
 
+def read_directory(directory: Directory) -> tuple[dict, list[str]]:
+    """The Keycloak maps: {"users": {username: e-mail}, "groups": {group: [usernames]}}, and the accounts left out."""
+    users: dict[str, str] = {}
+    left_out: list[str] = []
+    for user in directory.users():
+        name = user.get("username", "?")
+        if not user.get("enabled", True):
+            left_out.append(f"{name} (disabled)")
+        elif not user.get("email"):
+            left_out.append(f"{name} (no e-mail)")
+        else:
+            users[name] = user["email"].lower()
+    groups = {}
+    for group in directory.group_names():
+        members = directory.group_members(group) or []
+        groups[group] = sorted({m["username"] for m in members if m.get("username") in users})
+    return {"users": dict(sorted(users.items())), "groups": groups}, left_out
+
+
+def _groups_named(content) -> set[str]:
+    data = content.to_data()
+    entries = [*data["grants"], *data["location_grants"], *data.get("denies", [])]
+    return {g for e in entries for key in ("groups", "except_groups") for g in e.get(key, []) if g != "*"}
+
+
+def directory_diff(old: dict | None, new: dict) -> dict[str, dict[str, list[str]]]:
+    """What changed in the maps, in the shape of the role diff: "users" and one entry "group <name>" per changed group."""
+    old = old or {"users": {}, "groups": {}}
+    changes = {}
+    added = sorted(set(new["users"]) - set(old["users"]))
+    removed = sorted(set(old["users"]) - set(new["users"]))
+    if added or removed:
+        changes["users"] = {"added": added, "removed": removed}
+    for name in sorted(set(old["users"]) & set(new["users"])):
+        if old["users"][name] != new["users"][name]:   # a new e-mail moves the user's rights to whoever asks with it
+            changes[f"user {name}"] = {"added": [new["users"][name]], "removed": [old["users"][name]]}
+    for group in sorted(set(old["groups"]) | set(new["groups"])):
+        was, now = set(old["groups"].get(group, [])), set(new["groups"].get(group, []))
+        if was != now:
+            changes[f"group {group}"] = {"added": sorted(now - was), "removed": sorted(was - now)}
+    return changes
+
+
 def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapshot | None:
     """One read of Keycloak. Returns the new snapshot, or None when nothing changed or there is no role_sources yet."""
     status.last_attempt = time.time()
@@ -109,14 +159,28 @@ def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapsho
     groups = [role for role, source in live.content.role_sources.items() if source.group is not None]
     if any(before.get(role) for role in groups) and not any(membership.get(role) for role in groups):
         raise SyncRefused("every role taken from a group came back empty; the last members are kept")
+    try:
+        maps, left_out = read_directory(directory)
+    except KeycloakError as error:
+        # The roles are read already: a failure on the maps alone must not freeze their changes (an offboarded user).
+        maps, left_out = (last.directory if last else None), status.left_out
+        flags = flags + [f"Keycloak users and groups could not be read ({error}); the last ones are kept"]
+    else:
+        humans = [u for u in maps["users"] if not u.startswith("service-account-")]
+        had = [u for u in (last.directory or {}).get("users", {}) if not u.startswith("service-account-")] if last else []
+        if had and not humans:
+            raise SyncRefused("Keycloak answered with no user at all; the last users and groups are kept")
+        named = _groups_named(live.content)
+        flags = flags + [f"group {g} is named by the live version but not found in Keycloak: it reaches no one, and a deny"
+                         " on it applies to no one" for g in sorted(named - set(maps["groups"]))]
     mapped = {source.group for source in live.content.role_sources.values() if source.group}
-    status.unmapped_groups = sorted(set(directory.group_names()) - mapped)
-    status.flags = flags
-    if last is not None and last.membership == membership:
+    status.unmapped_groups = sorted(set((maps or {}).get("groups", {})) - mapped)
+    status.flags, status.left_out = flags, left_out
+    if last is not None and last.membership == membership and last.directory == maps:
         status.last_success = time.time()
         return None
-    changes = diff(before, membership)
-    snapshot = store.add_snapshot(membership, flags, changes)
+    changes = {**diff(before, membership), **(directory_diff(last.directory if last else None, maps) if maps else {})}
+    snapshot = store.add_snapshot(membership, flags, changes, maps)
     status.last_success = time.time()   # only once nothing more can fail: a failed write is not a good read
     status.changes_total += 1
     log.info("members from Keycloak: snapshot %s, %s", snapshot.seq, changes or "same as the version")

@@ -74,8 +74,8 @@ class MemoryStore:
     def drop_draft(self, editor):
         self.drafts.pop(editor, None)
 
-    def add_snapshot(self, membership, flags, diff) -> Snapshot:
-        snapshot = Snapshot(len(self.snapshots) + 1, datetime.now(timezone.utc), membership, flags)
+    def add_snapshot(self, membership, flags, diff, directory=None) -> Snapshot:
+        snapshot = Snapshot(len(self.snapshots) + 1, datetime.now(timezone.utc), membership, flags, directory)
         self.snapshots.append(snapshot)
         self.events.append({"kind": "sync", "snapshot": snapshot.seq, "diff": diff})
         return snapshot

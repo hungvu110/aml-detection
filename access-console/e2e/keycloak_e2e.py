@@ -186,12 +186,33 @@ def editor_flow(opener, failures: list[str]) -> None:
     print("editor: a grant to admin1's own role was refused (G3)")
 
 
-def bundle_roles(token: str) -> dict:
+def bundle_data(token: str) -> dict:
     request = urllib.request.Request(f"http://127.0.0.1:{base.CONSOLE_PORT}/bundles/aml-policy.tar.gz",
                                      headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=5) as response:
         with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.read()))) as tar:
-            return json.loads(tar.extractfile("/data.json").read())["roles"]
+            return json.loads(tar.extractfile("/data.json").read())
+
+
+def bundle_roles(token: str) -> dict:
+    return bundle_data(token)["roles"]
+
+
+def maps_flow(token: str, seed: dict, failures: list[str]) -> None:
+    """doc 14 s16.7: the bundle carries every user of the real realm by username (the service accounts too) and every group."""
+    data = bundle_data(token)
+    users, groups = data.get("users", {}), data.get("groups", {})
+    expected = {"admin1": "admin1@aml.local", "mlro1": "mlro1@aml.local",
+                "service-account-svc-pipeline": "svc-pipeline@aml.local", "service-account-svc-detect": "svc-detect@aml.local"}
+    wrong = {u: users.get(u) for u, e in expected.items() if users.get(u) != e}
+    if wrong:
+        failures.append(f"the Keycloak users in the bundle are not those of the realm: {wrong}")
+    if groups.get("grp_analyst") != ["analyst1", "analyst2"] or groups.get("grp_admin") != ["admin1", "admin2"]:
+        failures.append(f"the Keycloak groups in the bundle are not those of the realm: {groups}")
+    machines = {e for role, members in seed["roles"].items() if role.startswith("svc-") for e in members}
+    if not machines <= set(users.values()):
+        failures.append(f"service accounts missing from data.users: {sorted(machines - set(users.values()))}")
+    print(f"maps: {len(users)} users and {len(groups)} groups of the realm in the bundle, the service accounts included")
 
 
 def until(what: str, check, seconds: float) -> float:
@@ -259,6 +280,7 @@ def main() -> int:
         if live["version"] != 2 or not live["role_sources"] or live["identity_snapshot"]["flags"]:
             failures.append(f"after the bootstrap: {live}")
         roles = bundle_roles(token)
+        maps_flow(token, seed, failures)
         if roles != {r: sorted(m) for r, m in seed["roles"].items()}:
             failures.append(f"the members read from Keycloak differ from data.json: {roles}")
 
@@ -280,6 +302,9 @@ def main() -> int:
         kc.call("PUT", f"/admin/realms/aml/users/{user['id']}/groups/{group['id']}")
         granted = until("OPA to grant analyst3", lambda: base.ask(base.OPA_PORTS["after"], SILVER) is True, 90)
         kc.call("DELETE", f"/admin/realms/aml/users/{user['id']}/groups/{group['id']}")
+        joined = until("the bundle to list analyst3 in grp_analyst",
+                       lambda: "analyst3" in bundle_data(token).get("groups", {}).get("grp_analyst", []), 30)
+        print(f"maps: analyst3 is in data.groups.grp_analyst {joined:.0f} s after the change")
         revoked = until("OPA to take it back", lambda: base.ask(base.OPA_PORTS["after"], SILVER) is False, 90)
         print(f"analyst3: granted {granted:.0f} s after joining grp_analyst, refused {revoked:.0f} s after leaving it")
 

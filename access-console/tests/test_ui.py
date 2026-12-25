@@ -325,3 +325,36 @@ def test_the_review_downloads_as_csv(reviewing):
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     assert response.headers["content-disposition"].startswith('attachment; filename="access-review-v1-')
     assert response.text.splitlines()[0].startswith("level,table,columns,role,keycloak_source,member")
+
+
+def test_a_refused_review_is_not_downloaded_as_a_csv(reviewing, store):
+    client, kc, *_ = reviewing
+    data = store.live().content.to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    store.add_version(policy.parse(data), "admin1@aml.local", "by group", store.live().version)
+    kc.groups = ["grp_auditor"]
+    sign_in(client, kc)
+    response = client.get("/ui/review.csv")
+    assert response.status_code == 409 and "users or groups" in response.text
+
+
+def test_resources_says_it_does_not_read_user_or_group_grants_yet(setup, store):
+    client, kc, *_ = setup
+    data = store.live().content.to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    store.add_version(policy.parse(data), "admin1@aml.local", "by group", store.live().version)
+    sign_in(client, kc)
+    assert "users or groups" in client.get("/ui/resources").text
+
+
+def test_the_policies_page_writes_the_users_and_groups_of_an_entry(setup, store):
+    client, kc, *_ = setup
+    data = store.live().content.to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold",
+                           "privileges": ["SELECT"]})
+    data["denies"] = [{"name": "g", "users": ["*"], "except_groups": ["grp_reporting"], "catalogs": ["aml_ibm"],
+                       "schema": "gold", "privileges": ["MODIFY"]}]
+    store.add_version(policy.parse(data), "admin1@aml.local", "by group", store.live().version)
+    sign_in(client, kc)
+    page = client.get("/ui/policies?q=grp_reporting").text
+    assert "user carol · group grp_reporting" in page and "except group grp_reporting" in page

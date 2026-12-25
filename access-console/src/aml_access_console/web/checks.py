@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from aml_access_console.policy import PolicyContent
+from aml_access_console.policy import PolicyContent, names_users_or_groups
 from aml_access_console.web import views
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 
@@ -105,8 +105,19 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
             checks.needs_confirmation.append(f"G2: last week's machine questions could not be asked again "
                                              f"({checks.replay.reason}): confirm that no svc-* job loses a right it needs")
 
+    # Step B1 of doc 14 s16.7: the guards below read roles only, so an entry that names Keycloak users or groups could slip
+    # past G2 and G3. Such a draft is not applied until the editor checks them (step B2).
+    subject_entries = [e for kind in ("grants", "location_grants") for e in diff[kind]["added"] + diff[kind]["removed"]
+                       if names_users_or_groups(e)]
+    subject_entries += [d for d in diff["denies"]["added"] + diff["denies"]["removed"] + diff["denies"]["changed"]
+                        if names_users_or_groups(d) or names_users_or_groups({x["name"]: x for x in live_content.to_data().get("denies", [])}.get(d["name"], {}))]
+    if subject_entries:
+        checks.blocked.append("users and groups: this draft changes grants or denies that name Keycloak users or groups, "
+                              "which the console checks from step B2 of doc 14 s16.7; it cannot be applied yet")
     for kind in ("grants", "location_grants"):
         for entry in diff[kind]["added"]:
+            if names_users_or_groups(entry):
+                continue
             members = membership.get(entry["role"], [])
             until = f", until {entry['valid_until']}" if entry.get("valid_until") else ""
             checks.impact.append(f"{len(members)} member(s) of {entry['role']} gain {', '.join(entry['privileges'])} "
@@ -115,6 +126,8 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
                 checks.blocked.append(f"G3 self-grant: you are a member of {entry['role']}; another admin must add this")
             checks.sensitive |= _touches_labels(entry)
         for entry in diff[kind]["removed"]:
+            if names_users_or_groups(entry):
+                continue
             members = membership.get(entry["role"], [])
             checks.impact.append(f"{len(members)} member(s) of {entry['role']} lose {', '.join(entry['privileges'])} "
                                  f"on {_where(entry)}")
@@ -126,12 +139,16 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
 
     old_denies = {d["name"]: d for d in live_content.to_data().get("denies", [])}
     for deny in diff["denies"]["added"]:
+        if names_users_or_groups(deny):
+            continue
         checks.impact.append(f"deny {deny['name']}: refuses {', '.join(deny['privileges'])} on {_where(deny)} to "
                              f"{', '.join(deny['roles'])}" + (f" except {', '.join(deny['except_roles'])}"
                                                                if deny.get("except_roles") else ""))
         checks.sensitive |= _touches_labels(deny)
     for deny in diff["denies"]["removed"] + diff["denies"]["changed"]:
         before = old_denies.get(deny["name"], deny)
+        if names_users_or_groups(deny) or names_users_or_groups(before):
+            continue
         lifted = deny in diff["denies"]["removed"]
         checks.impact.append(f"deny {deny['name']} {'removed' if lifted else 'changed'}")
         # Any change to a deny that names the editor's role could loosen it for them (fewer roles, catalogs or privileges).

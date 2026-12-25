@@ -22,7 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from aml_access_console.policy import PolicyContent, PolicyError, canonical_json, parse
+from aml_access_console.policy import PolicyContent, PolicyError, canonical_json, names_users_or_groups, parse
 from aml_access_console.web import views
 from aml_access_console.web.editor import _plain, _when
 
@@ -81,7 +81,8 @@ def matches(policy: dict, text: str) -> bool:
         return True
     words = [*policy.get("catalogs", []), policy.get("schema", ""), *policy.get("locations", [])]
     for row in [*policy["allows"], *policy["denies"]]:
-        words += [row.get("role", ""), row.get("name", ""), *row.get("roles", []), *row.get("privileges", [])]
+        words += [row.get("role", ""), row.get("name", ""), *row.get("roles", []), *row.get("privileges", []),
+                  *row.get("users", []), *row.get("groups", [])]
     return any(text in w.lower() for w in words if w)
 
 
@@ -149,6 +150,9 @@ def replace(content: PolicyContent, policy: dict, delete: bool = False) -> Polic
     old = find(content, policy["kind"], policy["key"]) if policy["key"] else None
     if policy["key"] and old is None:
         raise PolicyError("this policy is no longer in the draft (the page was stale): open the list again")
+    if old is not None and any(names_users_or_groups(e) for e in old["allows"] + old["denies"]):
+        # The rows of this form are roles only: saving it would drop those entries without a word.
+        raise PolicyError("this policy names Keycloak users or groups, which the forms edit from step B2 of doc 14 s16.7; it is kept as it is")
     grants_key = "grants" if policy["kind"] == "catalog" else "location_grants"
     old_allows = [canonical_json(e) for e in (old["allows"] if old else [])]
     old_denies = {d["name"] for d in (old["denies"] if old else [])}
@@ -166,12 +170,26 @@ def replace(content: PolicyContent, policy: dict, delete: bool = False) -> Polic
     return parse({**data, grants_key: kept_grants + allows, "denies": kept_denies + denies})
 
 
+def _deny_reaches(deny: dict, allow: dict) -> bool:
+    """Whether a deny names the subjects of an Allow row (a role, or users and groups) and does not except them."""
+    everyone = any("*" in deny.get(kind, []) for kind in ("roles", "users", "groups"))
+    if allow.get("role"):
+        if allow["role"] in deny.get("except_roles", []):
+            return False
+        return everyone or allow["role"] in deny.get("roles", [])
+    # Struck only when the deny reaches every user and group of the row, and excepts none of them.
+    users, groups = set(allow.get("users", [])), set(allow.get("groups", []))
+    if users & set(deny.get("except_users", [])) or groups & set(deny.get("except_groups", [])):
+        return False
+    return everyone or (users <= set(deny.get("users", [])) and groups <= set(deny.get("groups", [])))
+
+
 def overridden(policy: dict, allow: dict, denies: list[dict]) -> dict[str, str]:
     """The privileges of an Allow row that a deny (of the console or fixed in Git) takes back on the whole resource:
     privilege -> the name of the deny. A deny that covers only part of the resource is not counted."""
     taken = {}
     for deny in denies:
-        if allow["role"] in deny.get("except_roles", []) or ("*" not in deny["roles"] and allow["role"] not in deny["roles"]):
+        if not _deny_reaches(deny, allow):
             continue
         catalogs_covered = "*" in deny["catalogs"] or set(policy["catalogs"]) <= set(deny["catalogs"])
         schema_covered = deny["schema"] == "*" or deny["schema"] == policy["schema"] != "*"
