@@ -38,6 +38,9 @@
       {% if n.missing %}<span class="chip deny">not in Unity Catalog</span>{% endif %}
       {% if n.type %}<span class="chip off">{{ n.type }}{% if n.format %} · {{ n.format }}{% endif %}</span>{% endif %}</h2>
     {% if n.comment %}<p class="muted">{{ n.comment }}</p>{% endif %}
+    {% if n.columns %}<div class="card"><h2 style="margin-top:0">Columns</h2>
+      <table><tr><th>Column</th><th>Type</th></tr>{% for c in n.columns %}<tr><td class="mono">{{ c.name }}</td><td class="muted">{{ c.type }}</td></tr>{% endfor %}</table>
+      <p class="muted">A policy can name these columns (doc 14 s16.8). Unity Catalog asks about the table only: a grant limited to columns gives nothing through it until the Spark extension of phase 6, and a deny limited to columns refuses the whole table.</p></div>{% endif %}
 
     <div class="card"><h2 style="margin-top:0">Who may do what</h2>
       {% if detail.effective.error %}<div class="flag">{{ detail.effective.error }}</div>
@@ -51,7 +54,7 @@
       {% endmacro %}
       {% set with_rights = [] %}{% set without = [] %}
       {% for r in detail.effective.roles %}{% if r.allowed.values() | select | list %}{% set _ = with_rights.append(r) %}{% else %}{% set _ = without.append(r) %}{% endif %}{% endfor %}
-      <table><tr><th>Who</th><th>Groups and roles in Keycloak</th>{% for p in detail.effective.privileges %}<th>{{ p }}{% if detail.level == 'schema' and p in ['SELECT', 'MODIFY'] %} <span class="muted">(tables)</span>{% endif %}</th>{% endfor %}</tr>
+      <table><tr><th>Who</th><th>Groups and roles in Keycloak</th>{% for p in detail.effective.privileges %}<th>{{ p }}{% if detail.level == 'schema' and p in ['SELECT', 'MODIFY'] %} <span class="muted" title="what a grant on every table of the schema gives; a grant on some tables shows on each table">(every table)</span>{% endif %}</th>{% endfor %}</tr>
         {{ rows(with_rights) }}
         {% if not with_rights %}<tr><td colspan="9" class="muted">No one has a right here.</td></tr>{% endif %}
       </table>

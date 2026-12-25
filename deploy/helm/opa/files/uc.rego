@@ -53,7 +53,7 @@ granted if {
 granted if {
 	input.privilege == "USE_SCHEMA"
 	some grant in grants
-	grant_covers(grant)
+	grant_schema(grant)
 	not metadata_only(grant)
 }
 
@@ -87,7 +87,20 @@ grants contains grant if {
 	some grant in data.grants
 	names_principal(grant)
 	active(grant)
+	not column_limited(grant)
+	not malformed_resource(grant)
 }
+
+# Tables or columns that are not lists cannot be read: such a grant gives nothing, not even the way in.
+malformed_resource(entry) if {
+	some field in ["tables", "columns"]
+	field in object.keys(entry)
+	not is_array(entry[field])
+}
+
+# Unity Catalog asks about a table, never a column (doc 14 s16.8): a grant limited to some columns gives nothing here, the
+# Spark extension of phase 6 reads it. Columns that are not a list count as limited.
+column_limited(entry) if not "*" in object.get(entry, "columns", ["*"])
 
 # Who the principal is in Keycloak: Unity Catalog sends the e-mail, the bundle says which username has it.
 default users := {}
@@ -218,12 +231,27 @@ excepted(deny) if {
 deny_covers(deny) if {
 	deny_catalog(deny)
 	deny.schema == "*"
+	deny_table(deny)
 }
 
 deny_covers(deny) if {
 	deny_catalog(deny)
 	deny.schema == scope.schema
+	deny_table(deny)
 }
+
+# A deny on some tables refuses those tables; one on some columns refuses the whole table (Unity Catalog cannot do less);
+# tables that are not a list refuse everything the deny covers otherwise.
+deny_table(deny) if "*" in object.get(deny, "tables", ["*"])
+
+deny_table(deny) if {
+	scope.table != ""
+	scope.table in deny.tables
+}
+
+deny_table(deny) if not is_array(object.get(deny, "tables", ["*"]))
+
+deny_table(deny) if count(object.get(deny, "tables", ["*"])) == 0 # an empty list (a slip in Git) refuses every table
 
 deny_catalog(deny) if "*" in deny.catalogs
 
@@ -234,24 +262,41 @@ deny_names_privilege(deny) if "*" in deny.privileges
 deny_names_privilege(deny) if input.privilege in deny.privileges
 
 # Where the resource sits. The metastore and the objects outside the three levels have no scope, so only the admin passes.
-scope := {"catalog": input.resource.name, "schema": ""} if input.resource.type == "CATALOG"
+scope := {"catalog": input.resource.name, "schema": "", "table": ""} if input.resource.type == "CATALOG"
 
-scope := {"catalog": input.resource.parents[0].name, "schema": input.resource.name} if input.resource.type == "SCHEMA"
+scope := {"catalog": input.resource.parents[0].name, "schema": input.resource.name, "table": ""} if {
+	input.resource.type == "SCHEMA"
+}
 
-scope := {"catalog": input.resource.parents[1].name, "schema": input.resource.parents[0].name} if {
+scope := {"catalog": input.resource.parents[1].name, "schema": input.resource.parents[0].name, "table": input.resource.name} if {
 	input.resource.type in {"TABLE", "VOLUME", "FUNCTION", "REGISTERED_MODEL"}
 	count(input.resource.parents) == 2
 }
 
-# A grant on `schema: "*"` covers the whole catalog (a catalog-level privilege, like BROWSE, only exists there).
+# A grant on `schema: "*"` covers the whole catalog (a catalog-level privilege, like BROWSE, only exists there). A grant on
+# some tables (`tables`, doc 14 s16.8) covers those tables only, in its schema or in every schema; on the schema itself it
+# opens the way (USE_SCHEMA) and nothing else.
 grant_covers(grant) if {
+	grant_schema(grant)
+	grant_table(grant)
+}
+
+grant_schema(grant) if {
 	scope.catalog in grant.catalogs
 	grant.schema == "*"
 }
 
-grant_covers(grant) if {
+grant_schema(grant) if {
 	scope.catalog in grant.catalogs
 	grant.schema == scope.schema
+}
+
+grant_table(grant) if "*" in object.get(grant, "tables", ["*"])
+
+grant_table(grant) if {
+	input.resource.type == "TABLE" # not a volume, function or model that has the name of a table
+	scope.table != ""
+	scope.table in grant.tables
 }
 
 # BROWSE and READ_METADATA let a user find an object, not read it, so they do not make the catalog usable.

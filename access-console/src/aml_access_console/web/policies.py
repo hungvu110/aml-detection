@@ -37,26 +37,32 @@ MAX_ROWS = 20
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
-def policy_key(kind: str, places: list[str], schema: str = "") -> str:
-    return hashlib.sha256(canonical_json([kind, sorted(places), schema])).hexdigest()[:12]
+def policy_key(kind: str, places: list[str], schema: str = "", tables: list[str] | None = None,
+               columns: list[str] | None = None) -> str:
+    """One policy per resource: catalogs, schema, and the tables and columns below it when it names some (doc 14 s16.8)."""
+    parts = [kind, sorted(places), schema] + ([sorted(tables or []), sorted(columns or [])] if tables or columns else [])
+    return hashlib.sha256(canonical_json(parts)).hexdigest()[:12]
 
 
 def catalog_policies(content: PolicyContent) -> list[dict]:
-    """One policy per (catalogs, schema): its grants as Allow rows and its denies as Deny rows."""
+    """One policy per resource (catalogs, schema, tables, columns): its grants as Allow rows and its denies as Deny rows."""
     data = content.to_data()
     groups: dict[str, dict] = {}
 
     def group(entry: dict) -> dict:
         catalogs, schema = sorted(entry["catalogs"]), entry["schema"]
-        key = policy_key("catalog", catalogs, schema)
+        tables, columns = entry.get("tables"), entry.get("columns")
+        key = policy_key("catalog", catalogs, schema, tables, columns)
         return groups.setdefault(key, {"kind": "catalog", "key": key, "catalogs": catalogs, "schema": schema,
-                                       "allows": [], "denies": []})
+                                       "tables": sorted(tables) if tables else None,
+                                       "columns": sorted(columns) if columns else None, "allows": [], "denies": []})
 
     for grant in data["grants"]:
         group(grant)["allows"].append(grant)
     for deny in data.get("denies", []):
         group(deny)["denies"].append(deny)
-    return sorted(groups.values(), key=lambda p: (p["catalogs"][0] if p["catalogs"] else "", p["catalogs"], p["schema"]))
+    return sorted(groups.values(), key=lambda p: (p["catalogs"][0] if p["catalogs"] else "", p["catalogs"], p["schema"],
+                                                  p["tables"] or [], p["columns"] or []))
 
 
 def location_policies(content: PolicyContent) -> list[dict]:
@@ -79,7 +85,8 @@ def matches(policy: dict, text: str) -> bool:
     text = text.strip().lower()
     if not text:
         return True
-    words = [*policy.get("catalogs", []), policy.get("schema", ""), *policy.get("locations", [])]
+    words = [*policy.get("catalogs", []), policy.get("schema", ""), *policy.get("locations", []),
+             *(policy.get("tables") or []), *(policy.get("columns") or [])]
     for row in [*policy["allows"], *policy["denies"]]:
         words += [row.get("role", ""), row.get("name", ""), *row.get("roles", []), *row.get("privileges", []),
                   *row.get("users", []), *row.get("groups", [])]
@@ -150,9 +157,11 @@ def replace(content: PolicyContent, policy: dict, delete: bool = False) -> Polic
     old = find(content, policy["kind"], policy["key"]) if policy["key"] else None
     if policy["key"] and old is None:
         raise PolicyError("this policy is no longer in the draft (the page was stale): open the list again")
-    if old is not None and any(names_users_or_groups(e) for e in old["allows"] + old["denies"]):
+    if old is not None and any(names_users_or_groups(e) or e.get("tables") or e.get("columns")
+                               for e in old["allows"] + old["denies"]):
         # The rows of this form are roles only: saving it would drop those entries without a word.
-        raise PolicyError("this policy names Keycloak users or groups, which the forms edit from step B2 of doc 14 s16.7; it is kept as it is")
+        raise PolicyError("this policy names Keycloak users or groups, or tables and columns, which the forms edit from step"
+                          " B2b of doc 14 s16.7; it is kept as it is")
     grants_key = "grants" if policy["kind"] == "catalog" else "location_grants"
     old_allows = [canonical_json(e) for e in (old["allows"] if old else [])]
     old_denies = {d["name"] for d in (old["denies"] if old else [])}
@@ -193,7 +202,9 @@ def overridden(policy: dict, allow: dict, denies: list[dict]) -> dict[str, str]:
             continue
         catalogs_covered = "*" in deny["catalogs"] or set(policy["catalogs"]) <= set(deny["catalogs"])
         schema_covered = deny["schema"] == "*" or deny["schema"] == policy["schema"] != "*"
-        if not (catalogs_covered and schema_covered):
+        # A deny on some tables covers a policy on those tables only (a deny on columns refuses the whole table).
+        tables_covered = not deny.get("tables") or bool(policy.get("tables")) and set(policy["tables"]) <= set(deny["tables"])
+        if not (catalogs_covered and schema_covered and tables_covered):
             continue
         for privilege in allow["privileges"]:
             if "*" in deny["privileges"] or privilege in deny["privileges"]:

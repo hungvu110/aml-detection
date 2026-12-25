@@ -84,8 +84,9 @@ def edit(content: PolicyContent, kind: str, action: str, entry: dict | None, tar
         index = next((i for i, row in enumerate(rows) if views.entry_id(row) == target), None)
         if index is None:
             raise PolicyError("that entry is no longer in the draft (the page was stale): reload it")
-        if names_users_or_groups(rows[index]):
-            raise PolicyError("that entry names Keycloak users or groups, which the forms edit from step B2 of doc 14 s16.7; it is kept as it is")
+        if action == "save" and (names_users_or_groups(rows[index]) or rows[index].get("tables") or rows[index].get("columns")):
+            raise PolicyError("that entry names Keycloak users or groups, or tables and columns, which the forms edit from"
+                              " step B2b of doc 14 s16.7; it is kept as it is (it can be removed)")
         del rows[index]
         if action == "save" and entry is not None:
             rows.insert(index, entry)

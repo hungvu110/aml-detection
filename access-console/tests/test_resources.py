@@ -31,7 +31,9 @@ class FakeUnityCatalog:
         self.calls, self.down = [], False
         self.catalogs = [[{"name": "aml_labels"}, {"name": "aml_ibm", "comment": "IBM"}], [{"name": "aml_shared"}]]
         self.schemas = {"aml_ibm": [{"name": "gold"}, {"name": "bronze"}], "aml_labels": [{"name": "ibm"}], "aml_shared": []}
-        self.tables = {("aml_ibm", "gold"): [{"name": "alert", "table_type": "EXTERNAL", "data_source_format": "DELTA"}],
+        self.tables = {("aml_ibm", "gold"): [{"name": "alert", "table_type": "EXTERNAL", "data_source_format": "DELTA",
+                                                    "columns": [{"name": "score", "type_name": "DOUBLE", "position": 1},
+                                                                {"name": "alert_id", "type_name": "STRING", "position": 0}]}],
                        ("aml_labels", "ibm"): [{"name": "txn_label"}]}
 
     def __call__(self, method, url, token=None, form=None, timeout=10):
@@ -64,7 +66,8 @@ def test_the_tree_is_read_as_the_lookup_identity_with_every_page_and_include_bro
     tree = reader(fake).tree()
     assert [c["name"] for c in tree.catalogs] == ["aml_ibm", "aml_labels", "aml_shared"]
     assert [s["name"] for s in tree.find("aml_ibm")["schemas"]] == ["bronze", "gold"]
-    assert tree.find("aml_ibm", "gold", "alert") == {"name": "alert", "type": "EXTERNAL", "format": "DELTA"}
+    assert tree.find("aml_ibm", "gold", "alert") == {"name": "alert", "type": "EXTERNAL", "format": "DELTA", "columns": [
+        {"name": "alert_id", "type": "STRING"}, {"name": "score", "type": "DOUBLE"}]}   # in the table's order
     assert tree.counts == {"catalogs": 3, "schemas": 3, "tables": 2}
     first = fake.calls[0]
     assert first[3]["grant_type"] == "client_credentials" and first[3]["client_id"] == "access-console"
@@ -227,3 +230,26 @@ def test_when_unity_catalog_is_down_the_page_says_so_and_shows_the_policy_names(
     _test_ui.sign_in(client, kc)
     response = client.get("/ui/resources?q=labels")
     assert "could not be read" in response.text and "aml_labels" in response.text
+
+
+
+def test_a_table_node_lists_its_columns_and_the_policies_on_that_table(page, store):
+    client, kc, *_ = page
+    data = store.live().content.to_data()
+    data["grants"] += [{"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
+                        "columns": ["score"], "privileges": ["SELECT"]},
+                       {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["aml_case"],
+                        "privileges": ["SELECT"]}]
+    store.add_version(policy.parse(data), "admin1@aml.local", "tables", store.live().version)
+    _test_ui.sign_in(client, kc)
+    node = client.get("/ui/resources?catalog=aml_ibm&schema=gold&table=alert").text
+    assert "alert_id" in node and "DOUBLE" in node and "phase 6" in node
+    assert "aml_ibm · gold · alert · columns score" in node and "aml_case" not in node
+
+
+def test_coverage_follows_the_tables_of_an_entry():
+    data = {"grants": [{"catalogs": ["c"], "schema": "s", "tables": ["t1"], "privileges": ["SELECT"]},
+                       {"catalogs": ["c"], "schema": "s", "privileges": ["SELECT"]}], "denies": []}
+    assert len(resources.covering(data, [], "c", "s", "t1")["grants"]) == 2
+    assert len(resources.covering(data, [], "c", "s", "t2")["grants"]) == 1
+    assert len(resources.covering(data, [], "c", "s")["grants"]) == 2

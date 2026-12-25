@@ -36,6 +36,7 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._@+-]{0,254}")
 _GROUP = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,98}[A-Za-z0-9._-])?")   # no space at either end
 SUBJECT_FIELDS = ("users", "groups", "except_users", "except_groups")
+_COLUMN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,254}")
 # What OPA's time.parse_rfc3339_ns accepts: Python's fromisoformat also takes "2027-01-31 00:00+0700", which OPA does not
 # parse, and a date OPA cannot parse would make a grant that never ends.
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")
@@ -61,7 +62,7 @@ def _privileges(values: list[str]) -> list[str]:
 
 
 def _name_or_star(value: str, what: str) -> str:
-    if value != "*" and not _NAME.match(value):
+    if value != "*" and not _NAME.fullmatch(value):
         raise ValueError(f"{what} {value!r} is not a valid name")
     return value
 
@@ -135,6 +136,59 @@ class _Dated(_Strict):
         return self
 
 
+def _every_or_names(values: list[str], what: str) -> list[str] | None:
+    """["*"] is every one, stored as None (so it is the same policy as without the field); "*" next to names is refused."""
+    _distinct(values, what)
+    if "*" in values and len(values) > 1:
+        raise ValueError(f"{what} are either \"*\" or names, not both: {values}")
+    return None if values == ["*"] else values
+
+
+class _Resource(BaseModel):
+    """Below the schema, as Ranger's resources (doc 14 s16.8): some tables, and in them some columns. None means every one.
+    Unity Catalog asks about tables only: uc.rego gives nothing for a grant limited to columns (the Spark extension of phase
+    6 reads them) and refuses the whole table for a deny limited to columns."""
+
+    tables: list[str] | None = None
+    columns: list[str] | None = None
+
+    @field_validator("tables")
+    @classmethod
+    def _check_tables(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        return _every_or_names([_name_or_star(v, "table") for v in values], "tables")
+
+    @field_validator("columns")
+    @classmethod
+    def _check_columns(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        for value in values:
+            if value != "*" and not _COLUMN.fullmatch(value):
+                raise ValueError(f"column {value!r} is not a valid name")
+        return _every_or_names(values, "columns")
+
+    @model_validator(mode="after")
+    def _check_columns_need_tables(self):
+        if self.columns is not None and self.tables is None:
+            raise ValueError("columns need tables: name the tables whose columns they are")
+        return self
+
+
+def where(entry: dict) -> str:
+    """The resource of an entry, as the pages write it: aml_ibm · gold · alert · columns score."""
+    places = entry.get("catalogs") or entry.get("locations") or []
+    words = [", ".join(places)]
+    if entry.get("schema"):
+        words.append(entry["schema"])
+    if entry.get("tables"):
+        words.append(", ".join(entry["tables"]))
+    if entry.get("columns"):
+        words.append("columns " + ", ".join(entry["columns"]))
+    return " · ".join(words)
+
+
 def _one_form(entry: _Subjects, role: str | None) -> None:
     if role is not None and (entry.users or entry.groups):
         raise ValueError("a grant names either a role or users and groups, not both")
@@ -142,7 +196,7 @@ def _one_form(entry: _Subjects, role: str | None) -> None:
         raise ValueError("a grant names no one: give users, groups or a role")
 
 
-class Grant(_Dated, _Subjects):
+class Grant(_Dated, _Subjects, _Resource):
     """Who (a role, or Keycloak users and groups) → catalogs → one schema (`*` for every schema) → privileges."""
 
     role: str | None = None
@@ -232,7 +286,7 @@ class LocationGrant(_Dated, _Subjects):
         return self
 
 
-class Deny(_Strict, _Subjects):
+class Deny(_Strict, _Subjects, _Resource):
     """Refuses `privileges` on catalogs/schema to `roles`, `users` or `groups` ("*" in any: everyone), unless the principal is
     in its exceptions (except_roles, except_users, except_groups; doc 14 s16.1). A deny beats every grant."""
 

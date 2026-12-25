@@ -51,8 +51,8 @@
   {% set e = editing or {} %}
 
   <h2 id="form-grants">Grants</h2>
-  <table><tr><th>Role</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th>Dates</th><th></th></tr>
-    {% for g in rows.grants %}<tr><td>{{ g | who }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('grants', g) }}</td></tr>{% endfor %}
+  <table><tr><th>Role</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th>Dates</th><th></th></tr>
+    {% for g in rows.grants %}<tr><td>{{ g | who }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}{% if g.tables %} · {{ g.tables | join(', ') }}{% endif %}{% if g.columns %} · columns {{ g.columns | join(', ') }}{% endif %}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('grants', g) }}</td></tr>{% endfor %}
   </table>
   {% set g = e if e.kind == 'grants' else {} %}
   <form method="post" action="/ui/draft/grants" class="inline card">
@@ -85,8 +85,8 @@
 
   <h2 id="form-denies">Denies</h2>
   <p class="muted">A deny beats every grant. The fixed denies of doc 06 (labels, bronze, investigator) stay in Git and are not listed here.</p>
-  <table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema</th><th>Privileges</th><th></th></tr>
-    {% for d in rows.denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d | who }}</td><td>{{ d | excepts }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}</td><td class="mono">{{ d.privileges | join(', ') }}</td><td>{{ buttons('denies', d) }}</td></tr>
+  <table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th></th></tr>
+    {% for d in rows.denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d | who }}</td><td>{{ d | excepts }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}{% if d.tables %} · {{ d.tables | join(', ') }}{% endif %}{% if d.columns %} · columns {{ d.columns | join(', ') }}{% endif %}</td><td class="mono">{{ d.privileges | join(', ') }}</td><td>{{ buttons('denies', d) }}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}
   </table>
   {% set d = e if e.kind == 'denies' else {} %}

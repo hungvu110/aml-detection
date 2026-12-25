@@ -259,3 +259,13 @@ def test_the_finder_and_the_deny_marks_read_users_and_groups(seed):
     place = {"catalogs": ["aml_ibm"], "schema": "gold"}
     assert policies.overridden(place, allow, [one]) == {}               # dave still reads: the row is not struck
     assert policies.overridden(place, allow, [both]) == {"SELECT": "d"}
+
+
+def test_a_deny_on_some_tables_does_not_strike_the_privileges_of_another_resource():
+    allow = {"role": "analyst", "privileges": ["SELECT"]}
+    deny = {"name": "d", "roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
+            "privileges": ["SELECT"]}
+    assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold"}, allow, [deny]) == {}
+    assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold", "tables": ["aml_case"]}, allow, [deny]) == {}
+    assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"]}, allow, [deny]) == \
+        {"SELECT": "d"}

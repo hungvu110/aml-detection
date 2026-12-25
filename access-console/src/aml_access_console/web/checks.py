@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from aml_access_console.policy import PolicyContent, excepts, names_users_or_groups, who
+from aml_access_console.policy import PolicyContent, excepts, names_users_or_groups, where, who
 from aml_access_console.web import views
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 
@@ -99,9 +99,7 @@ def _touches_labels(entry: dict) -> bool:
 
 
 def _where(entry: dict) -> str:
-    places = entry.get("catalogs") or entry.get("locations") or []
-    schema = entry.get("schema")
-    return ", ".join(places) + (f" · {schema}" if schema else "")
+    return where(entry)
 
 
 def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, membership: dict[str, list[str]],

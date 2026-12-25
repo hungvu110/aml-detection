@@ -29,7 +29,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from aml_access_console.policy import excepts, who
+from aml_access_console.policy import excepts, where, who
 from aml_access_console.web import resources as uc_tree
 from aml_access_console.web.audit import mount_audit
 from aml_access_console.web.review import mount_review
@@ -43,6 +43,7 @@ from aml_access_console.web.resources import TreeCache
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 TEMPLATES.env.filters["who"] = who          # the subjects of a grant or deny: a role, users, groups (doc 14 s16.7)
 TEMPLATES.env.filters["excepts"] = excepts
+TEMPLATES.env.filters["resource"] = where   # catalog · schema · tables · columns (doc 14 s16.8)
 
 SESSION_HOURS = 8
 MLRO_PAGES = "/ui/review"        # all that grp_mlro reaches: the access review, its CSV and its sign-off
@@ -230,12 +231,13 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             served = live.content.bundle_data(members, maps["users"], maps["groups"])   # what OPA has now
             detail = {"level": level, "node": node,
                       "effective": uc_tree.effective(settings.matrix, served, members, maps, level, catalog, schema, table),
-                      "covering": uc_tree.covering(data, fixed, catalog, schema)}
+                      "covering": uc_tree.covering(data, fixed, catalog, schema, table)}
             # The console's policies that name this node, to edit them (the fixed denies of Git are not among them).
             seen = {}
             for entry in [*detail["covering"]["grants"], *[d for d in detail["covering"]["denies"] if not d["fixed"]]]:
-                key = policy_key("catalog", entry["catalogs"], entry["schema"])
-                seen.setdefault(key, {"key": key, "catalogs": sorted(entry["catalogs"]), "schema": entry["schema"]})
+                key = policy_key("catalog", entry["catalogs"], entry["schema"], entry.get("tables"), entry.get("columns"))
+                seen.setdefault(key, {"key": key, "catalogs": sorted(entry["catalogs"]), "schema": entry["schema"],
+                                      "tables": entry.get("tables"), "columns": entry.get("columns")})
             detail["policies"] = list(seen.values())
         return render(request, "resources.html", user, tree=tree, catalogs=uc_tree.filter_tree(tree.catalogs, q), q=q,
                       chosen={"catalog": catalog, "schema": schema, "table": table}, detail=detail,
