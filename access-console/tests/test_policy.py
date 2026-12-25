@@ -224,3 +224,45 @@ def test_a_deny_name_that_would_match_nobody_is_refused(deny, message):
     base = {"name": "d", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
     with pytest.raises(policy.PolicyError, match=message):
         policy.parse(_data(denies=[{**base, **deny}]))
+
+
+# --- resources down to the table and the column (doc 14 s16.8)
+
+def test_a_grant_or_deny_may_name_tables_and_columns_and_older_ones_keep_their_bytes(seed):
+    grant = {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
+             "columns": ["alert_id", "score"], "privileges": ["SELECT"]}
+    deny = {"name": "d", "why": "", "groups": ["grp_x"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
+            "privileges": ["SELECT"]}
+    content = policy.parse(_data(grants=[grant], denies=[deny]))
+    assert content.to_data()["grants"] == [grant] and content.to_data()["denies"] == [deny]
+    assert all("tables" not in g and "columns" not in g for g in policy.from_seed(seed).to_data()["grants"])
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"tables": []}, "tables must not be empty"),
+    ({"tables": ["Alert!"]}, "table"),
+    ({"columns": ["score"]}, "columns need tables"),
+    ({"tables": ["alert"], "columns": ["bad col"]}, "column"),
+    ({"tables": ["alert", "alert"]}, "duplicates"),
+])
+def test_wrong_tables_or_columns_are_refused(change, message):
+    grant = {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"], **change}
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(grants=[grant]))
+
+
+def test_where_names_the_catalog_schema_tables_and_columns():
+    assert policy.where({"catalogs": ["aml_ibm"], "schema": "gold"}) == "aml_ibm · gold"
+    assert policy.where({"catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"], "columns": ["score"]}) == \
+        "aml_ibm · gold · alert · columns score"
+    assert policy.where({"locations": ["lake"]}) == "lake"
+
+
+def test_every_table_is_written_as_none_and_a_star_mixed_with_names_is_refused():
+    base = {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    stored = policy.parse(_data(grants=[{**base, "tables": ["*"]}])).to_data()["grants"][0]
+    assert "tables" not in stored
+    with pytest.raises(policy.PolicyError, match="either"):
+        policy.parse(_data(grants=[{**base, "tables": ["*", "alert"]}]))
+    with pytest.raises(policy.PolicyError, match="table"):
+        policy.parse(_data(grants=[{**base, "tables": ["alert\n"]}]))

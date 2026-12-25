@@ -232,3 +232,29 @@ def test_a_reader_is_credited_only_with_what_opa_gives_them(classification, live
     readers = {r.members[0]: r for item, rs, _ in report.rows if item.name == "aml_ibm.silver.account_ext" for r in rs}
     assert readers["carol@aml.local"].grants == ["user carol@aml.local: SELECT on aml_ibm · silver"]
     assert readers["twin@aml.local"].grants == [] and readers["twin@aml.local"].via == []
+
+
+def test_the_real_opa_counts_a_table_grant_and_not_a_grant_limited_to_columns(classification, live, real_rego):
+    data = live.content.to_data()
+    data["grants"] += [{"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "silver", "tables": ["account_ext"],
+                        "privileges": ["SELECT"]},
+                       {"users": ["dave"], "catalogs": ["aml_ibm"], "schema": "silver", "tables": ["account_ext"],
+                        "columns": ["account_key"], "privileges": ["SELECT"]}]
+    tabled = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
+    maps = {"users": {"carol": "carol@aml.local", "dave": "dave@aml.local"}, "groups": {}}
+    report = review.build(classification, tabled, Snapshot(7, NOW, dict(tabled.content.roles), [], maps), None,
+                          review.OpaReview(*real_rego))
+    readers = {item.name: {r.role for r in rs} for item, rs, _ in report.rows}
+    assert "carol" in readers["aml_ibm.silver.account_ext"] and "dave" not in readers["aml_ibm.silver.account_ext"]
+    assert "carol" not in readers["aml_amlgentex.silver.account_ext"]
+
+
+def test_the_way_in_names_the_tables_of_the_grant(classification, live):
+    data = live.content.to_data()
+    data["grants"].append({"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "silver", "tables": ["account_ext"],
+                           "privileges": ["SELECT"]})
+    tabled = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
+    snapshot = Snapshot(7, NOW, dict(tabled.content.roles), [], {"users": {"carol": "carol@aml.local"}, "groups": {}})
+    report = review.build(classification, tabled, snapshot, None, fake_asker({"aml_ibm.silver.account_ext": ["carol@aml.local"]}))
+    [carol] = next(rs for item, rs, _ in report.rows if item.name == "aml_ibm.silver.account_ext")
+    assert carol.grants == ["user carol: SELECT on aml_ibm · silver · account_ext"]

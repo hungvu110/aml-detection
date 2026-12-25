@@ -414,3 +414,22 @@ Three pull requests, so that OPA never runs without the rights of today:
 | B2a (built) | Resources and the access review ask OPA about each real person (every e-mail of the Keycloak users and of the members of the roles) with what OPA serves now, so role, user and group grants and every deny count as they do for Unity Catalog; a reader is a person, with their Keycloak groups and roles. The guards read users and groups: the impact names whom an entry reaches, G3 refuses a grant to the editor's username or groups and a change to a deny that names them, G2 asks the confirmation when a service account (`service-account-svc-*`) or a group holding one loses a grant, and the replay of G2 runs with the maps. G1 gives the golden questions the users and groups of the realm file (`deploy/helm/opa/tests/golden_identities.json`, kept equal to it by a test) | Moving every role grant to its group or service account keeps every golden answer (with the real opa binary) |
 | B2b | A version that names users and groups instead of roles; the forms pick users and groups from Keycloak | The golden questions keep their answers before and after the migration; with a real Keycloak a user put into a group gets the group's right and loses it when taken out |
 | C | The role path leaves the Rego, the fixed denies of Git name users and groups, `role_sources` goes; documents 06 and 14 | `opa test` with no role left; the golden questions keep their answers |
+
+### 16.8 Resources down to the table and the column (decided 26 Dec 2026)
+
+A Ranger policy names a resource down to the column: database, table, column. The owner asked the same: a grant or a deny
+names catalogs and a schema as before, and may also name `tables` and, in them, `columns` (none: every one). Unity Catalog
+asks OPA about a catalog, a schema or a table, never about a column, so `uc.rego`:
+
+- gives a grant on some tables those tables only, and the way to them (USE_CATALOG, USE_SCHEMA), not a right on the schema;
+- gives nothing through Unity Catalog for a grant limited to some columns: the Spark extension of phase 6 will read it;
+- refuses the whole table for a deny limited to some columns, since it cannot refuse less;
+- treats `tables` or `columns` that are not lists as limits: a grant then gives nothing, a deny refuses everything it covers.
+
+The console keeps these fields in the version (absent when every table or column is meant, so older versions keep their
+bytes; `["*"]` is stored as absent and `"*"` next to names is refused), shows them on Policies, the Draft, History and
+Resources, and lists the columns of a table on Resources (read from Unity
+Catalog with the tables). The role forms keep a policy that names tables or columns as it is until the forms of step B2b
+of s16.7, which pick catalogs, schemas, tables and columns from the tree of Unity Catalog.
+
+On Resources, the SELECT and MODIFY of a schema node are what a grant on every table of it gives ("every table"); a grant on some tables shows on each of those tables.

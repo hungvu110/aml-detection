@@ -31,7 +31,7 @@ from typing import Callable
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from aml_access_console.policy import who
+from aml_access_console.policy import where, who
 from aml_access_console.web.checks import membership_roles
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 from aml_access_console.web.resources import (ANY_TABLE, covering, identify, node_resource, people, read_fixed_denies,
@@ -217,12 +217,15 @@ def _instant(value: str) -> datetime:
 def _grant_words(g: dict) -> str:
     dates = (f" from {g['valid_from']}" if g.get("valid_from") else "") + \
         (f" until {g['valid_until']}" if g.get("valid_until") else "")
-    return f"{who(g)}: SELECT on {', '.join(g['catalogs'])} · {g['schema']}{dates}"
+    return f"{who(g)}: SELECT on {where(g)}{dates}"
 
 
 def _selecting(data: dict, item: Classified) -> list[dict]:
     schema = "" if item.schema == ANY_SCHEMA else item.schema
-    return [g for g in covering(data, [], item.catalog, schema)["grants"] if "SELECT" in g["privileges"]]
+    table = "" if item.table == ANY_TABLE else item.table
+    # A grant limited to columns gives nothing through Unity Catalog (uc.rego, doc 14 s16.8): it lets no one in here.
+    return [g for g in covering(data, [], item.catalog, schema, table)["grants"]
+            if "SELECT" in g["privileges"] and "*" in (g.get("columns") or ["*"])]
 
 
 def build(classification: dict, live, snapshot, tree, asker: Callable | None, bootstrap_admin: str = "",

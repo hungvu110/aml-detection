@@ -368,3 +368,14 @@ def test_without_the_golden_identities_g1_does_not_run(tmp_path, seed):
     shutil.copy(OPA_CHART / "tests" / "golden_test.rego", golden_dir)
     with pytest.raises(checks.GoldenUnavailable, match="golden_identities"):
         checks.OpaGolden(opa, tmp_path, golden_dir)(policy.from_seed(seed).bundle_data())
+
+
+def test_two_grants_that_differ_only_by_their_tables_are_both_in_the_diff(live):
+    table = _gold(users=["carol"], tables=["alert"])
+    with_table = add(live, "grants", table)
+    widened = add(with_table, "grants", _gold(users=["carol"]))
+    result = checks.check_draft(with_table, widened, ADMIN, live.roles, all_right, maps=MAPS)
+    assert result.changed and any("aml_ibm · gold" in line and "alert" not in line for line in result.impact)
+    mine = add(with_table, "grants", _gold(users=["admin1"], tables=["alert"]))
+    assert any(b.startswith("G3 self-grant") for b in
+               checks.check_draft(with_table, mine, ADMIN, live.roles, all_right, maps=MAPS).blocked)

@@ -113,7 +113,9 @@ class UnityCatalogReader:
         for c in sorted(self._list(token, "catalogs"), key=lambda c: c["name"]):
             schemas = []
             for s in sorted(self._list(token, "schemas", catalog_name=c["name"]), key=lambda s: s["name"]):
-                tables = [{"name": t["name"], "type": t.get("table_type", ""), "format": t.get("data_source_format", "")}
+                tables = [{"name": t["name"], "type": t.get("table_type", ""), "format": t.get("data_source_format", ""),
+                           "columns": [{"name": col.get("name", ""), "type": col.get("type_name", "")}
+                                       for col in sorted(t.get("columns") or [], key=lambda col: col.get("position", 0))]}
                           for t in self._list(token, "tables", catalog_name=c["name"], schema_name=s["name"])]
                 schemas.append({"name": s["name"], "comment": s.get("comment") or "",
                                 "tables": sorted(tables, key=lambda t: t["name"])})
@@ -261,12 +263,16 @@ def effective(matrix: Callable[..., dict[str, set]] | None, bundle_data: dict, m
     return result
 
 
-def covering(data: dict, fixed_denies: list[dict], catalog: str, schema: str = "") -> dict[str, list[dict]]:
-    """The grants and denies that name this node (a catalog node: every one on that catalog, with its schema)."""
+def covering(data: dict, fixed_denies: list[dict], catalog: str, schema: str = "", table: str = "") -> dict[str, list[dict]]:
+    """The grants and denies that name this node (a catalog node: every one on that catalog, with its schema; a table node:
+    those on every table or on that one, doc 14 s16.8)."""
     def on_node(entry: dict) -> bool:
         if catalog not in entry.get("catalogs", []) and "*" not in entry.get("catalogs", []):
             return False
-        return not schema or entry.get("schema", "*") in ("*", schema)
+        if schema and entry.get("schema", "*") not in ("*", schema):
+            return False
+        tables = entry.get("tables") or ["*"]
+        return not table or "*" in tables or table in tables
 
     return {"grants": [g for g in data.get("grants", []) if on_node(g)],
             "denies": [{**d, "fixed": False} for d in data.get("denies", []) if on_node(d)] +

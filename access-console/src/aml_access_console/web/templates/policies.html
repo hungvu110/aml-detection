@@ -29,7 +29,7 @@
   <tr><th style="width:24%">Resource</th><th>Allow</th>{% if tab == 'catalog' %}<th style="width:28%">Deny</th>{% endif %}{% if user.role == 'admin' %}<th style="width:60px"></th>{% endif %}</tr>
   {% for p in policies %}
   <tr>
-    <td>{% if p.kind == 'catalog' %}{% for c in p.catalogs %}<span class="res">{{ c }}</span>{% endfor %}<div>schema <span class="res">{{ p.schema }}</span></div>
+    <td>{% if p.kind == 'catalog' %}{% for c in p.catalogs %}<span class="res">{{ c }}</span>{% endfor %}<div>schema <span class="res">{{ p.schema }}</span></div>{% if p.tables %}<div>table {% for t in p.tables %}<span class="res">{{ t }}</span>{% endfor %}</div>{% endif %}{% if p.columns %}<div>column {% for c in p.columns %}<span class="res">{{ c }}</span>{% endfor %} <span class="muted" title="Unity Catalog asks about tables only: a grant limited to columns gives nothing there until the Spark extension of phase 6, and a deny limited to columns refuses the whole table">(phase 6)</span></div>{% endif %}
         {% else %}{% for b in p.locations %}<span class="res">s3://{{ b }}</span>{% endfor %}{% endif %}
         {% if p.changed %}<span class="badge">changed in draft</span>{% endif %}</td>
     <td>{% for a in p.allows %}{% set taken = p.overridden[loop.index0] if p.overridden else {} %}<div><b>{{ a | who }}</b> {% for pr in a.privileges %}{% if pr in taken %}<span class="chip off" style="text-decoration:line-through" title="taken back by the deny {{ taken[pr] }}">{{ pr }}</span><span class="muted" style="font-size:11px">⛔ {{ taken[pr] }}</span>{% else %}<span class="chip">{{ pr }}</span>{% endif %}{% endfor %}{% if a.valid_until or a.valid_from %} <span class="muted">⏳{{ dates(a) }}</span>{% endif %}</div>

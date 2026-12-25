@@ -413,3 +413,22 @@ Ba pull request, để OPA không bao giờ chạy thiếu các quyền hiện c
 | B2a (đã xây) | Resources và Rà soát quyền hỏi OPA về từng người thật (mọi e-mail của user Keycloak và của thành viên role) với đúng dữ liệu OPA đang dùng, nên grant theo role, user, group và mọi deny được tính như với Unity Catalog; mỗi người đọc là một người, kèm group và role Keycloak của họ. Các guard đọc user và group: impact nêu entry tới những ai, G3 từ chối grant cho username hoặc group của người sửa và thay đổi deny nhắm họ, G2 đòi xác nhận khi service account (`service-account-svc-*`) hoặc group chứa nó mất grant, và phần chạy lại của G2 dùng hai bảng. G1 đưa cho câu golden user và group của realm file (`deploy/helm/opa/tests/golden_identities.json`, có test giữ nó khớp) | Chuyển mọi grant role sang group hoặc service account tương ứng vẫn giữ mọi câu golden (với opa thật) |
 | B2b | Một phiên bản dùng user và group thay cho role; form chọn user và group từ Keycloak | Các câu golden giữ câu trả lời trước và sau khi chuyển; với Keycloak thật, user được thêm vào group thì nhận quyền của group và mất khi bị gỡ ra |
 | C | Bỏ đường role khỏi Rego, các deny cố định trong Git ghi user và group, bỏ `role_sources`; tài liệu 06 và 14 | `opa test` không còn role; các câu golden giữ câu trả lời |
+
+### 16.8 Resource tới bảng và cột (quyết định ngày 26/12/2026)
+
+Policy của Ranger ghi resource tới tận cột: database, table, column. Chủ dự án yêu cầu như vậy: grant hay deny vẫn ghi
+catalog và schema, và có thể ghi thêm `tables` cùng `columns` trong các bảng đó (không ghi: mọi bảng, mọi cột). Unity
+Catalog chỉ hỏi OPA về catalog, schema hoặc bảng, không bao giờ hỏi về cột, nên `uc.rego`:
+
+- grant trên một số bảng chỉ cho các bảng đó và đường tới chúng (USE_CATALOG, USE_SCHEMA), không cho quyền trên schema;
+- grant giới hạn theo cột không cho gì qua Unity Catalog: extension Spark của phase 6 sẽ đọc nó;
+- deny giới hạn theo cột chặn cả bảng, vì không thể chặn ít hơn;
+- `tables` hay `columns` không phải danh sách được coi là giới hạn: grant khi đó không cho gì, deny chặn mọi thứ nó bao phủ.
+
+Console giữ các trường này trong phiên bản (không ghi khi ý là mọi bảng hay mọi cột, nên phiên bản cũ giữ nguyên nội dung;
+`["*"]` được lưu như không ghi, và `"*"` đi kèm tên bị từ chối), hiển thị chúng ở Policies, Draft, History và Resources,
+và liệt kê các cột của một bảng ở Resources (đọc từ Unity Catalog cùng
+danh sách bảng). Form theo role giữ nguyên policy có bảng hay cột cho tới form của bước B2b ở mục 16.7, nơi chọn catalog,
+schema, bảng và cột từ cây của Unity Catalog.
+
+Ở Resources, SELECT và MODIFY của một node schema là quyền mà grant trên mọi bảng của nó cho ("every table"); grant trên một số bảng hiện ở từng bảng đó.

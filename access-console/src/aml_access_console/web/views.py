@@ -25,6 +25,7 @@ def console_role(groups: list[str]) -> str | None:
 
 def _grant_key(grant: dict) -> tuple:
     return (who(grant), tuple(grant.get("catalogs", grant.get("locations", []))), grant.get("schema", ""),
+            tuple(sorted(grant.get("tables") or [])), tuple(sorted(grant.get("columns") or [])),
             tuple(grant["privileges"]), grant.get("valid_from") or "", grant.get("valid_until") or "")
 
 

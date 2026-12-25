@@ -1,5 +1,5 @@
 {# The difference between two contents (views.diff_versions): used by history.html and draft.html. #}
-{% macro where(g) %}{{ (g.catalogs or g.locations) | join(', ') }}{% if g.schema %} · {{ g.schema }}{% endif %}{% endmacro %}
+{% macro where(g) %}{{ g | resource }}{% endmacro %}
 {% macro dates(g) %}{% if g.valid_from %} from {{ g.valid_from }}{% endif %}{% if g.valid_until %} until {{ g.valid_until }}{% endif %}{% endmacro %}
 {% macro show(diff) %}
   {% for kind in ['grants', 'location_grants'] %}
