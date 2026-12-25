@@ -10,6 +10,7 @@ provisionClients:
     clientId: access-console
     secret: { namespace: aml, secret: access-console-keycloak, key: client-secret }
     redirectUris: ["https://access.aml.localhost/auth/callback"]
+    postLogoutRedirectUris: ["https://access.aml.localhost/ui"]   # sign out comes back to the console (web/oidc.py)
     webOrigins: ["https://access.aml.localhost"]
     defaultClientScopes: [kc-admin-api]   # Keycloak 26.8 accepts a token on its admin API only with this audience
     protocolMappers:                     # the sign-in of the pages reads the groups (grp_admin edits, grp_auditor reads)

@@ -175,3 +175,14 @@ def test_the_service_account_gets_its_email_once_and_keeps_its_other_fields(modu
     puts = len([c for c in kc.calls if c[0] == "PUT" and "/users/" in c[1]])
     module.ensure_service_account_email(kc, "aml", uuid, "access-console@aml.local")
     assert len([c for c in kc.calls if c[0] == "PUT" and "/users/" in c[1]]) == puts == 1
+
+
+def test_the_post_logout_redirects_are_the_listed_ones_or_the_redirect_uris(module):
+    """Keycloak refuses a logout whose post_logout_redirect_uri is not listed: the console sends its users back to /ui."""
+    kc = FakeKeycloak()
+    module.ensure_client(kc, {**SPEC, "postLogoutRedirectUris": ["https://access.aml.localhost/ui",
+                                                                 "https://access.aml.localhost/"]}, "S" * 32)
+    assert kc.clients["new"]["attributes"]["post.logout.redirect.uris"] == \
+        "https://access.aml.localhost/ui##https://access.aml.localhost/"
+    module.ensure_client(kc, SPEC, "S" * 32)
+    assert kc.clients["new"]["attributes"]["post.logout.redirect.uris"] == "+"  # "+": the same as the redirect URIs

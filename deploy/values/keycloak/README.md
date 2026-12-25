@@ -83,3 +83,6 @@ exactly the listed client roles. No other client is touched.
   `view-clients` of `realm-management`). It needs the client scope `kc-admin-api`, because Keycloak 26.8 accepts a token on its
   admin API only with that audience. It also has a `groups` protocol mapper, plain group names in the ID token, which the sign-in of its pages
   reads (`protocolMappers`; the provisioner creates or updates a mapper by name and never removes one).
+  `postLogoutRedirectUris` lists `https://access.aml.localhost/ui`, where "sign out" sends the user back: Keycloak refuses a
+  logout to a page that is not listed ("Invalid redirect uri"), and the default `+` allows only the redirect URIs (the
+  callback).

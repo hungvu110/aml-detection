@@ -13,6 +13,8 @@
      real opa binary, Apply makes v3 and OPA allows it; a grant to admin1's own role is refused (G3)
   9. the access review (phase 4b): mlro1 signs in and lands on the review (asked of the real Rego), gets 403 on every other
      page, and cannot sign it: without Unity Catalog the tables are a probe, so the report is incomplete
+ 10. sign out: Keycloak accepts the console's page after the logout (postLogoutRedirectUris of the chart) and ends its
+     session, so /ui asks for a new sign-in
 
 Needs docker, the console installed and PG* of a throwaway database. Run from the repo root: python access-console/e2e/keycloak_e2e.py
 """
@@ -127,6 +129,17 @@ def review_flow(opener, page: str, failures: list[str]) -> None:
     print(f"access review: mlro1 reads report {sha[:12]}, cannot sign it while incomplete; the policies page answered {code}")
 
 
+def sign_out_flow(opener, failures: list[str]) -> None:
+    """Sign out: Keycloak ends its session and sends the browser back to /ui (it refuses a page not listed for the client:
+    "Invalid redirect uri"), and /ui then asks for a new sign-in."""
+    code, page = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/auth/logout")
+    if code != 200 or "Invalid redirect uri" in page or 'name="username"' not in page:
+        text = re.sub(r"<[^>]+>|\s+", " ", page)[:300]
+        failures.append(f"sign out did not come back to a new sign-in: {code} {text}")
+        return
+    print("sign out: Keycloak ended the session and sent mlro1 back to the console, which asks for a new sign-in")
+
+
 def opa_binary(tmp: Path) -> str:
     """The opa of the image (the console's image copies the same one): runs the golden questions of a draft (G1)."""
     subprocess.run(["docker", "rm", "-f", "opa-e2e-bin"], capture_output=True)
@@ -206,7 +219,10 @@ def main() -> int:
         console_url = f"http://127.0.0.1:{base.CONSOLE_PORT}"
         values = __import__("yaml").safe_load((REPO / "deploy" / "values" / "keycloak" / "values.yaml").read_text())
         spec = {**values["provisionClients"][0], "redirectUris": [f"{console_url}/auth/callback"],
+                "postLogoutRedirectUris": [f"{console_url}/ui"],
                 "webOrigins": [console_url]}  # the chart's spec, with the address of this test
+        if values["provisionClients"][0].get("postLogoutRedirectUris") != ["https://access.aml.localhost/ui"]:
+            failures.append("the chart's access-console client does not list /ui as its page after the logout")
         uuid = prov.ensure_client(kc, spec, client_secret)
         prov.ensure_default_scopes(kc, "aml", uuid, spec["defaultClientScopes"])
         prov.ensure_mappers(kc, "aml", uuid, spec["protocolMappers"])
@@ -278,6 +294,7 @@ def main() -> int:
             failures.append(f"mlro1 could not sign in: {code}")
         else:
             review_flow(mlro1, page, failures)
+            sign_out_flow(mlro1, failures)
         code, page, _ = sign_in("analyst1", realm_values["PW_ANALYST1"])
         if code != 403 or "No access" not in page:
             failures.append(f"analyst1 got {code} instead of 403")

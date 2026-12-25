@@ -117,6 +117,8 @@ Why the console serves a bundle rather than writing to OPA: OPA's API stays clos
   - The service account of that client holds only the read-only roles `view-users`, `query-groups` and `view-clients` of `realm-management`.
   - It also has the client scope `kc-admin-api`: Keycloak 26.8 accepts a token on its admin API only with that audience.
   - The same client is the sign-in of the pages (phase 2b).
+  - A failed read is shown in red on the Overview only while no read has worked since. After a restart of the cluster the console can come up before Keycloak: that first failure is then listed as past, with its time.
+  - "Sign out" ends the Keycloak session and comes back to `/ui`, which the client lists in `postLogoutRedirectUris`; Keycloak refuses a page that is not listed.
 - The members are kept apart from the versions, in `identity_snapshot`: one row each time they change, with a `sync` event that holds the diff. The history of versions therefore shows only what admins changed.
 - The bundle serves the last snapshot as `data.roles`, in the same shape as before, so the Rego does not change. Its revision names both: `v2.m1` is version 2 with snapshot 1. In the end-to-end test against a real Keycloak, a user put into `grp_analyst` got SELECT on `silver` from OPA 8 s later, and lost it 9 s after leaving the group.
 - Guards, so that a mistake in Keycloak or a failed read cannot take rights away by itself:
@@ -196,7 +198,7 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | Access check | User + privilege + resource → allow or deny, with the grant that allowed it; on the live version or on a draft |
 | History | Versions, who and why, the diff between any two, Rollback |
 | Decision audit | Decision logs, searchable by user, resource, result and time |
-| Access review | Who can read C3, C4 and C5, through which grant and Keycloak group; the MLRO's quarterly sign-off; CSV (built in phase 4b, s16.5) |
+| Access review | Who can read C3, C4 and C5, through which grant and Keycloak group; the MLRO's quarterly sign-off, above the tables (others are told to sign in as the MLRO); CSV (built in phase 4b, s16.5) |
 
 The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA, and since phase 4a OPA's status report adds the revision it runs ("· runs v2.m1").
 

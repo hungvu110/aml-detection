@@ -95,6 +95,21 @@ def test_an_admin_sees_every_page(setup):
     assert "v1 → v2" in history and "source of <b>analyst</b>" in history and "snapshot 1" in history
 
 
+def test_an_old_failed_read_of_keycloak_is_not_shown_as_a_current_failure(setup):
+    """After a restart the first read can fail while Keycloak starts: once a read works again the error is history."""
+    import time
+
+    client, kc, status, _ = setup
+    sign_in(client, kc)
+    status.errors_total, status.last_error = 1, "POST http://keycloak/token: connection refused"
+    status.last_failure, status.last_success = time.time() - 120, time.time() - 5
+    page = client.get("/ui").text
+    assert "read fine since" in page and '<p class="no">' not in page
+    status.last_failure = time.time()            # failing now: the error is shown as such
+    page = client.get("/ui").text
+    assert '<p class="no">1 failed read(s). Last: POST http://keycloak/token: connection refused</p>' in page
+
+
 def test_the_access_check_asks_opa_the_question_of_unity_catalog(setup):
     client, kc, _, asked = setup
     sign_in(client, kc)
@@ -289,6 +304,17 @@ def test_an_admin_or_an_auditor_reads_the_review_but_cannot_sign(reviewing, stor
     sha = "0" * 64
     assert client.post("/ui/review/sign", data={"csrf": csrf.group(1) if csrf else "", "report_sha": sha}).status_code == 403
     assert store.list_reviews() == []
+
+
+def test_the_sign_off_is_above_the_tables_and_others_are_told_who_signs(reviewing):
+    client, kc, *_ = reviewing
+    as_mlro(client, kc)
+    page = client.get("/ui/review").text
+    assert page.index('action="/ui/review/sign"') < page.index("<table")
+    kc.groups, kc.claims = ["grp_admin"], {"email": "admin1@aml.local", "preferred_username": "admin1"}
+    sign_in(client, kc)
+    page = client.get("/ui/review").text
+    assert 'action="/ui/review/sign"' not in page and "sign in with an account of grp_mlro" in page
 
 
 def test_the_review_downloads_as_csv(reviewing):

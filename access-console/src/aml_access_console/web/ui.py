@@ -161,7 +161,8 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         if status is not None:
             sync = {"last_success": views.age(time.time() - status.last_success) if status.last_success else "never",
                     "errors": status.errors_total, "flags": status.flags, "last_error": status.last_error,
-                    "changes": status.changes_total}
+                    "failing": status.failing, "changes": status.changes_total,
+                    "last_failure": views.age(time.time() - status.last_failure) if status.last_failure else ""}
         return render(request, "overview.html", user, live=live, snapshot=snapshot, sync=sync)
 
     @app.get("/ui/users", response_class=HTMLResponse)

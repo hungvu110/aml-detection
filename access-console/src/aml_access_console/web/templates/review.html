@@ -14,6 +14,16 @@
 </div>
 {% if report.error %}<div class="flag">⛔ {{ report.error }}</div>
 {% elif not report.complete %}<div class="flag">⛔ Incomplete: Unity Catalog's tables could not be read, so "every table" of some entries is asked as one probe, which can miss a reader whose grant names one schema. It cannot be signed until the tables are read.</div>{% endif %}
+{% if can_sign %}
+<div class="card"><h2>Sign the review of {{ quarter }}</h2>
+  <p class="muted">Read the tables below first: the sign-off certifies this report ({{ report.sha256[:12] }}), and a change of the rights before you press sign makes you read it again.</p>
+  <form method="post" action="/ui/review/sign">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="report_sha" value="{{ report.sha256 }}">
+    <label>Note (optional: what you checked, what must change)<textarea name="note" rows="2" cols="80" maxlength="500"></textarea></label>
+    <button {{ 'disabled' if not report.complete }}>I have reviewed who can read C3, C4 and C5: sign</button>
+  </form>
+</div>
+{% else %}<div class="muted">The MLRO signs this review: sign in with an account of grp_mlro that has an e-mail address and is not in grp_admin (the people who change the rights do not certify them, doc 14 s10).</div>{% endif %}
 
 <div class="grid">
 {% for level, s in summary.items() %}
@@ -41,15 +51,6 @@
 </table>
 {% endfor %}
 
-{% if can_sign %}
-<div class="card"><h2>Sign the review of {{ quarter }}</h2>
-  <form method="post" action="/ui/review/sign">
-    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="report_sha" value="{{ report.sha256 }}">
-    <label>Note (optional: what you checked, what must change)<textarea name="note" rows="2" cols="80" maxlength="500"></textarea></label>
-    <button {{ 'disabled' if not report.complete }}>I have reviewed who can read C3, C4 and C5: sign</button>
-  </form>
-</div>
-{% elif user.role == 'mlro' %}<div class="muted">Only a member of grp_mlro who is not an admin signs.</div>{% endif %}
 {% endif %}
 
 <h2>Sign-offs</h2>
