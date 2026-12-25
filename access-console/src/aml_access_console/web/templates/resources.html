@@ -76,7 +76,7 @@
       </table>
       {% if user.role == 'admin' %}<p>
         {% for p in detail.policies %}<a class="btn light" href="/ui/policies/edit?kind=catalog&key={{ p.key }}">✎ {{ p.catalogs | join(', ') }} · {{ p.schema }}</a> {% endfor %}
-        <a class="btn" href="/ui/policies/edit?kind=catalog&catalog={{ chosen.catalog | urlencode }}&schema={{ (chosen.schema or '*') | urlencode }}">+ Add a policy on this {{ detail.level }}</a></p>{% endif %}
+        <a class="btn" href="/ui/policies/edit?kind=catalog&catalog={{ chosen.catalog | urlencode }}&schema={{ (chosen.schema or '*') | urlencode }}{% if chosen.table %}&table={{ chosen.table | urlencode }}{% endif %}">+ Add a policy on this {{ detail.level }}</a></p>{% endif %}
     </div>
   {% endif %}
   </div>

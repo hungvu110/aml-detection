@@ -85,8 +85,8 @@ def edit(content: PolicyContent, kind: str, action: str, entry: dict | None, tar
         if index is None:
             raise PolicyError("that entry is no longer in the draft (the page was stale): reload it")
         if action == "save" and (names_users_or_groups(rows[index]) or rows[index].get("tables") or rows[index].get("columns")):
-            raise PolicyError("that entry names Keycloak users or groups, or tables and columns, which the forms edit from"
-                              " step B2b of doc 14 s16.7; it is kept as it is (it can be removed)")
+            raise PolicyError("that entry names Keycloak users or groups, or tables and columns: edit it on the Policies"
+                              " page (these Advanced forms edit role entries only); it can be removed here")
         del rows[index]
         if action == "save" and entry is not None:
             rows.insert(index, entry)

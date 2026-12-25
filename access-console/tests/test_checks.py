@@ -379,3 +379,11 @@ def test_two_grants_that_differ_only_by_their_tables_are_both_in_the_diff(live):
     mine = add(with_table, "grants", _gold(users=["admin1"], tables=["alert"]))
     assert any(b.startswith("G3 self-grant") for b in
                checks.check_draft(with_table, mine, ADMIN, live.roles, all_right, maps=MAPS).blocked)
+
+
+def test_the_console_s_own_move_keeps_every_golden_answer_with_the_real_opa(live, real_golden):
+    from aml_access_console import subjects
+    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())["golden_identities"]
+    sourced = live.with_role_sources(policy.default_role_sources(live.roles))
+    total, wrong = real_golden(subjects.to_users_and_groups(sourced, live.roles, known).bundle_data())
+    assert total >= 30 and wrong == []

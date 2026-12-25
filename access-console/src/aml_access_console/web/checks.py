@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from aml_access_console import subjects
 from aml_access_console.policy import PolicyContent, excepts, names_users_or_groups, where, who
 from aml_access_console.web import views
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
@@ -85,6 +86,15 @@ class OpaGolden:
         return len(json.loads(golden.read_text())["golden_questions"]), sorted(wrong)
 
 
+SUBJECT_KEYS = {"role", "roles", "users", "groups", "except_roles", "except_users", "except_groups", "privileges", "name",
+                "why"}
+
+
+def _place(entry: dict) -> dict:
+    """What an entry covers, without who: catalogs or locations, schema, tables, columns, dates (lists in any order)."""
+    return {k: sorted(v) if isinstance(v, list) else v for k, v in entry.items() if k not in SUBJECT_KEYS}
+
+
 def _reach(entry: dict, accounts: set[str]) -> str:
     if entry.get("role"):
         return f"{len(accounts)} member(s) of {entry['role']}"
@@ -112,7 +122,10 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
     diff = views.diff_versions(live_content, draft)
     checks = Checks(diff=diff)
     maps = maps or {"users": {}, "groups": {}}
-    mine = {role for role, members in membership.items() if editor in members}
+    mine = {role for role, members in membership.items() if editor.lower() in {m.lower() for m in members}}
+    holders: dict[str, int] = {}
+    for email in maps["users"].values():
+        holders[email] = holders.get(email, 0) + 1
     # Who the editor is in Keycloak (doc 14 s16.7): their usernames and groups, for G3 on user and group entries.
     my_names = {u for u, e in maps["users"].items() if e == editor.lower()}
     my_groups = {g for g, users in maps["groups"].items() if set(users) & my_names}
@@ -151,11 +164,56 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
             checks.needs_confirmation.append(f"G2: last week's machine questions could not be asked again "
                                              f"({checks.replay.reason}): confirm that no svc-* job loses a right it needs")
 
+    def emails(entry: dict) -> set[str]:
+        """Who an entry reaches now, by e-mail: the members of its role, or its users and the members of its groups."""
+        if entry.get("role"):
+            return {e.lower() for e in membership.get(entry["role"], [])}
+        names = set(entry.get("users", [])) | {u for g in entry.get("groups", []) for u in maps["groups"].get(g, [])}
+        # An e-mail that two accounts share gets no user or group grant from uc.rego: it is not reached.
+        return {maps["users"][u] for u in names if u in maps["users"] and holders.get(maps["users"][u], 0) == 1}
+
+    targets = {**subjects.role_targets(live_content), **subjects.role_targets(draft)}
+
+    def parts(entry: dict, prefix: str = "") -> set[tuple[str, str]]:
+        """The subjects an entry names, with each role expanded to what it stands for (its group or service account)."""
+        out = set()
+        for role in ([entry[prefix + "role"]] if entry.get(prefix + "role") else []) + entry.get(prefix + "roles", []):
+            out |= {("role", role)} | targets.get(role, set())
+        out |= {("user", u) for u in entry.get(prefix + "users", [])} | {("group", g) for g in entry.get(prefix + "groups", [])}
+        return out
+
+    def editor_parts(entry: dict, prefix: str = "") -> set[tuple[str, str]]:
+        """How an entry names the editor: by a role of theirs, their username or one of their groups."""
+        out = {("role", r) for r in ([entry.get(prefix + "role")] + entry.get(prefix + "roles", [])) if r in mine}
+        out |= {("user", u) for u in entry.get(prefix + "users", []) if u in my_names}
+        out |= {("group", g) for g in entry.get(prefix + "groups", []) if g in my_groups}
+        return out
+
+    def renamed_from(entry: dict, others: list[dict]) -> bool:
+        """The entry only renames, for the editor, one that goes: same place, privileges at most the same, and it names
+        the editor through the same subject (a role becomes its own group or account, not another group nor the user)."""
+        return any(_place(o) == _place(entry) and set(o["privileges"]) >= set(entry["privileges"]) and
+                   editor_parts(entry) <= parts(o) for o in others)
+
+    def covered_by(entry: dict, others: list[dict], people: set[str]) -> bool:
+        """Another entry of the same resource and dates, with these privileges at least, reaches these people too: moving
+        a grant from a role to its group (doc 14 s16.7) is then neither a gain nor a loss for them."""
+        return any(_place(o) == _place(entry) and set(o["privileges"]) >= set(entry["privileges"]) and people <= emails(o)
+                   for o in others)
+
     def reached(entry: dict) -> set[str]:
         """The accounts a grant reaches now: its role's members, or its users and the members of its groups."""
         if entry.get("role"):
             return set(membership.get(entry["role"], []))
         return set(entry.get("users", [])) | {u for g in entry.get("groups", []) for u in maps["groups"].get(g, [])}
+
+    def names_editor(d: dict) -> bool:
+        return bool((set(d.get("roles", [])) - {"*"}) & mine or (set(d.get("users", [])) - {"*"}) & my_names or
+                    (set(d.get("groups", [])) - {"*"}) & my_groups)
+
+    def spares_editor(d: dict) -> bool:
+        return bool(set(d.get("except_roles", [])) & mine or set(d.get("except_users", [])) & my_names or
+                    set(d.get("except_groups", [])) & my_groups)
 
     def self_named(entry: dict) -> list[str]:
         why = [f"a member of {entry['role']}"] if entry.get("role") in mine else []
@@ -176,13 +234,15 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
             checks.impact.append(f"{_reach(entry, reached(entry))} gain {', '.join(entry['privileges'])} "
                                  f"on {_where(entry)}{until}")
             why = self_named(entry)
-            if why:
+            if why and not renamed_from(entry, diff[kind]["removed"]):
                 checks.blocked.append(f"G3 self-grant: you are {', '.join(why)}; another admin must add this")
             checks.sensitive |= _touches_labels(entry)
         for entry in diff[kind]["removed"]:
             checks.impact.append(f"{_reach(entry, reached(entry))} lose {', '.join(entry['privileges'])} "
                                  f"on {_where(entry)}")
-            if machines(entry):
+            accounts = emails(entry) if entry.get("role") else \
+                {maps["users"][u] for u in reached(entry) if u.startswith(MACHINE_PREFIX) and u in maps["users"]}
+            if machines(entry) and not (accounts and covered_by(entry, diff[kind]["added"], accounts)):
                 checks.needs_confirmation.append(
                     f"G2: {who(entry)} loses {', '.join(entry['privileges'])} on {_where(entry)}: "
                     "confirm that its jobs no longer need it")
@@ -217,7 +277,12 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
                                                & my_names)]
         named += [f"your group {g}" for g in sorted((set(deny.get("except_groups", [])) -
                                                      set(before.get("except_groups", []))) & my_groups)]
-        if named:
+        # A deny moved from the editor's role to their group, with the same resource and privileges, still refuses them
+        # and spares them no more than before: that is no loosening (doc 14 s16.7).
+        reaches = lambda d: names_editor(d) or any("*" in d.get(k, []) for k in ("roles", "users", "groups"))  # noqa: E731
+        same = not lifted and _place(deny) == _place(before) and set(deny["privileges"]) == set(before["privileges"]) and \
+            reaches(deny) and reaches(before) and editor_parts(deny, "except_") <= parts(before, "except_")
+        if named and not same:
             checks.blocked.append(f"G3 self-grant: the deny {deny['name']} applies to {', '.join(dict.fromkeys(named))};"
                                   " another admin must change it")
         checks.sensitive |= _touches_labels(before) or _touches_labels(deny)
