@@ -51,7 +51,7 @@ Console quản lý **dữ liệu mà OPA dùng để quyết định quyền tr�
 | # | Yêu cầu |
 |---|---|
 | R1 | Thay đổi có hiệu lực trong OPA chậm nhất 10 giây sau Apply |
-| R2 | Chỉ `grp_admin` được sửa; `grp_auditor` xem được mọi thứ nhưng không sửa gì; người khác không vào được |
+| R2 | Chỉ `grp_admin` được sửa; `grp_auditor` xem được mọi thứ nhưng không sửa gì; `grp_mlro` chỉ xem và ký bản rà soát quyền (phase 4b); người khác không vào được |
 | R3 | User, group và client lấy từ Keycloak; console không bao giờ ghi vào Keycloak |
 | R4 | Mỗi thay đổi ghi lại ai, lúc nào, lý do và diff; phiên bản bất biến; rollback tạo ra phiên bản mới |
 | R5 | Thay đổi được kiểm tra trước Apply: định dạng, câu hỏi mẫu (phần 10) và các guard |
@@ -187,6 +187,7 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 | Kiểm tra quyền | User + quyền + resource → cho phép hay từ chối, kèm grant đã cho phép; trên bản đang chạy hoặc bản nháp |
 | Lịch sử | Các phiên bản, ai sửa và lý do, diff giữa hai phiên bản bất kỳ, Rollback |
 | Audit quyết định | Decision log, tìm theo user, resource, kết quả và thời gian |
+| Rà soát quyền | Ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào; chữ ký hằng quý của MLRO; CSV (đã xây ở phase 4b, mục 16.5) |
 
 Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle, và từ phase 4a báo cáo trạng thái của OPA cho biết thêm revision mà nó đang chạy ("· runs v2.m1").
 
@@ -215,6 +216,7 @@ Tên được đọc bằng **danh tính lookup** của console, tức "lookup u
 |---|---|
 | `grp_admin` | Mọi thứ bên dưới, và Apply |
 | `grp_auditor` | Xem mọi trang; không tạo bản nháp, không Apply |
+| `grp_mlro` | Chỉ trang rà soát quyền: xem, tải về, ký (phase 4b). Mọi trang khác trả 403. Thành viên `grp_admin` không ký, kể cả khi cũng ở `grp_mlro`: người thay đổi quyền không tự chứng nhận quyền |
 | Người khác | Không gì cả (403 sau khi đăng nhập) |
 
 Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đánh dấu xác nhận. Đã xây ở phase 3b (`access-console/src/aml_access_console/web/checks.py`); mỗi guard có một kiểm thử âm trong `tests/test_checks.py` và `tests/test_editor.py`.
@@ -266,7 +268,7 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 | 1 | Lõi console: database, nhập `data.json` hiện tại làm phiên bản 1, endpoint bundle có chữ ký; chuyển OPA sang bundle | Các câu hỏi mẫu cho cùng đáp án trước và sau; revision bundle của OPA là `v1`; dừng console thì Unity Catalog vẫn được trả lời |
 | 2 | Đồng bộ danh tính và các trang chỉ đọc | Thêm `analyst3` vào `grp_analyst` thì sau ≤ 70 giây user đó SELECT được `silver`; gỡ ra thì mất quyền |
 | 3 | Sửa, kiểm tra, phiên bản, diff, rollback, kiểm tra quyền, guard G1–G5; deny kèm ngoại lệ và deny cố định trong Git (16.1); grant có thời hạn (16.2) | Grant mới có tác dụng trong 10 giây; rollback chạy; mỗi guard có một kiểm thử âm; deny thắng grant khớp với nó; grant hết hạn ngừng tác dụng đúng hạn mà không cần phiên bản mới |
-| 4 | Audit quyết định (4a, đã xây) và rà soát quyền (16.5, 4b) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
+| 4 | Audit quyết định (4a, đã xây) và rà soát quyền (16.5, 4b, đã xây) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
 | 5 | Policy theo phân loại từ data contract ODCS (16.3) | Một bảng mới có cột C5 bị từ chối với `svc-detect` mà không cần viết grant hay deny nào cho nó |
 | 6 | Lọc dòng và che cột: extension Spark hỏi OPA dùng chung (16.4) | Các kiểm thử T20 tới T24 của tài liệu 06 qua; `analyst` thấy `customer_name` đã băm; các dòng holdout bị ẩn với `analyst` |
 | 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |
@@ -354,10 +356,17 @@ Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên b�
 - **Dữ liệu.** Thêm hai root vào bundle, `masks` và `row_filters`, sửa trên màn hình Chính sách như grant, với cùng cơ chế phiên bản, kiểm tra và audit. Policy theo tag (16.3) cũng sinh ra mask.
 - **Giới hạn.** Cho tới khi người dùng truy vấn qua Kyuubi (phase 7), extension chỉ chạy trong các job `svc-*`, và một job viết tay tắt được nó. MinIO vẫn là rào quyết định (tài liệu 06, mục 6.4).
 
-### 16.5 Rà soát quyền (phase 4)
+### 16.5 Rà soát quyền (phase 4, đã xây ở 4b)
 
-- Một báo cáo theo mức phân loại và theo catalog: ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào. Báo cáo được tính từ phiên bản đang chạy và lần sync gần nhất.
+- Một báo cáo theo mức phân loại, từng bảng một: ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào. Báo cáo được tính từ phiên bản đang chạy và lần sync gần nhất.
 - MLRO ký xác nhận trên console mỗi quý, được ghi lại như một sự kiện `review`, và có thể xuất CSV cho hồ sơ kiểm toán.
+
+**Đã xây ở phase 4b:** trang Rà soát quyền (`/ui/review`, `access-console/src/aml_access_console/web/review.py`).
+
+- **Cái gì được phân loại.** `access-console/src/aml_access_console/classification.json` liệt kê các bảng C3, C4 và C5 theo tài liệu 06 (mục 3, và mục 2.3 cho nhãn lẫn trong bronze), kèm các cột khi chỉ một phần bảng được phân loại. Một kiểm thử bảo đảm mọi cột mà data contract gắn C3 hoặc C5 đều có trong file. `aml_labels` là C5 toàn bộ: các bảng của nó được đọc từ cây của Unity Catalog. Postgres `case_mgmt.*` (C4) và các file trong MinIO nằm ngoài Unity Catalog, nên trang ghi rõ là không bao phủ.
+- **Ai đọc được, tại thời điểm này.** Mỗi bảng được hỏi Rego thật (uc.rego và các deny cố định), quyền SELECT, cho từng role riêng lẻ và cho từng tổ hợp role mà một người thật đang giữ: quyền được cộng dồn, và một deny có thể chừa ra một trong các role của người đó. Sau đó trang hiện group hoặc client Keycloak của mỗi role, các thành viên theo lần sync gần nhất, và các grant đang có hiệu lực cho nó quyền đó; một grant có hạn sẽ bắt đầu sau được liệt kê cùng bảng của nó. Khi không đọc được Unity Catalog, "mọi bảng" của một mục được hỏi bằng một câu thăm dò, câu này có thể bỏ sót người đọc có grant chỉ ghi một schema: báo cáo bị đánh dấu chưa đầy đủ và không ký được. Admin break-glass trong Git được nêu riêng, và có cả trong CSV lẫn mã hash.
+- **Chữ ký.** Một thành viên `grp_mlro` không thuộc `grp_admin` ký đúng báo cáo đang hiện: chữ ký gắn với SHA-256 của báo cáo (các dòng, người đọc, phiên bản và thành viên), nên nếu quyền đổi sau khi trang hiện ra thì việc ký bị từ chối. Chữ ký được lưu thành một sự kiện `review` (chỉ thêm, kèm quý, mã hash, các dòng đã ký, tóm tắt và ghi chú) và hiện trong Lịch sử, nên sau này auditor đọc lại được đã chứng nhận những gì. Trang báo cần rà soát cho tới khi quý hiện tại đã được ký.
+- **File CSV** có một dòng cho mỗi thành viên và mỗi bảng, kèm phiên bản, snapshot danh tính và mã hash của báo cáo; không ô nào bắt đầu bằng công thức bảng tính.
 
 ### 16.6 Để sau (phase 8, tùy chọn)
 

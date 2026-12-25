@@ -6,12 +6,13 @@
 /ui/history    the versions and the events (import, sync, apply), the diff between two versions, Restore (admins)
 /ui/resources  the tree of Unity Catalog (read as the lookup identity) and who may do what on each node (web/resources.py)
 /ui/audit      the decisions of OPA (its decision logs, phase 4a): who asked what, the answer, the revision (web/audit.py)
+/ui/review     the access review: who can read C3, C4 and C5; the MLRO signs it each quarter; CSV (web/review.py)
 /ui/check      ask the real OPA: may this user do this on that resource
 /ui/draft      the editor (admins): web/editor.py
 /auth/login, /auth/callback, /auth/logout
 
-Only grp_admin and grp_auditor get in (doc 14 s10); the others get 403 after signing in. An auditor only reads. Every POST
-needs an admin and the session's CSRF token.
+Only grp_admin and grp_auditor get in (doc 14 s10), and grp_mlro to the access review only; the others get 403 after signing
+in. An auditor only reads. Every POST needs an admin and the session's CSRF token, except the MLRO's sign-off.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from aml_access_console.web import resources as uc_tree
 from aml_access_console.web.audit import mount_audit
+from aml_access_console.web.review import mount_review
 from aml_access_console.web import views
 from aml_access_console.web.checks import GoldenUnavailable, membership_roles
 from aml_access_console.web.editor import mount_editor
@@ -40,6 +42,7 @@ from aml_access_console.web.resources import TreeCache
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 SESSION_HOURS = 8
+MLRO_PAGES = "/ui/review"        # all that grp_mlro reaches: the access review, its CSV and its sign-off
 PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_METADATA", "CREATE_TABLE",
               "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
 
@@ -61,6 +64,7 @@ class UiSettings:
     matrix: Callable | None = None      # resources.OpaMatrix: who may do what on a node, asked of the real Rego
     policy_dir: Path | None = None      # uc.rego and bootstrap.json (the fixed denies shown on the Resources page)
     lockout: Callable | None = None     # web.lockout.MachineLockout (G2 from the decision logs); None: confirm every loss
+    review: Callable | None = None      # web.review.OpaReview: who may read C3-C5, asked of the real Rego
 
 
 def _local(path: str | None) -> str:
@@ -103,7 +107,7 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         if not user or user.get("expires", 0) < time.time():
             request.session.pop("user", None)
             return RedirectResponse(f"/auth/login?next={request.url.path}", status_code=303)
-        if user.get("role") is None:
+        if user.get("role") is None or (user["role"] == "mlro" and not request.url.path.startswith(MLRO_PAGES)):
             return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
         return user
 
@@ -135,7 +139,10 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             "role": views.console_role(groups), "expires": min(claims["exp"], time.time() + SESSION_HOURS * 3600),
             "csrf": secrets.token_urlsafe(24), "id_token": id_token,
         }
-        return RedirectResponse(attempt["next"], status_code=303)
+        landing = attempt["next"]
+        if request.session["user"]["role"] == "mlro" and not landing.startswith(MLRO_PAGES):
+            landing = "/ui/review"
+        return RedirectResponse(landing, status_code=303)
 
     @app.get("/auth/logout")
     def logout(request: Request) -> Response:
@@ -249,3 +256,4 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
     metrics.editor = mount_editor(app, store, cache, settings, render, signed_in)
     mount_policies(app, store, settings, render, signed_in)
     mount_audit(app, store, render, signed_in, PRIVILEGES)
+    mount_review(app, store, settings, render, signed_in)

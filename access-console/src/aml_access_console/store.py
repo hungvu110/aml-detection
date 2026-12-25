@@ -123,6 +123,10 @@ class Store(Protocol):
 
     def machine_uses(self, since: datetime) -> list[MachineUse]: ...
 
+    def add_review(self, actor: str, version: int, detail: dict) -> Event: ...
+
+    def list_reviews(self, limit: int = 20) -> list[Event]: ...
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS policy_version (
@@ -350,6 +354,20 @@ class PostgresStore:
                 " WHERE allowed AND principal LIKE 'svc-%%' AND at >= %s GROUP BY principal, privilege, resource"
                 " ORDER BY principal, privilege", (since,)).fetchall()
         return [MachineUse(p, priv, r if isinstance(r, dict) else json.loads(r), n, last) for p, priv, r, n, last in rows]
+
+    def add_review(self, actor: str, version: int, detail: dict) -> Event:
+        """The MLRO's sign-off of the access review (phase 4b): an event like the others, so append-only too."""
+        with self._connect() as conn:
+            row = conn.execute("INSERT INTO change_event (actor, kind, version, detail) VALUES (%s, 'review', %s, %s)"
+                               " RETURNING id, at", (actor, version, json.dumps(detail))).fetchone()
+        return Event(row[0], row[1], actor, "review", version, detail)
+
+    def list_reviews(self, limit: int = 20) -> list[Event]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT id, at, actor, kind, version, detail FROM change_event WHERE kind = 'review'"
+                                " ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+        return [Event(i, at, actor, kind, version, d if isinstance(d, dict) else json.loads(d))
+                for i, at, actor, kind, version, d in rows]
 
 
 def _like(text: str) -> str:

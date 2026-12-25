@@ -119,3 +119,17 @@ def test_decisions_are_stored_once_searched_with_literal_filters_and_dropped_aft
         with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
             conn.execute("UPDATE decision_log SET allowed = true")
     assert pg.drop_decisions_before(now - timedelta(days=90)) == 1
+
+
+def test_a_review_sign_off_is_an_event_kept_with_its_detail_and_cannot_be_changed(pg, seed):
+    import psycopg
+
+    pg.add_version(policy.from_seed(seed), "owner", "import", None)
+    assert pg.list_reviews() == []
+    event = pg.add_review("mlro1@aml.local", 1, {"quarter": "2026-Q4", "report_sha256": "ab" * 32, "note": "ok"})
+    assert (event.kind, event.actor, event.version) == ("review", "mlro1@aml.local", 1)
+    [kept] = pg.list_reviews()
+    assert kept.detail["quarter"] == "2026-Q4" and kept.at is not None
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            conn.execute("UPDATE change_event SET detail = '{}' WHERE kind = 'review'")

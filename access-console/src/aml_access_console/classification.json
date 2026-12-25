@@ -1,0 +1,36 @@
+{
+  "_comment": "The classified data of doc 06 s3 (C3, C4, C5) and s2.3 (labels in bronze), for the access review (doc 14 s16.5, phase 4b). columns [] means the whole table. A test checks that every column a data contract marks C3 or C5 is here (access-console/tests/test_review.py). Phase 5 will tag them from the contracts.",
+  "levels": {
+    "C3": "PII: customer and entity names",
+    "C4": "AML-sensitive: alerts, cases, decisions",
+    "C5": "Sealed: answers and labels, including those mixed into bronze"
+  },
+  "outside_unity_catalog": [
+    "C4 in Postgres case_mgmt.* (the Case API): its rights are Postgres roles, not OPA",
+    "the files under Unity Catalog in MinIO: the MinIO policies of the machine identities, kept in Git (doc 06)"
+  ],
+  "entries": [
+    {"level": "C3", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "silver", "table": "account_ext", "columns": ["customer_name", "entity_name"]},
+    {"level": "C3", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "screening_hit", "columns": ["name_matched"]},
+    {"level": "C3", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "customer_name_seed", "columns": ["customer_name"]},
+    {"level": "C3", "catalogs": ["aml_ibm"], "schema": "bronze", "table": "entity_name_seed", "columns": ["entity_name"]},
+    {"level": "C3", "catalogs": ["aml_ibm"], "schema": "bronze", "table": "accounts", "columns": ["entity_name"]},
+
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "alert_raw", "columns": []},
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "aml_case", "columns": []},
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "case_alert", "columns": []},
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "case_decision", "columns": []},
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "graph_pattern_hit", "columns": []},
+    {"level": "C4", "catalogs": ["aml_amlgentex", "aml_ibm"], "schema": "gold", "table": "screening_hit", "columns": []},
+
+    {"level": "C5", "catalogs": ["aml_labels"], "schema": "*", "table": "*", "columns": []},
+    {"level": "C5", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "tx_log", "columns": ["is_sar", "pattern_id", "model_type"]},
+    {"level": "C5", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "accounts", "columns": ["is_sar"]},
+    {"level": "C5", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "alert_models", "columns": []},
+    {"level": "C5", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "normal_models", "columns": []},
+    {"level": "C5", "catalogs": ["aml_amlgentex"], "schema": "bronze", "table": "customer_name_seed", "columns": ["planted_entity_id", "planted_snapshot_date", "perturbation_type"]},
+    {"level": "C5", "catalogs": ["aml_ibm"], "schema": "bronze", "table": "trans", "columns": ["is_laundering"]},
+    {"level": "C5", "catalogs": ["aml_ibm"], "schema": "bronze", "table": "patterns", "columns": []},
+    {"level": "C5", "catalogs": ["aml_ibm"], "schema": "bronze", "table": "entity_name_seed", "columns": ["planted_entity_id", "planted_snapshot_date", "perturbation_type"]}
+  ]
+}

@@ -11,6 +11,8 @@
      client-credentials token carries (Unity Catalog maps the token to its user by it)
   8. the editor (phase 3b): admin1 adds SELECT on aml_labels for svc-eval in a draft, the golden questions run with the
      real opa binary, Apply makes v3 and OPA allows it; a grant to admin1's own role is refused (G3)
+  9. the access review (phase 4b): mlro1 signs in and lands on the review (asked of the real Rego), gets 403 on every other
+     page, and cannot sign it: without Unity Catalog the tables are a probe, so the report is incomplete
 
 Needs docker, the console installed and PG* of a throwaway database. Run from the repo root: python access-console/e2e/keycloak_e2e.py
 """
@@ -107,6 +109,22 @@ def submit(opener, path: str, csrf: str, fields: list[tuple[str, str]]) -> tuple
     """A form of the editor, as the browser posts it (repeated keys for the checkboxes)."""
     data = urllib.parse.urlencode([("csrf", csrf), *fields]).encode()
     return browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}{path}", data)
+
+
+def review_flow(opener, page: str, failures: list[str]) -> None:
+    """mlro1 is on the access review: it lists C3-C5, the other pages stay closed, and an incomplete report is not signed."""
+    if "Access review" not in page or "aml_labels" not in page or "svc-pipeline" not in page:
+        failures.append("mlro1 did not land on the access review with its rows")
+        return
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', page).group(1)
+    code, refused = submit(opener, "/ui/review/sign", csrf, [("report_sha", sha), ("note", "e2e")])
+    if code != 409 or "cannot be signed" not in refused:
+        failures.append(f"mlro1 signed an incomplete review (no Unity Catalog): {code}")
+    code, _ = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/ui/policies")
+    if code != 403:
+        failures.append(f"mlro1 got {code} on the policies instead of 403")
+    print(f"access review: mlro1 reads report {sha[:12]}, cannot sign it while incomplete; the policies page answered {code}")
 
 
 def opa_binary(tmp: Path) -> str:
@@ -255,6 +273,11 @@ def main() -> int:
             failures.append(f"admin1 could not sign in to the pages: {code} {text}")
         else:
             editor_flow(admin1, failures)
+        code, page, mlro1 = sign_in("mlro1", realm_values["PW_MLRO1"])
+        if code != 200:
+            failures.append(f"mlro1 could not sign in: {code}")
+        else:
+            review_flow(mlro1, page, failures)
         code, page, _ = sign_in("analyst1", realm_values["PW_ANALYST1"])
         if code != 403 or "No access" not in page:
             failures.append(f"analyst1 got {code} instead of 403")
@@ -269,7 +292,7 @@ def main() -> int:
         print("FAILED:\n  " + "\n  ".join(failures))
         return 1
     print(f"OK: Keycloak members = data.json, {len(golden)} golden questions right, a group change reaches OPA and is undone,"
-          " an edit applied in the console reaches OPA, a self-grant is refused")
+          " an edit applied in the console reaches OPA, a self-grant is refused, the MLRO reads only the access review")
     return 0
 
 
