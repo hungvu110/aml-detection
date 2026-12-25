@@ -55,10 +55,12 @@ class BundleCache:
         key = (live.version, snapshot.seq if snapshot else None)
         with self._lock:
             if self.current is None or (self.current.version, self.current.snapshot) != key:
-                roles = None
+                roles, maps = None, {}
                 if snapshot is not None:
                     roles = {role: snapshot.membership.get(role, members) for role, members in live.content.roles.items()}
-                self.current = bundle.build(live.content, live.version, self._key, roles=roles, snapshot=key[1])
+                    maps = snapshot.directory or {}
+                self.current = bundle.build(live.content, live.version, self._key, roles=roles, snapshot=key[1],
+                                            users=maps.get("users"), groups=maps.get("groups"))
                 self.content = live.content
                 log.info("bundle %s built (content sha256 %s)", self.current.revision, live.content_sha256[:12])
             return self.current

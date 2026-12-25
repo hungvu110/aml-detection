@@ -62,6 +62,10 @@ log = logging.getLogger("aml_access_console")
 def import_seed(store: Store, seed: dict, actor: str, reason: str) -> int:
     """Version 1 from a full data.json. Returns the version number; raises Conflict when a version already exists."""
     content = policy.from_seed(seed)
+    data = content.to_data()
+    if any(policy.names_users_or_groups(e) for kind in ("grants", "location_grants", "denies") for e in data.get(kind, [])):
+        # Until step B2 of doc 14 s16.7 the guards, Resources and the access review read roles only.
+        raise policy.PolicyError("the seed names Keycloak users or groups, which the console checks from step B2 only")
     return store.add_version(content, actor=actor, reason=reason, based_on=None).version
 
 

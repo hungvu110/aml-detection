@@ -5,7 +5,7 @@ from aml_access_console import policy
 
 def test_the_seed_of_the_repo_is_valid_and_keeps_every_grant(seed):
     content = policy.from_seed(seed)
-    assert set(content.to_data()) == set(policy.ROOTS)
+    assert set(content.to_data()) == set(policy.WRITTEN)
     assert content.to_data()["grants"] == seed["grants"]
     assert content.to_data()["roles"] == seed["roles"]
 
@@ -145,3 +145,82 @@ def test_a_time_that_opa_cannot_parse_is_refused(seed, value):
     data["grants"][0] = {**data["grants"][0], "valid_until": value}
     with pytest.raises(policy.PolicyError, match="RFC 3339"):
         policy.parse(data)
+
+
+# --- subjects: Keycloak users (by username) and groups (doc 14 s16.7)
+
+def _subject_grant(**subjects):
+    return {"catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"], **subjects}
+
+
+def test_a_grant_may_name_users_and_groups_instead_of_a_role():
+    content = policy.parse(_data(grants=[_subject_grant(users=["carol", "service-account-svc-eval"]),
+                                         _subject_grant(groups=["grp_reporting", "Data Team"])],
+                                 location_grants=[{"groups": ["grp_reporting"], "locations": ["lake"],
+                                                   "privileges": ["CREATE_EXTERNAL_TABLE"]}]))
+    data = content.bundle_data()
+    assert data["grants"][0] == _subject_grant(users=["carol", "service-account-svc-eval"])
+    assert data["grants"][1] == _subject_grant(groups=["grp_reporting", "Data Team"])
+    assert data["location_grants"][0]["groups"] == ["grp_reporting"]
+
+
+@pytest.mark.parametrize(("grant", "message"), [
+    (_subject_grant(), "names no one"),
+    (_subject_grant(role="analyst", users=["carol"]), "either a role or users and groups"),
+    (_subject_grant(users=[]), "names no one"),
+    (_subject_grant(users=["Carol"]), "username"),
+    (_subject_grant(users=["*"]), "username"),
+    (_subject_grant(groups=["*"]), "group"),
+    (_subject_grant(groups=["bad/name"]), "group"),
+    (_subject_grant(users=["carol", "carol"]), "duplicates"),
+])
+def test_a_grant_with_wrong_subjects_is_refused(grant, message):
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(grants=[grant]))
+
+
+def test_the_older_role_forms_are_stored_as_before_so_their_hash_does_not_move(seed):
+    content = policy.from_seed(seed)
+    assert all(set(g) == {"role", "catalogs", "schema", "privileges"} for g in content.to_data()["grants"])
+    deny = {"name": "gold", "why": "", "roles": ["*"], "except_roles": ["analyst"], "catalogs": ["aml_ibm"],
+            "schema": "gold", "privileges": ["SELECT"]}
+    assert policy.parse(_data(denies=[deny])).to_data()["denies"] == [deny]
+
+
+def test_a_deny_may_name_users_and_groups_with_their_exceptions():
+    deny = {"name": "gold", "why": "", "users": ["*"], "except_users": ["carol"], "except_groups": ["grp_reporting"],
+            "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    assert policy.parse(_data(denies=[deny])).to_data()["denies"] == [deny]
+    by_group = {"name": "g", "why": "", "groups": ["grp_reporting"], "catalogs": ["*"], "schema": "*", "privileges": ["*"]}
+    assert policy.parse(_data(denies=[by_group])).to_data()["denies"] == [by_group]
+
+
+@pytest.mark.parametrize(("deny", "message"), [
+    ({}, "names no one"),
+    ({"users": ["carol"], "except_users": ["*"]}, "username"),
+    ({"groups": ["*"], "except_groups": ["*"]}, "group"),
+    ({"users": ["Not A Name"]}, "username"),
+])
+def test_a_deny_with_wrong_subjects_is_refused(deny, message):
+    base = {"name": "d", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(denies=[{**base, **deny}]))
+
+
+def test_the_bundle_carries_the_users_and_groups_read_from_keycloak():
+    content = policy.parse(_data())
+    assert set(policy.ROOTS) == {"roles", "grants", "location_grants", "denies", "users", "groups"}
+    data = content.bundle_data(users={"carol": "carol@aml.local"}, groups={"grp_reporting": ["carol"]})
+    assert data["users"] == {"carol": "carol@aml.local"} and data["groups"] == {"grp_reporting": ["carol"]}
+    assert content.bundle_data()["users"] == {} and content.bundle_data()["groups"] == {}
+
+
+@pytest.mark.parametrize(("deny", "message"), [
+    ({"roles": ["analyst", "analyst"]}, "duplicates"),
+    ({"users": ["carol\n"]}, "username"),
+    ({"groups": ["grp_x "]}, "group"),
+])
+def test_a_deny_name_that_would_match_nobody_is_refused(deny, message):
+    base = {"name": "d", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with pytest.raises(policy.PolicyError, match=message):
+        policy.parse(_data(denies=[{**base, **deny}]))

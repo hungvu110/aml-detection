@@ -73,6 +73,22 @@ def test_snapshots_follow_each_other_are_logged_and_cannot_be_changed(pg):
     assert kinds == [("sync", "keycloak-sync"), ("sync", "keycloak-sync")]
 
 
+def test_a_snapshot_keeps_the_keycloak_users_and_groups_and_older_rows_have_none(pg):
+    import psycopg
+
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS identity_snapshot")
+        # a table as phase 2a made it, without the column: migrate adds it, the old row reads as None
+        conn.execute("CREATE TABLE identity_snapshot (seq bigint PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),"
+                     " membership jsonb NOT NULL, flags jsonb NOT NULL DEFAULT '[]'::jsonb, membership_sha256 text NOT NULL)")
+        conn.execute("INSERT INTO identity_snapshot (seq, membership, membership_sha256) VALUES (1, '{}', 'x')")
+    pg.migrate()
+    assert pg.latest_snapshot().directory is None
+    directory = {"users": {"carol": "carol@aml.local"}, "groups": {"grp_reporting": ["carol"]}}
+    assert pg.add_snapshot({}, [], {}, directory).directory == directory
+    assert pg.latest_snapshot().directory == directory
+
+
 def test_an_apply_keeps_what_the_editor_checked_in_its_event(pg, seed):
     content = policy.from_seed(seed)
     pg.add_version(content, "owner", "import", None)

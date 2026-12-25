@@ -136,7 +136,7 @@ Database `aml_access`, owned by the console's own Postgres role:
 |---|---|
 | `policy_version` | `version` (integer, increasing), `created_at`, `created_by`, `reason`, `based_on`, `content` (JSONB: roles, grants, location grants), `content_sha256`. Triggers refuse UPDATE, DELETE and TRUNCATE (built in phase 1) |
 | `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown. Append-only too (built in phase 1) |
-| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → e-mails), `flags`, `membership_sha256`: one row each time the members read from Keycloak change. Append-only (built in phase 2a) |
+| `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → e-mails), `flags`, `membership_sha256`, `directory` (JSONB: the Keycloak users and groups of s16.7, since step B1; NULL in older rows): one row each time the members, users or groups read from Keycloak change. Append-only (built in phase 2a) |
 | `policy_draft` | `editor` (the admin's e-mail, primary key), `based_on`, `content` (JSONB), `updated_at`: one draft per admin, replaced at each edit, removed by Apply or Discard. Not append-only: a draft is not policy (built in phase 3b) |
 | `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays); rows are never updated (built in phase 4a) |
 
@@ -393,9 +393,9 @@ A policy item of Ranger names users and groups. Here a grant named one role, and
 by convention (`analyst` from `grp_analyst`, `svc-x` from the client `svc-x`). The owner chose Ranger's form: a grant or a deny
 names Keycloak **users by username** and Keycloak **groups**, any group of the realm `aml`. There is no third kind: roles go away.
 
-- Unity Catalog sends only the e-mail of who asks, so the bundle will carry two maps read from Keycloak (from step B):
-  `data.users` (username → e-mail, compared without case; an account without an e-mail is left out) and `data.groups` (group →
-  usernames).
+- Unity Catalog sends only the e-mail of who asks, so the bundle carries two maps read from Keycloak (since step B1):
+  `data.users` (username → e-mail, in lower case; a disabled account or one without an e-mail is left out, such as the
+  service account of the client `airflow`) and `data.groups` (top-level group → usernames).
 - A user or group grant or exception reaches one account: when two accounts share an e-mail, neither gets one. A deny reaches
   every account the e-mail could be. The role forms still go by e-mail until step C.
 - A deny fails closed: when the maps cannot place who asks (no account with that e-mail, or no group map), a deny that names
@@ -410,5 +410,6 @@ Three pull requests, so that OPA never runs without the rights of today:
 | Step | Content | Accepted when |
 |---|---|---|
 | A (built) | `uc.rego` accepts `users` and `groups` in grants, location grants and denies, next to `role`; `data.users` and `data.groups` are optional | Every golden question keeps its answer; `tests/subjects_test.rego` covers users, groups, a shared e-mail, denies on everyone and their exceptions |
-| B | The console serves both maps, writes a version that names users and groups instead of roles, and its forms pick users and groups from Keycloak; Resources, Access review and the guards follow | The golden questions keep their answers before and after the migration; with a real Keycloak a user put into a group gets the group's right and loses it when taken out |
+| B1 (built) | Each sync keeps the Keycloak users (the service accounts read from their clients too) and groups in the snapshot, and the bundle serves them as `data.users` and `data.groups`. A version may name users and groups: Policies and History show them, and the forms keep such a policy as it is. Until B2 the guards refuse a draft that changes such an entry, Resources and the access review say they do not count them (the review cannot be signed, and its CSV is refused), and a seed import that names them is refused. A group named by the live version but absent from Keycloak is flagged. Subgroups are not counted in their parent | With a real Keycloak the bundle lists the realm's users and service accounts by username and its groups, and a user put into a group shows in `data.groups` |
+| B2 | A version that names users and groups instead of roles; the forms pick users and groups from Keycloak; Resources, Access review and the guards (G2, G3) read them | The golden questions keep their answers before and after the migration; with a real Keycloak a user put into a group gets the group's right and loses it when taken out |
 | C | The role path leaves the Rego, the fixed denies of Git name users and groups, `role_sources` goes; documents 06 and 14 | `opa test` with no role left; the golden questions keep their answers |

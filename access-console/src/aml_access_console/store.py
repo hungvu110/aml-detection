@@ -66,6 +66,9 @@ class Snapshot:
     at: datetime
     membership: dict[str, list[str]]
     flags: list[str]
+    # The Keycloak maps of doc 14 s16.7: {"users": {username: e-mail}, "groups": {group: [usernames]}}; None in the
+    # snapshots written before the console read them.
+    directory: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -101,7 +104,8 @@ class Store(Protocol):
 
     def latest_snapshot(self) -> Snapshot | None: ...
 
-    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict) -> Snapshot: ...
+    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict,
+                     directory: dict | None = None) -> Snapshot: ...
 
     def list_versions(self, limit: int = 50) -> list[Version]: ...
 
@@ -185,6 +189,8 @@ CREATE INDEX IF NOT EXISTS decision_log_at ON decision_log (at DESC);
 CREATE INDEX IF NOT EXISTS decision_log_principal_at ON decision_log (principal, at DESC);
 -- The order in which decisions arrived, for the copy to aml-audit: a late upload from OPA's buffer still comes after.
 ALTER TABLE decision_log ADD COLUMN IF NOT EXISTS seq bigserial;
+-- The Keycloak users and groups of each snapshot (doc 14 s16.7); NULL in the rows written before.
+ALTER TABLE identity_snapshot ADD COLUMN IF NOT EXISTS directory jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS decision_log_seq ON decision_log (seq);
 -- Each object the console wrote to aml-audit (object lock, 5 years): which rows of which stream, and their hash.
 CREATE TABLE IF NOT EXISTS audit_export (
@@ -264,18 +270,21 @@ class PostgresStore:
 
     def latest_snapshot(self) -> Snapshot | None:
         with self._connect() as conn:
-            row = conn.execute("SELECT seq, at, membership, flags FROM identity_snapshot ORDER BY seq DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT seq, at, membership, flags, directory FROM identity_snapshot ORDER BY seq DESC LIMIT 1"
+                               ).fetchone()
         return _snapshot(row) if row else None
 
-    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict) -> Snapshot:
+    def add_snapshot(self, membership: dict[str, list[str]], flags: list[str], diff: dict,
+                     directory: dict | None = None) -> Snapshot:
         body = json.dumps(membership, sort_keys=True)
         with self._connect() as conn, conn.transaction():
             conn.execute("LOCK TABLE identity_snapshot IN SHARE ROW EXCLUSIVE MODE")
             number = conn.execute("SELECT coalesce(max(seq), 0) + 1 FROM identity_snapshot").fetchone()[0]
             row = conn.execute(
-                "INSERT INTO identity_snapshot (seq, membership, flags, membership_sha256) VALUES (%s, %s, %s, %s)"
-                " RETURNING seq, at, membership, flags",
-                (number, body, json.dumps(flags), hashlib.sha256(body.encode()).hexdigest()),
+                "INSERT INTO identity_snapshot (seq, membership, flags, membership_sha256, directory)"
+                " VALUES (%s, %s, %s, %s, %s) RETURNING seq, at, membership, flags, directory",
+                (number, body, json.dumps(flags), hashlib.sha256(body.encode()).hexdigest(),
+                 None if directory is None else json.dumps(directory, sort_keys=True)),
             ).fetchone()
             conn.execute(
                 "INSERT INTO change_event (actor, kind, version, detail) VALUES ('keycloak-sync', 'sync', NULL, %s)",
@@ -439,9 +448,9 @@ def _like(text: str) -> str:
 
 
 def _snapshot(row) -> Snapshot:
-    seq, at, membership, flags = row
+    seq, at, membership, flags, directory = row
     load = lambda v: v if isinstance(v, (dict, list)) else json.loads(v)  # noqa: E731
-    return Snapshot(seq, at, load(membership), load(flags))
+    return Snapshot(seq, at, load(membership), load(flags), None if directory is None else load(directory))
 
 
 def _version(row) -> Version:

@@ -229,3 +229,33 @@ def test_a_privilege_that_a_deny_takes_back_is_named(seed):
                                fixed) == {}  # bronze covers only one schema of aml_ibm
     assert policies.overridden({"catalogs": ["aml_ibm"], "schema": "gold"}, {"role": "investigator", "privileges": ["SELECT"]},
                                fixed) == {"SELECT": "investigator"}
+
+
+# --- step B1 of doc 14 s16.7: entries that name Keycloak users or groups are shown, not yet edited
+
+def _with_subjects(seed):
+    data = policy.from_seed(seed).to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    return policy.parse(data)
+
+
+def test_a_policy_that_holds_a_user_or_group_entry_is_not_saved_by_the_role_form(seed):
+    content = _with_subjects(seed)
+    found = next(p for p in policies.catalog_policies(content) if p["catalogs"] == ["aml_ibm"] and p["schema"] == "gold")
+    form = {"kind": "catalog", "key": found["key"], "catalogs": ["aml_ibm"], "schema": "gold", "allows": [], "denies": []}
+    with pytest.raises(PolicyError, match="users or groups"):
+        policies.replace(content, form)
+    with pytest.raises(PolicyError, match="users or groups"):
+        policies.replace(content, form, delete=True)
+
+
+def test_the_finder_and_the_deny_marks_read_users_and_groups(seed):
+    content = _with_subjects(seed)
+    found = next(p for p in policies.catalog_policies(content) if p["catalogs"] == ["aml_ibm"] and p["schema"] == "gold")
+    assert policies.matches(found, "grp_report")
+    allow = {"users": ["carol", "dave"], "privileges": ["SELECT"]}
+    one = {"name": "d", "users": ["carol"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["SELECT"]}
+    both = {**one, "users": ["carol", "dave"]}
+    place = {"catalogs": ["aml_ibm"], "schema": "gold"}
+    assert policies.overridden(place, allow, [one]) == {}               # dave still reads: the row is not struck
+    assert policies.overridden(place, allow, [both]) == {"SELECT": "d"}

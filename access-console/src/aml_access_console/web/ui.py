@@ -29,6 +29,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
+from aml_access_console.policy import excepts, names_users_or_groups, who
 from aml_access_console.web import resources as uc_tree
 from aml_access_console.web.audit import mount_audit
 from aml_access_console.web.review import mount_review
@@ -40,6 +41,8 @@ from aml_access_console.web.policies import change_count, mount_policies, policy
 from aml_access_console.web.resources import TreeCache
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+TEMPLATES.env.filters["who"] = who          # the subjects of a grant or deny: a role, users, groups (doc 14 s16.7)
+TEMPLATES.env.filters["excepts"] = excepts
 
 SESSION_HOURS = 8
 MLRO_PAGES = "/ui/review"        # all that grp_mlro reaches: the access review, its CSV and its sign-off
@@ -234,7 +237,9 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             detail["policies"] = list(seen.values())
         return render(request, "resources.html", user, tree=tree, catalogs=uc_tree.filter_tree(tree.catalogs, q), q=q,
                       chosen={"catalog": catalog, "schema": schema, "table": table}, detail=detail,
-                      age=views.age(time.time() - tree.fetched_at))
+                      age=views.age(time.time() - tree.fetched_at),
+                      subjects_unread=any(names_users_or_groups(e) for kind in ("grants", "location_grants", "denies")
+                                          for e in data.get(kind, [])))
 
     @app.get("/ui/check", response_class=HTMLResponse)
     def check(request: Request, principal: str = "", privilege: str = "SELECT", catalog: str = "", schema: str = "",
