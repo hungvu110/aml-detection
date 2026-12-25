@@ -17,6 +17,18 @@ bundles:
       max_delay_seconds: 10
     signing:
       keyid: console              # a bundle without a valid signature of this key is refused, and the previous one stays
+# Phase 4a: every decision also goes to the console (POST /logs, gzip JSON), which keeps it 90 days for the Decision audit
+# page and guard G2. The pod log keeps its copy (--set=decision_logs.console=true). When the console is down OPA keeps up to
+# 8 MiB of decisions and sends them later; past that it drops the oldest (counted in its metrics).
+decision_logs:
+  service: console
+  reporting:
+    min_delay_seconds: 5          # a refused query is on the page within about 15 s (doc 14 s14, phase 4)
+    max_delay_seconds: 10
+    buffer_size_limit_bytes: 8388608
+# Its status (the bundle revision it runs, whether its uploads fail) goes to the console too: POST /status.
+status:
+  service: console
 keys:
   console:
     algorithm: RS256              # the public key comes from --set-file=keys.console.key (Secret opa-bundle-key, console chart)

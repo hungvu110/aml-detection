@@ -20,6 +20,7 @@
     {% for line in checks.blocked %}<div class="flag">⛔ {{ line }}</div>{% endfor %}
     {% for line in checks.warnings %}<div class="flag"><b>{{ line }}</b></div>{% endfor %}
     {% for line in checks.needs_confirmation %}<div class="flag">{{ line }}</div>{% endfor %}
+    {% if checks.replay %}<div class="muted">G2: {% if checks.replay.state == 'done' %}{{ checks.replay.asked }} question{{ '' if checks.replay.asked == 1 else 's' }} that machine identities were allowed in the last 7 days asked again of live and of the draft{% elif checks.replay.state == 'too_few_days' %}less than 7 days of decision logs yet: only the grants that machine identities lose are confirmed{% else %}the replay failed ({{ checks.replay.reason }}){% endif %}.</div>{% endif %}
     <form method="post" action="/ui/draft/apply" style="margin-top:10px">
       <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="draft_sha" value="{{ draft.content.sha256() }}">
       <label>Why (kept with the version; the auditor reads it)<textarea name="reason" rows="2" cols="80" required minlength="10"></textarea></label>

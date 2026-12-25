@@ -176,3 +176,23 @@ def test_the_bundle_still_needs_only_the_token_of_opa(setup):
     client, *_ = setup
     assert client.get("/bundles/aml-policy.tar.gz", headers={"Authorization": "Bearer tok"}).status_code == 200
     assert client.get("/bundles/aml-policy.tar.gz").status_code == 401
+
+
+def test_an_auditor_finds_a_refused_query_with_user_privilege_resource_and_revision(setup, store, opa_log):
+    client, kc, *_ = setup
+    store.add_decisions(opa_log.parsed(opa_log.event(1), opa_log.event(2, principal="svc-detect@aml.local", allow=True)))
+    kc.groups = ["grp_auditor"]
+    sign_in(client, kc)
+    page = client.get("/ui/audit?result=deny&principal=analyst1").text
+    assert "analyst1@aml.local" in page and "aml_ibm.silver.transaction" in page and "v3.m1" in page
+    assert "denied" in page and "svc-detect@aml.local" not in page
+    assert ("/ui/check?principal=analyst1%40aml.local&amp;privilege=SELECT&amp;catalog=aml_ibm&amp;schema=silver"
+            "&amp;table=transaction") in page
+    assert "svc-detect@aml.local" in client.get("/ui/audit?result=allow").text
+
+
+def test_the_decision_audit_is_closed_to_others(setup):
+    client, kc, *_ = setup
+    kc.groups = ["grp_analyst"]
+    sign_in(client, kc)
+    assert client.get("/ui/audit").status_code == 403

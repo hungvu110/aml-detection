@@ -5,6 +5,8 @@
   3. OPA "after":  uc.rego, authz.rego, only bootstrap_admin, and files/bundle.yaml (the chart's config) pulling the bundle
   4. OPA "wrong key": the same, with a public key that did not sign the bundle: it must never activate it
   5. every question of tests/golden.json gets its expected answer from "before" and from "after"
+  6. phase 4a: "after" sends its decisions to the console; a refused question is in decision_log, with its user, privilege,
+     resource and bundle revision, within 15 s; and its status report reaches the console
 
 Needs docker, the console installed (uv run --package aml-access-console) and PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE of a
 throwaway database. Run from the repo root: python access-console/e2e/opa_e2e.py
@@ -133,6 +135,29 @@ def check(seed: dict, golden: list[dict]) -> list[str]:
     return failures
 
 
+def decision_logged(q: dict, asked_at: float) -> list[str]:
+    """The refused golden question `q`, asked of "after", must be in the console's database within 15 s (doc 14 s14)."""
+    import psycopg  # the console's own driver; PG* variables name the throwaway database
+
+    row = None
+    deadline = asked_at + 15
+    while time.time() < deadline and row is None:
+        with psycopg.connect() as conn:
+            row = conn.execute("SELECT privilege, resource_name, revision, allowed FROM decision_log"
+                               " WHERE principal = %s AND privilege = %s AND NOT allowed AND at >= to_timestamp(%s)"
+                               " ORDER BY at DESC LIMIT 1", (q["principal"], q["privilege"], asked_at - 1)).fetchone()
+        if row is None:
+            time.sleep(1)
+    if row is None:
+        return [f"the refused question of {q['principal']} ({q['why']}) is not in decision_log after 15 s"]
+    print(f"decision logged after {time.time() - asked_at:.1f} s: {q['principal']} {row[0]} {row[1]} {row[2]} denied")
+    failures = [] if row[2].startswith("v1") else [f"decision logged without the bundle revision: {row}"]
+    metrics = urllib.request.urlopen(f"http://127.0.0.1:{CONSOLE_PORT}/metrics", timeout=5).read().decode()
+    if "access_console_opa_status_timestamp_seconds 0.0" in metrics:
+        failures.append("OPA's status report did not reach the console")
+    return failures
+
+
 def main() -> int:
     seed = json.loads((CHART / "files" / "data.json").read_text())
     golden = json.loads((CHART / "tests" / "golden.json").read_text())["golden_questions"]
@@ -163,6 +188,11 @@ def main() -> int:
         wait("OPA after to activate the bundle",
              lambda: http(f"http://127.0.0.1:{OPA_PORTS['after']}/health?bundles=true")[0] == 200)
         failures = check(seed, golden)
+        refused = next(q for q in golden if not q["allow"] and not q.get("metastore"))
+        asked_at = time.time()
+        if ask(OPA_PORTS["after"], refused) is not False:
+            failures.append(f"after: {refused['principal']} was not refused ({refused['why']})")
+        failures += decision_logged(refused, asked_at)
     finally:
         console.terminate()
         for name in OPA_PORTS:
@@ -172,7 +202,7 @@ def main() -> int:
         print("FAILED:\n  " + "\n  ".join(failures))
         return 1
     print(f"OK: {len(golden)} golden questions, same answers from data.json and from the console's bundle; "
-          "a bundle that the key did not sign is refused")
+          "a bundle that the key did not sign is refused; a refused question reached decision_log within 15 s")
     return 0
 
 

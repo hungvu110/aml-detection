@@ -13,5 +13,8 @@ In the cluster nothing is run by hand (doc 14 s8): Argo CD applies `deploy/helm/
     uv run --package aml-access-console python access-console/e2e/opa_e2e.py        # real OPA containers; needs docker and PG* of a throwaway database
     uv run --package aml-access-console python access-console/e2e/keycloak_e2e.py   # plus a real Keycloak (the image of the chart)
 
+OPA also sends its decision logs (`POST /logs`) and status (`POST /status`) to the console, with the bundle's bearer token;
+the console keeps the decisions of Unity Catalog 90 days in `decision_log`, for the Decision audit page and guard G2 (phase 4a).
+
 The pages (doc 14 s9): https://access.aml.localhost, signed in with Keycloak. Only `grp_admin` and `grp_auditor` get in; the
 Ingress opens only `/`, `/ui` and `/auth`.

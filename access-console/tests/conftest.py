@@ -1,13 +1,16 @@
+import gzip
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from aml_access_console import decisions
 from aml_access_console.policy import PolicyContent
-from aml_access_console.store import Conflict, Draft, Event, Snapshot, Version
+from aml_access_console.store import Conflict, DecisionQuery, Draft, Event, MachineUse, Snapshot, Version
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = REPO / "deploy" / "helm" / "opa" / "files" / "data.json"
@@ -21,6 +24,7 @@ class MemoryStore:
         self.snapshots: list[Snapshot] = []
         self.events: list[dict] = []
         self.drafts: dict[str, Draft] = {}
+        self.decisions: dict = {}
         self.down = False
 
     def migrate(self) -> None:
@@ -73,6 +77,45 @@ class MemoryStore:
         return snapshot
 
 
+    def add_decisions(self, decisions) -> int:
+        if self.down:
+            raise ConnectionError("database unavailable")
+        new = [d for d in decisions if d.decision_id not in self.decisions]
+        self.decisions.update((d.decision_id, d) for d in new)
+        return len(new)
+
+    def drop_decisions_before(self, cutoff) -> int:
+        old = [k for k, d in self.decisions.items() if d.at < cutoff]
+        for k in old:
+            del self.decisions[k]
+        return len(old)
+
+    def search_decisions(self, query: DecisionQuery):
+        if self.down:
+            raise ConnectionError("database unavailable")
+        found = [d for d in self.decisions.values() if d.at >= query.since
+                 and query.principal.lower() in d.principal.lower() and query.resource.lower() in d.resource_name.lower()
+                 and (not query.privilege or d.privilege == query.privilege)
+                 and (query.allowed is None or d.allowed == query.allowed)]
+        return sorted(found, key=lambda d: (-d.at.timestamp(), d.decision_id))[:query.limit]
+
+    def oldest_decision(self):
+        if self.down:
+            raise ConnectionError("database unavailable")
+        return min((d.at for d in self.decisions.values()), default=None)
+
+    def machine_uses(self, since):
+        if self.down:
+            raise ConnectionError("database unavailable")
+        uses: dict = {}
+        for d in self.decisions.values():
+            if d.allowed and d.principal.startswith("svc-") and d.at >= since:
+                key = (d.principal, d.privilege, json.dumps(d.resource, sort_keys=True))
+                times, last = uses.get(key, (0, d.at))
+                uses[key] = (times + 1, max(last, d.at))
+        return [MachineUse(p, priv, json.loads(r), n, last) for (p, priv, r), (n, last) in sorted(uses.items())]
+
+
 @pytest.fixture
 def store() -> MemoryStore:
     return MemoryStore()
@@ -89,3 +132,27 @@ def keypair() -> tuple[bytes, bytes]:
     private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
     return private, public
+
+
+@pytest.fixture(scope="session")
+def opa_log() -> SimpleNamespace:
+    """Decision log events as OPA uploads them (phase 4a): event(n, ...), gz(events), parsed(*events)."""
+    now = datetime.now(timezone.utc)
+    table = {"id": "t1", "type": "TABLE", "name": "transaction",
+             "parents": [{"id": "s1", "type": "SCHEMA", "name": "silver"}, {"id": "c1", "type": "CATALOG", "name": "aml_ibm"}]}
+
+    def event(n, principal="analyst1@aml.local", allow=False, privilege="SELECT", resource=None, at=now,
+              path="aml/uc/decision"):
+        return {"decision_id": f"d-{n}", "path": path, "timestamp": at.isoformat().replace("+00:00", "Z"),
+                "input": {"principal": {"id": "u", "email": principal}, "privilege": privilege,
+                          "resource": resource or table},
+                "result": {"allow": allow}, "bundles": {"aml-policy": {"revision": "v3.m1"}}, "labels": {"id": "opa"},
+                "metrics": {"timer_server_handler_ns": 1}}
+
+    def gz(events):
+        return gzip.compress(json.dumps(events).encode())
+
+    def parsed(*events):
+        return decisions.parse_upload(gz(list(events)), "gzip").decisions
+
+    return SimpleNamespace(now=now, table=table, event=event, gz=gz, parsed=parsed)

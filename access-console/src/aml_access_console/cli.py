@@ -120,6 +120,7 @@ def _ui_settings():
     if not public:
         return None
     from aml_access_console.web.checks import OpaGolden
+    from aml_access_console.web.lockout import MachineLockout
     from aml_access_console.web.oidc import Oidc, OidcConfig
     from aml_access_console.web.resources import OpaMatrix, TreeCache, UnityCatalogReader
     from aml_access_console.web.ui import UiSettings
@@ -143,7 +144,8 @@ def _ui_settings():
                       cookie_secure=os.environ.get("ACCESS_CONSOLE_COOKIE_SECURE", "true").lower() != "false",
                       ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")),
                       golden=OpaGolden(opa, policy_dir, Path(os.environ.get("ACCESS_CONSOLE_GOLDEN_DIR", "/app/golden"))),
-                      tree=TreeCache(reader), matrix=OpaMatrix(opa, policy_dir), policy_dir=policy_dir)
+                      tree=TreeCache(reader), matrix=OpaMatrix(opa, policy_dir), policy_dir=policy_dir,
+                      lockout=MachineLockout(opa, policy_dir))
 
 
 def _serve(store: Store) -> None:

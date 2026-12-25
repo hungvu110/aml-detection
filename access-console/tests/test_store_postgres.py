@@ -1,11 +1,12 @@
 """The real PostgresStore. Runs only with ACCESS_CONSOLE_TEST_PG, a throwaway database: its two tables are dropped first."""
 
 import os
+from datetime import timedelta
 
 import pytest
 
 from aml_access_console import policy
-from aml_access_console.store import Conflict, PostgresStore
+from aml_access_console.store import Conflict, DecisionQuery, PostgresStore
 
 DSN = os.environ.get("ACCESS_CONSOLE_TEST_PG")
 pytestmark = pytest.mark.skipif(not DSN, reason="ACCESS_CONSOLE_TEST_PG is not set")
@@ -16,7 +17,7 @@ def pg():
     import psycopg
 
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS policy_draft, change_event, policy_version CASCADE")
+        conn.execute("DROP TABLE IF EXISTS policy_draft, change_event, policy_version, decision_log CASCADE")
     store = PostgresStore(DSN)
     store.migrate()
     store.migrate()  # idempotent
@@ -94,3 +95,27 @@ def test_a_draft_is_kept_per_editor_and_replaced_at_each_edit(pg, seed):
     assert pg.get_draft("admin2@aml.local") is None
     pg.drop_draft("admin1@aml.local")
     assert pg.get_draft("admin1@aml.local") is None
+
+
+def test_decisions_are_stored_once_searched_with_literal_filters_and_dropped_after_their_time(pg, opa_log):
+    import psycopg
+
+    now = opa_log.now
+    first = opa_log.parsed(opa_log.event(1), opa_log.event(2, principal="svc-detect@aml.local", allow=True),
+                           opa_log.event(3, principal="svc-detect@aml.local", allow=True, at=now - timedelta(hours=1)),
+                           opa_log.event(4, at=now - timedelta(days=100)))
+    assert pg.add_decisions(first) == 4
+    assert pg.add_decisions(first[:2]) == 0                      # OPA sent them again
+    assert pg.oldest_decision() < now - timedelta(days=99)
+    since = now - timedelta(days=1)
+    denied = pg.search_decisions(DecisionQuery(since=since, allowed=False))
+    assert [d.decision_id for d in denied] == ["d-1"] and denied[0].resource_name == "aml_ibm.silver.transaction"
+    assert len(pg.search_decisions(DecisionQuery(since=since, resource="ibm.silver"))) == 3
+    assert pg.search_decisions(DecisionQuery(since=since, resource="ibm_silver")) == []   # _ is not a wildcard
+    [use] = pg.machine_uses(since)
+    assert (use.principal, use.privilege, use.times) == ("svc-detect@aml.local", "SELECT", 2)
+    assert use.resource["parents"][1]["name"] == "aml_ibm"
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            conn.execute("UPDATE decision_log SET allowed = true")
+    assert pg.drop_decisions_before(now - timedelta(days=90)) == 1

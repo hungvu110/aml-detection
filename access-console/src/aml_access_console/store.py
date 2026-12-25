@@ -4,6 +4,7 @@ Versions are append-only: the live policy is the highest version, a rollback wri
 and triggers refuse UPDATE, DELETE and TRUNCATE (a guard against a bug, not against the owner of the database).
 The members read from Keycloak are kept apart, in identity_snapshot (doc 14 s7): one row each time they change, so that the
 history of versions holds only what admins changed, and the bundle revision names both (v2.m7).
+OPA's decisions (phase 4a) are in decision_log: kept 90 days, then dropped; rows are never changed (a trigger refuses UPDATE).
 The connection comes from the libpq variables PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD.
 """
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from aml_access_console.decisions import Decision
 from aml_access_console.policy import PolicyContent, parse
 
 
@@ -64,6 +66,29 @@ class Snapshot:
     flags: list[str]
 
 
+@dataclass(frozen=True)
+class DecisionQuery:
+    """The filters of the Decision audit page. Empty strings match everything; `allowed` None: both answers."""
+
+    since: datetime
+    principal: str = ""      # part of the e-mail
+    resource: str = ""       # part of catalog.schema.table
+    privilege: str = ""      # exact
+    allowed: bool | None = None
+    limit: int = 200
+
+
+@dataclass(frozen=True)
+class MachineUse:
+    """A right a machine identity used: the same question allowed `times` times, the last at `last`."""
+
+    principal: str
+    privilege: str
+    resource: dict
+    times: int
+    last: datetime
+
+
 class Store(Protocol):
     def migrate(self) -> None: ...
 
@@ -87,6 +112,16 @@ class Store(Protocol):
     def save_draft(self, editor: str, based_on: int, content: PolicyContent) -> Draft: ...
 
     def drop_draft(self, editor: str) -> None: ...
+
+    def add_decisions(self, decisions: list[Decision]) -> int: ...
+
+    def drop_decisions_before(self, cutoff: datetime) -> int: ...
+
+    def search_decisions(self, query: DecisionQuery) -> list[Decision]: ...
+
+    def oldest_decision(self) -> datetime | None: ...
+
+    def machine_uses(self, since: datetime) -> list[MachineUse]: ...
 
 
 SCHEMA = """
@@ -122,6 +157,20 @@ CREATE TABLE IF NOT EXISTS policy_draft (
     content     jsonb NOT NULL,
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+-- OPA's decisions (phase 4a), one row per decision_id (OPA retries a failed upload). Dropped after 90 days, never updated.
+CREATE TABLE IF NOT EXISTS decision_log (
+    decision_id    text PRIMARY KEY,
+    at             timestamptz NOT NULL,
+    principal      text NOT NULL,
+    privilege      text NOT NULL,
+    resource_type  text NOT NULL,
+    resource_name  text NOT NULL,
+    resource       jsonb NOT NULL,
+    allowed        boolean NOT NULL,
+    revision       text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS decision_log_at ON decision_log (at DESC);
+CREATE INDEX IF NOT EXISTS decision_log_principal_at ON decision_log (principal, at DESC);
 CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION '% is append-only: % is refused', TG_TABLE_NAME, TG_OP;
@@ -137,6 +186,8 @@ BEGIN
         EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION refuse_change()',
                        t || '_no_truncate', t);
     END LOOP;
+    DROP TRIGGER IF EXISTS decision_log_no_update ON decision_log;
+    CREATE TRIGGER decision_log_no_update BEFORE UPDATE ON decision_log FOR EACH ROW EXECUTE FUNCTION refuse_change();
 END $$;
 """
 
@@ -245,6 +296,65 @@ class PostgresStore:
     def drop_draft(self, editor: str) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM policy_draft WHERE editor = %s", (editor,))
+
+
+    def add_decisions(self, decisions: list[Decision]) -> int:
+        """The new ones only (a decision_id already stored is skipped); returns how many were stored."""
+        if not decisions:
+            return 0
+        rows = [{"decision_id": d.decision_id, "at": d.at.isoformat(), "principal": d.principal, "privilege": d.privilege,
+                 "resource_type": d.resource.get("type", ""), "resource_name": d.resource_name, "resource": d.resource,
+                 "allowed": d.allowed, "revision": d.revision} for d in decisions]
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO decision_log (decision_id, at, principal, privilege, resource_type, resource_name, resource,"
+                " allowed, revision) SELECT decision_id, at, principal, privilege, resource_type, resource_name, resource,"
+                " allowed, revision FROM jsonb_to_recordset(%s::jsonb) AS r(decision_id text, at timestamptz,"
+                " principal text, privilege text, resource_type text, resource_name text, resource jsonb, allowed boolean,"
+                " revision text) ON CONFLICT (decision_id) DO NOTHING", (json.dumps(rows),))
+            return cursor.rowcount
+
+    def drop_decisions_before(self, cutoff: datetime) -> int:
+        with self._connect() as conn:
+            return conn.execute("DELETE FROM decision_log WHERE at < %s", (cutoff,)).rowcount
+
+    def search_decisions(self, query: DecisionQuery) -> list[Decision]:
+        where, args = ["at >= %s"], [query.since]
+        if query.principal:
+            where.append("principal ILIKE %s")
+            args.append(f"%{_like(query.principal)}%")
+        if query.resource:
+            where.append("resource_name ILIKE %s")
+            args.append(f"%{_like(query.resource)}%")
+        if query.privilege:
+            where.append("privilege = %s")
+            args.append(query.privilege)
+        if query.allowed is not None:
+            where.append("allowed = %s")
+            args.append(query.allowed)
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT decision_id, at, principal, privilege, resource, allowed, revision FROM decision_log"
+                f" WHERE {' AND '.join(where)} ORDER BY at DESC, decision_id LIMIT %s", (*args, query.limit)).fetchall()
+        return [Decision(i, at, p, priv, r if isinstance(r, dict) else json.loads(r), a, rev)
+                for i, at, p, priv, r, a, rev in rows]
+
+    def oldest_decision(self) -> datetime | None:
+        with self._connect() as conn:
+            return conn.execute("SELECT min(at) FROM decision_log").fetchone()[0]
+
+    def machine_uses(self, since: datetime) -> list[MachineUse]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT principal, privilege, resource, count(*), max(at) FROM decision_log"
+                " WHERE allowed AND principal LIKE 'svc-%%' AND at >= %s GROUP BY principal, privilege, resource"
+                " ORDER BY principal, privilege", (since,)).fetchall()
+        return [MachineUse(p, priv, r if isinstance(r, dict) else json.loads(r), n, last) for p, priv, r, n, last in rows]
+
+
+def _like(text: str) -> str:
+    """A filter typed in the page, matched literally: % and _ are not wildcards."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _snapshot(row) -> Snapshot:

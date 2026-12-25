@@ -29,4 +29,4 @@ What the rules say, in short:
 the generator of doc 06 section 7 writes it from `policy.yaml` and the Keycloak groups; the emails are those of the realm `aml` (`<user>@aml.local`, and `<identity>@aml.local` for the machines).
 Anyone who reaches port 8181 can ask the one question and learn what a user may do; nobody can change the policy or the data through that port (`authz.rego`), only the ConfigMap, that is Git, can.
 
-The decision log is written as JSON lines to the pod log (`kubectl -n aml logs deploy/opa`); moving it to `aml-audit` comes later.
+The decision log is written as JSON lines to the pod log (`kubectl -n aml logs deploy/opa`). With the console's bundle, OPA also sends every decision to the AML Access Console every 5 to 10 s (`POST /logs`, with the same bearer token as the bundle), and its status (`POST /status`: the revision it runs). The console keeps the decisions 90 days for its Decision audit page and for guard G2 (doc 14, phase 4a). When the console is down, OPA keeps up to 8 MiB of decisions and sends them later. The long-term copy in `aml-audit` comes later.

@@ -3,6 +3,8 @@
 GET /bundles/aml-policy.tar.gz   OPA only (bearer token). 200 with the live version, 304 when OPA already has it (ETag).
                                  With the Keycloak sync, data.roles comes from the last identity snapshot (revision vN.mS).
                                  When Postgres cannot be reached, the last bundle built is served again (doc 14 s11).
+POST /logs                       OPA only (bearer token): its decision logs, gzip JSON (decisions.py); stored in decision_log
+POST /status                     OPA only (bearer token): its status report, the bundle revision it runs (shown in the pages)
 GET /healthz                     the process answers (liveness)
 GET /readyz                      a bundle can be served (readiness); shows its revision
 GET /metrics                     Prometheus text: versions, bundle requests, the sync (counts and times only, no policy)
@@ -16,16 +18,18 @@ import logging
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Header, Response
+from fastapi import FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 
-from aml_access_console import bundle
+from aml_access_console import bundle, decisions
 from aml_access_console.store import Store
 from aml_access_console.sync import SyncStatus
 
 BUNDLE_PATH = "/bundles/aml-policy.tar.gz"
+RETENTION_EVERY = 3600          # seconds between two drops of the decisions older than RETENTION_DAYS
 log = logging.getLogger("aml_access_console")
 
 
@@ -66,6 +70,10 @@ class Metrics:
         self.requests: Counter[int] = Counter()
         self.last_request = 0.0
         self.editor = None  # web.editor.EditorMetrics, when the pages are on
+        self.uploads: Counter[int] = Counter()       # POST /logs, by HTTP code
+        self.decisions: Counter[str] = Counter()     # decisions received in accepted uploads, by answer (allow, deny)
+        self.last_upload = 0.0
+        self.opa = decisions.OpaStatus()
 
     def render(self, current: bundle.Bundle | None, content=None) -> str:
         lines = []
@@ -82,6 +90,17 @@ class Metrics:
                [(f'{{code="{code}"}}', n) for code, n in sorted(self.requests.items())] or [('{code="200"}', 0)])
         metric("access_console_last_bundle_request_timestamp_seconds", "gauge",
                "When OPA last asked for the bundle with the right token.", [("", self.last_request)])
+        metric("access_console_decision_uploads_total", "counter", "Decision log uploads of OPA, by HTTP code.",
+               [(f'{{code="{code}"}}', n) for code, n in sorted(self.uploads.items())] or [('{code="204"}', 0)])
+        metric("access_console_decisions_received_total", "counter",
+               "Decisions of OPA received in accepted uploads (a retried one counts again), by answer.",
+               [(f'{{result="{r}"}}', self.decisions[r]) for r in ("allow", "deny")])
+        metric("access_console_last_decision_upload_timestamp_seconds", "gauge", "When OPA last sent decisions.",
+               [("", self.last_upload)])
+        metric("access_console_opa_status_timestamp_seconds", "gauge", "When OPA last sent its status.",
+               [("", self.opa.received_at)])
+        metric("access_console_opa_decision_log_failing", "gauge", "1 when OPA's last status reports a failed upload.",
+               [("", 1 if self.opa.decision_log_error else 0)])
         if self.status is not None:
             s = self.status
             metric("access_console_sync_last_success_timestamp_seconds", "gauge", "Last complete read of Keycloak.",
@@ -120,6 +139,29 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
     cache = BundleCache(store, private_key_pem, use_snapshots=sync_status is not None)
     metrics = Metrics(sync_status)
     expected = f"Bearer {opa_token}".encode()
+    retention = {"last": 0.0}
+
+    def from_opa(authorization: str) -> bool:
+        return hmac.compare_digest(authorization.encode(), expected)
+
+    def too_big(request: Request) -> bool:
+        length = request.headers.get("content-length", "")
+        return not length.isdigit() or int(length) > decisions.MAX_BODY
+
+    def store_decisions(found: list[decisions.Decision]) -> int:
+        stored = store.add_decisions(found)
+        if time.time() - retention["last"] > RETENTION_EVERY:
+            retention["last"] = time.time()
+            cutoff = datetime.now(timezone.utc) - timedelta(days=decisions.RETENTION_DAYS)
+            try:  # the decisions are stored already: a failed clean-up must not make OPA send them again
+                dropped = store.drop_decisions_before(cutoff)
+            except Exception:  # noqa: BLE001
+                log.exception("cannot drop the decisions older than %s days; trying again in an hour",
+                              decisions.RETENTION_DAYS)
+            else:
+                if dropped:
+                    log.info("%s decisions older than %s days dropped", dropped, decisions.RETENTION_DAYS)
+        return stored
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -143,7 +185,7 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
         authorization: str = Header(default=""),
         if_none_match: str = Header(default=""),
     ) -> Response:
-        if not hmac.compare_digest(authorization.encode(), expected):
+        if not from_opa(authorization):
             metrics.requests[401] += 1
             return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         metrics.last_request = time.time()
@@ -158,6 +200,46 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
             return Response(status_code=304, headers=headers)
         metrics.requests[200] += 1
         return Response(current.body, media_type="application/gzip", headers=headers)
+
+    @app.post("/logs")
+    async def opa_logs(request: Request, authorization: str = Header(default=""),
+                       content_encoding: str = Header(default="")) -> Response:
+        if not from_opa(authorization):
+            metrics.uploads[401] += 1
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        if too_big(request):
+            metrics.uploads[413] += 1
+            return Response(status_code=413)
+        try:
+            upload = decisions.parse_upload(await request.body(), content_encoding)
+        except decisions.UploadError as error:
+            metrics.uploads[400] += 1
+            log.warning("decision log upload refused: %s", error)
+            return Response(status_code=400)
+        try:
+            await run_in_threadpool(store_decisions, upload.decisions)
+        except Exception:  # noqa: BLE001 - Postgres down: OPA keeps the events in its buffer and sends them again
+            metrics.uploads[503] += 1
+            log.exception("cannot store the decision logs; OPA will send them again")
+            return Response(status_code=503)
+        metrics.uploads[204] += 1
+        metrics.last_upload = time.time()
+        metrics.decisions.update("allow" if d.allowed else "deny" for d in upload.decisions)
+        return Response(status_code=204)
+
+    @app.post("/status")
+    async def opa_status(request: Request, authorization: str = Header(default=""),
+                         content_encoding: str = Header(default="")) -> Response:
+        if not from_opa(authorization):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        if too_big(request):
+            return Response(status_code=413)
+        try:
+            metrics.opa = decisions.read_status(await request.body(), content_encoding, time.time())
+        except decisions.UploadError as error:
+            log.warning("status report refused: %s", error)
+            return Response(status_code=400)
+        return Response(status_code=204)
 
     if ui is not None:
         from aml_access_console.web.ui import mount_ui
