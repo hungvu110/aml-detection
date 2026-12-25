@@ -41,7 +41,13 @@ class SyncStatus:
     flags: list[str] = field(default_factory=list)
     unmapped_groups: list[str] = field(default_factory=list)
     last_error: str = ""
+    last_failure: float = 0.0
     wake: threading.Event = field(default_factory=threading.Event)  # "Sync now"
+
+    @property
+    def failing(self) -> bool:
+        """The last read failed: no good read since. An older failure (Keycloak starting after the console) is history."""
+        return self.last_failure > self.last_success
 
 
 def _members(role: str, users: list[dict], flags: list[str]) -> list[str]:
@@ -105,14 +111,20 @@ def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapsho
         raise SyncRefused("every role taken from a group came back empty; the last members are kept")
     mapped = {source.group for source in live.content.role_sources.values() if source.group}
     status.unmapped_groups = sorted(set(directory.group_names()) - mapped)
-    status.flags, status.last_success = flags, time.time()
+    status.flags = flags
     if last is not None and last.membership == membership:
+        status.last_success = time.time()
         return None
     changes = diff(before, membership)
     snapshot = store.add_snapshot(membership, flags, changes)
+    status.last_success = time.time()   # only once nothing more can fail: a failed write is not a good read
     status.changes_total += 1
     log.info("members from Keycloak: snapshot %s, %s", snapshot.seq, changes or "same as the version")
     return snapshot
+
+
+def _failed(status: SyncStatus, error: Exception) -> None:
+    status.errors_total, status.last_error, status.last_failure = status.errors_total + 1, str(error), time.time()
 
 
 def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.Event, every: float = 60) -> None:
@@ -122,10 +134,10 @@ def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.
         try:
             sync_once(store, directory, status)
         except (KeycloakError, SyncRefused) as error:
-            status.errors_total, status.last_error = status.errors_total + 1, str(error)
+            _failed(status, error)
             log.warning("Keycloak sync: %s", error)
         except Exception as error:  # noqa: BLE001 - Postgres or anything else: keep going
-            status.errors_total, status.last_error = status.errors_total + 1, str(error)
+            _failed(status, error)
             log.exception("Keycloak sync failed")
         status.wake.wait(every)
         status.wake.clear()

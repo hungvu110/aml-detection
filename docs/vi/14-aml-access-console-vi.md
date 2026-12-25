@@ -117,6 +117,8 @@ Vì sao console phục vụ bundle thay vì ghi vào OPA: API của OPA vẫn đ
   - Service account của client chỉ có các quyền đọc `view-users`, `query-groups` và `view-clients` của `realm-management`.
   - Client cũng có client scope `kc-admin-api`: Keycloak 26.8 chỉ nhận token trên admin API khi có audience đó.
   - Cùng client này dùng để đăng nhập các trang (phase 2b).
+  - Trang Overview chỉ tô đỏ một lần đọc hỏng khi từ đó chưa có lần đọc nào thành công. Sau khi cụm khởi động lại, console có thể lên trước Keycloak: lần hỏng đầu tiên đó được ghi là đã qua, kèm thời điểm.
+  - "Sign out" kết thúc phiên Keycloak và quay về `/ui`, trang mà client khai trong `postLogoutRedirectUris`; Keycloak từ chối trang không được khai.
 - Thành viên được lưu tách khỏi phiên bản, trong `identity_snapshot`: mỗi lần thay đổi một dòng, kèm một sự kiện `sync` chứa diff. Vì vậy lịch sử phiên bản chỉ ghi những gì admin sửa.
 - Bundle phục vụ snapshot mới nhất làm `data.roles`, cùng cấu trúc như trước, nên Rego không phải sửa. Revision ghi cả hai: `v2.m1` là phiên bản 2 với snapshot 1. Trong kiểm thử e2e với Keycloak thật, một user được đưa vào `grp_analyst` có quyền SELECT `silver` từ OPA sau 8 giây, và mất quyền 9 giây sau khi rời group.
 - Các guard, để một lỗi trong Keycloak hay một lần đọc hỏng không tự lấy mất quyền:
@@ -196,7 +198,7 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 | Kiểm tra quyền | User + quyền + resource → cho phép hay từ chối, kèm grant đã cho phép; trên bản đang chạy hoặc bản nháp |
 | Lịch sử | Các phiên bản, ai sửa và lý do, diff giữa hai phiên bản bất kỳ, Rollback |
 | Audit quyết định | Decision log, tìm theo user, resource, kết quả và thời gian |
-| Rà soát quyền | Ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào; chữ ký hằng quý của MLRO; CSV (đã xây ở phase 4b, mục 16.5) |
+| Rà soát quyền | Ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào; chữ ký hằng quý của MLRO, đặt trên các bảng (người khác được nhắc đăng nhập bằng tài khoản MLRO); CSV (đã xây ở phase 4b, mục 16.5) |
 
 Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle, và từ phase 4a báo cáo trạng thái của OPA cho biết thêm revision mà nó đang chạy ("· runs v2.m1").
 

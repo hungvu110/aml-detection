@@ -13,6 +13,7 @@ PROVISION (JSON, from values): [{"realm": "aml", "clientId": "access-console",
 `protocolMappers` are created or updated by name (never removed), e.g. the groups claim that the sign-in of the console reads.
 `defaultClientScopes` are added to the client (never removed): Keycloak 26.8 accepts a token on its admin API only when it
 carries the audience of the scope kc-admin-api, which admin-cli has and a client made through the API does not.
+`postLogoutRedirectUris` are the pages Keycloak may send a user back to after the logout (default: the redirect URIs).
 `serviceAccountEmail` is set (verified) on the client's service account: Unity Catalog maps a token to its registered user by
 the e-mail claim, as for the svc-* clients of the realm file (the console's lookup identity, doc 14 s9).
 KEYCLOAK_URL, KEYCLOAK_ADMIN_USER, KEYCLOAK_ADMIN_PASSWORD: the bootstrap admin of the realm master.
@@ -102,8 +103,11 @@ def client_representation(spec: dict, secret: str, existing: dict | None) -> dic
         "directAccessGrantsEnabled": False, "serviceAccountsEnabled": bool(spec.get("serviceAccountRoles")),
         "redirectUris": spec.get("redirectUris", []), "webOrigins": spec.get("webOrigins", []),
     })
+    # Keycloak refuses a logout whose post_logout_redirect_uri is not listed here ("Invalid redirect uri"); "+" means the
+    # redirect URIs, which hold only the callback, so a client that sends its users elsewhere lists those pages.
+    after_logout = "##".join(spec.get("postLogoutRedirectUris", [])) or "+"
     rep["attributes"] = {**(rep.get("attributes") or {}), "pkce.code.challenge.method": "S256",
-                         "post.logout.redirect.uris": "+"}
+                         "post.logout.redirect.uris": after_logout}
     return rep
 
 

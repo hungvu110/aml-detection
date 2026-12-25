@@ -12,7 +12,8 @@
   <div class="card"><h2>Members from Keycloak</h2>
     {% if sync %}<p>Last read {{ sync.last_success }}; {{ sync.changes }} change(s) since the console started.</p>
       {% if snapshot %}<p>Snapshot <b>{{ snapshot.seq }}</b>, {{ snapshot.at.strftime('%Y-%m-%d %H:%M UTC') }}</p>{% endif %}
-      {% if sync.errors %}<p class="no">{{ sync.errors }} failed read(s). Last: {{ sync.last_error }}</p>{% endif %}
+      {% if sync.errors and sync.failing %}<p class="no">{{ sync.errors }} failed read(s). Last: {{ sync.last_error }}</p>
+      {% elif sync.errors %}<p class="muted">{{ sync.errors }} failed read(s) since the console started, the last {{ sync.last_failure }}; read fine since.</p>{% endif %}
       {% for f in sync.flags %}<div class="flag">{{ f }}</div>{% endfor %}
     {% else %}<p class="muted">The sync is off: the members are those written in the version.</p>{% endif %}</div>
 </div>

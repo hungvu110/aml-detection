@@ -162,3 +162,41 @@ def test_sync_now_wakes_the_loop_at_once(seeded, seed):
     stop.set()
     status.wake.set()
     assert len(seeded.snapshots) == 2
+
+
+def test_a_read_that_works_again_after_a_failure_is_seen_as_recovered(seeded, seed):
+    """At a restart the console may come up before Keycloak: the failure is kept with its time, and the next good read
+    comes after it, so the page can say the sync works again instead of showing the old error as if it still failed."""
+    import threading
+
+    directory = FakeDirectory(seed["roles"])
+    directory.down = True
+    status, stop = sync.SyncStatus(), threading.Event()
+    calls = {"n": 0}
+
+    def wait(seconds):
+        calls["n"] += 1
+        directory.down = False
+        if calls["n"] >= 2:
+            stop.set()
+        return False
+
+    status.wake.wait = wait
+    sync.run(seeded, directory, status, stop, every=0)
+    assert status.errors_total == 1 and status.last_failure > 0
+    assert status.last_success >= status.last_failure and not status.failing
+
+
+def test_a_snapshot_that_cannot_be_written_is_not_a_good_read(seeded, seed, monkeypatch):
+    directory = FakeDirectory(seed["roles"])
+    sync.sync_once(seeded, directory, sync.SyncStatus())
+    directory.groups["grp_analyst"].append({"username": "analyst3", "email": "analyst3@aml.local", "enabled": True})
+
+    def down(*args):
+        raise RuntimeError("postgres is down")
+
+    monkeypatch.setattr(seeded, "add_snapshot", down)
+    status = sync.SyncStatus()
+    with pytest.raises(RuntimeError):
+        sync.sync_once(seeded, directory, status)
+    assert status.last_success == 0.0
