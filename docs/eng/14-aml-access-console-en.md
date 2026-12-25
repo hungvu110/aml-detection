@@ -386,3 +386,29 @@ The enforcement point is the Spark extension designed in document 06, section 6.
 - A nightly export of the live version to `aml-audit`, for recovery and to map the policy to Databricks.
 
 Conditions by IP or time of day, policy priority, policy labels and data sharing are left out: they bring little on a local cluster.
+
+### 16.7 Subjects: Keycloak users and groups instead of roles (decided 25 Dec 2026)
+
+A policy item of Ranger names users and groups. Here a grant named one role, and each role came from one Keycloak group or client
+by convention (`analyst` from `grp_analyst`, `svc-x` from the client `svc-x`). The owner chose Ranger's form: a grant or a deny
+names Keycloak **users by username** and Keycloak **groups**, any group of the realm `aml`. There is no third kind: roles go away.
+
+- Unity Catalog sends only the e-mail of who asks, so the bundle will carry two maps read from Keycloak (from step B):
+  `data.users` (username → e-mail, compared without case; an account without an e-mail is left out) and `data.groups` (group →
+  usernames).
+- A user or group grant or exception reaches one account: when two accounts share an e-mail, neither gets one. A deny reaches
+  every account the e-mail could be. The role forms still go by e-mail until step C.
+- A deny fails closed: when the maps cannot place who asks (no account with that e-mail, or no group map), a deny that names
+  users or groups applies to them, and so does a deny whose subjects are not a list.
+- A deny may name everyone with `"*"` in `users` or `groups`, and spares `except_users` and `except_groups`.
+- Machine identities are the users of their clients' service accounts (`service-account-svc-pipeline`, e-mail
+  `svc-pipeline@aml.local`).
+- The sign-in of the console itself is unchanged: `grp_admin`, `grp_auditor` and `grp_mlro`.
+
+Three pull requests, so that OPA never runs without the rights of today:
+
+| Step | Content | Accepted when |
+|---|---|---|
+| A (built) | `uc.rego` accepts `users` and `groups` in grants, location grants and denies, next to `role`; `data.users` and `data.groups` are optional | Every golden question keeps its answer; `tests/subjects_test.rego` covers users, groups, a shared e-mail, denies on everyone and their exceptions |
+| B | The console serves both maps, writes a version that names users and groups instead of roles, and its forms pick users and groups from Keycloak; Resources, Access review and the guards follow | The golden questions keep their answers before and after the migration; with a real Keycloak a user put into a group gets the group's right and loses it when taken out |
+| C | The role path leaves the Rego, the fixed denies of Git name users and groups, `role_sources` goes; documents 06 and 14 | `opa test` with no role left; the golden questions keep their answers |

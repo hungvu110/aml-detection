@@ -1,6 +1,7 @@
 # Rights on the catalog (doc 06 s3, s7.5). Unity Catalog OSS 0.8 asks one question for each privilege it needs and takes
-# `result.allow`; it does not send groups, so the roles of a user come from data.json (doc 06 s7.4: the generator will write
-# that file from policy.yaml and the Keycloak groups; until then it is kept by hand and checked by the tests in tests/).
+# `result.allow`; it does not send groups. A grant or a deny names its subjects: Keycloak users by username and Keycloak groups
+# (`users`, `groups`; doc 14 s16.7), which the console's bundle resolves (data.users: username -> e-mail, data.groups: group ->
+# usernames), or a role of data.roles (`role`, `roles`), the older form that the console replaces.
 #
 # The question (https://github.com/unitycatalog/unitycatalog/blob/v0.8.0/docs/server/auth.md):
 #   input.principal = {id, email}          the UC user; `email` is what data.json lists
@@ -69,7 +70,7 @@ granted if {
 granted if {
 	input.resource.type == "EXTERNAL_LOCATION"
 	some grant in data.location_grants
-	grant.role in roles
+	names_principal(grant)
 	active(grant)
 	input.resource.name in grant.locations
 	input.privilege in grant.privileges
@@ -84,8 +85,51 @@ roles contains role if {
 
 grants contains grant if {
 	some grant in data.grants
-	grant.role in roles
+	names_principal(grant)
 	active(grant)
+}
+
+# Who the principal is in Keycloak: Unity Catalog sends the e-mail, the bundle says which username has it.
+default users := {}
+
+users := data.users
+
+default groups := {}
+
+groups := data.groups
+
+# E-mails are compared without case; an empty e-mail is nobody.
+usernames contains name if {
+	input.principal.email != ""
+	some name, email in users
+	lower(email) == lower(input.principal.email)
+}
+
+# A right goes to one account: when two accounts share the e-mail neither gets a user or group grant (a deny reaches both).
+username := name if {
+	count(usernames) == 1
+	some name in usernames
+}
+
+member_of contains group if {
+	some group, members in groups
+	username in members
+}
+
+# Every group any account of that e-mail is in, for the denies.
+any_member_of contains group if {
+	some group, members in groups
+	some name in usernames
+	name in members
+}
+
+names_principal(entry) if entry.role in roles
+
+names_principal(entry) if username in object.get(entry, "users", [])
+
+names_principal(entry) if {
+	some group in object.get(entry, "groups", [])
+	group in member_of
 }
 
 # A grant may have an end date (and a start date), RFC 3339 (doc 14 s16.2): it stops at that moment, with no new version.
@@ -101,7 +145,8 @@ started(grant) if time.parse_rfc3339_ns(grant.valid_from) <= time.now_ns()
 ended(grant) if time.now_ns() >= time.parse_rfc3339_ns(grant.valid_until)
 
 # --- denies: the fixed ones of Git (data.fixed_denies, next to bootstrap_admin: the console cannot remove them) and those of the
-# console (data.denies, a root of its bundle). roles and privileges may be "*" (every role, every privilege).
+# console (data.denies, a root of its bundle). A deny names roles, users or groups; "*" in any of them means everyone, and
+# privileges may be "*" too. Its exceptions (except_roles, except_users, except_groups) spare one account, like a grant.
 
 default fixed_denies := []
 
@@ -119,16 +164,55 @@ denied if {
 	deny_names_privilege(deny)
 }
 
-deny_names_principal(deny) if "*" in deny.roles
+deny_names_principal(deny) if {
+	some kind in ["roles", "users", "groups"]
+	"*" in object.get(deny, kind, [])
+}
 
 deny_names_principal(deny) if {
 	some role in roles
-	role in deny.roles
+	role in object.get(deny, "roles", [])
+}
+
+deny_names_principal(deny) if {
+	some name in usernames
+	name in object.get(deny, "users", [])
+}
+
+deny_names_principal(deny) if {
+	some group in any_member_of
+	group in object.get(deny, "groups", [])
+}
+
+# Fail closed: when the maps cannot place who asks (no account with that e-mail, or no group map at all), a deny that names
+# users or groups applies to them; so does a deny whose subjects are not a list.
+deny_names_principal(deny) if {
+	count(usernames) == 0
+	some kind in ["users", "groups"]
+	count(object.get(deny, kind, [])) > 0
+}
+
+deny_names_principal(deny) if {
+	count(object.get(deny, "groups", [])) > 0
+	not data.groups
+}
+
+deny_names_principal(deny) if {
+	some kind in ["roles", "users", "groups"]
+	kind in object.keys(deny)
+	not is_array(deny[kind])
 }
 
 excepted(deny) if {
 	some role in roles
 	role in object.get(deny, "except_roles", [])
+}
+
+excepted(deny) if username in object.get(deny, "except_users", [])
+
+excepted(deny) if {
+	some group in member_of
+	group in object.get(deny, "except_groups", [])
 }
 
 deny_covers(deny) if {

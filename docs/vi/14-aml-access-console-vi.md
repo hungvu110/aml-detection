@@ -386,3 +386,27 @@ Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên b�
 - Mỗi đêm xuất phiên bản đang chạy ra `aml-audit`, để khôi phục và để ánh xạ chính sách sang Databricks.
 
 Điều kiện theo IP hoặc giờ trong ngày, ưu tiên policy, nhãn policy và chia sẻ dữ liệu không đưa vào: chúng ít giá trị trên cụm local.
+
+### 16.7 Chủ thể: user và group của Keycloak thay cho role (quyết định ngày 25/12/2026)
+
+Một policy item của Ranger ghi user và group. Ở đây mỗi grant ghi một role, và mỗi role lấy từ một group hoặc client của Keycloak
+theo quy ước (`analyst` từ `grp_analyst`, `svc-x` từ client `svc-x`). Chủ dự án chọn cách của Ranger: grant hay deny ghi thẳng
+**user theo username** Keycloak và **group** Keycloak, mọi group của realm `aml`. Không có loại thứ ba: role bị bỏ.
+
+- Unity Catalog chỉ gửi e-mail của người hỏi, nên bundle sẽ mang hai bảng đọc từ Keycloak (từ bước B): `data.users` (username →
+  e-mail, so không phân biệt hoa thường; tài khoản không có e-mail bị bỏ qua) và `data.groups` (group → các username).
+- Grant hay ngoại lệ theo user hoặc group chỉ tới một tài khoản: khi hai tài khoản dùng chung e-mail, không tài khoản nào nhận.
+  Deny thì tới mọi tài khoản có thể ứng với e-mail đó. Các dạng theo role vẫn đi theo e-mail cho tới bước C.
+- Deny an toàn khi thiếu thông tin: khi hai bảng không xác định được người hỏi (không tài khoản nào có e-mail đó, hoặc không có
+  bảng group), deny ghi user hay group vẫn áp cho họ; deny có chủ thể không phải danh sách cũng vậy.
+- Deny có thể nhắm mọi người bằng `"*"` trong `users` hoặc `groups`, và chừa `except_users`, `except_groups`.
+- Danh tính máy là user của service account của client (`service-account-svc-pipeline`, e-mail `svc-pipeline@aml.local`).
+- Việc đăng nhập vào chính console không đổi: `grp_admin`, `grp_auditor` và `grp_mlro`.
+
+Ba pull request, để OPA không bao giờ chạy thiếu các quyền hiện có:
+
+| Bước | Nội dung | Đạt khi |
+|---|---|---|
+| A (đã xây) | `uc.rego` nhận `users` và `groups` trong grant, location grant và deny, bên cạnh `role`; `data.users` và `data.groups` là tùy chọn | Mọi câu golden giữ câu trả lời; `tests/subjects_test.rego` phủ user, group, e-mail dùng chung, deny cho mọi người và ngoại lệ |
+| B | Console phục vụ hai bảng, ghi một phiên bản dùng user và group thay cho role, form chọn user và group từ Keycloak; Resources, Rà soát quyền và các guard đi theo | Các câu golden giữ câu trả lời trước và sau khi chuyển; với Keycloak thật, user được thêm vào group thì nhận quyền của group và mất khi bị gỡ ra |
+| C | Bỏ đường role khỏi Rego, các deny cố định trong Git ghi user và group, bỏ `role_sources`; tài liệu 06 và 14 | `opa test` không còn role; các câu golden giữ câu trả lời |
