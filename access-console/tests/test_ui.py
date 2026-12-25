@@ -1,5 +1,6 @@
 """The pages and their sign-in, against a fake Keycloak that signs ID tokens with a test key."""
 
+import re
 import time
 import urllib.parse
 
@@ -11,6 +12,7 @@ from aml_access_console import policy
 from aml_access_console.app import create_app
 from aml_access_console.sync import SyncStatus
 from aml_access_console.web.oidc import Oidc, OidcConfig
+from aml_access_console.web.resources import CatalogUnavailable, Tree, TreeCache
 from aml_access_console.web.ui import UiSettings
 
 ISSUER = "https://keycloak.example/realms/aml"
@@ -196,3 +198,104 @@ def test_the_decision_audit_is_closed_to_others(setup):
     kc.groups = ["grp_analyst"]
     sign_in(client, kc)
     assert client.get("/ui/audit").status_code == 403
+
+
+@pytest.fixture
+def reviewing(store, seed, keypair):
+    """The pages with an access review whose readers come from a fake (the real Rego is tested in test_review.py)."""
+    content = policy.from_seed(seed)
+    store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "sources", None)
+    from cryptography.hazmat.primitives import serialization
+    public = serialization.load_pem_public_key(keypair[1])
+    kc = FakeKeycloak(keypair[0])
+    readers = {"aml_ibm.silver.account_ext": {"analyst"}}
+
+    def review(data, items, asked):
+        return [{(r,) for r in readers.get(i.name, set())} for i in items]
+
+    class Labels:  # Unity Catalog's tree as the lookup identity reads it: the review is complete
+        down = False
+
+        def tree(self):
+            if self.down:
+                raise CatalogUnavailable("unity catalog did not answer")
+            return Tree([{"name": "aml_labels", "comment": "", "schemas": [
+                {"name": "ibm", "comment": "", "tables": [{"name": "txn_label", "type": "", "format": ""}]}]}], 0.0)
+
+    settings = UiSettings(oidc=Oidc(CONFIG, post_form=kc.post_form, signing_key=lambda token: public),
+                          session_key="k" * 32, cookie_secure=False, ask_opa=lambda *a: True, review=review,
+                          tree=TreeCache(Labels(), seconds=0))
+    client = TestClient(create_app(store, keypair[0], "tok", ui=settings), base_url="https://testserver")
+    return client, kc, readers, settings.tree.reader
+
+
+def as_mlro(client, kc):
+    kc.groups = ["grp_mlro"]
+    kc.claims = {"email": "mlro1@aml.local", "preferred_username": "mlro1"}
+    return sign_in(client, kc)[0]
+
+
+def test_the_mlro_lands_on_the_access_review_and_sees_no_other_page(reviewing):
+    client, kc, *_ = reviewing
+    landed = as_mlro(client, kc)
+    assert landed.headers["location"] == "/ui/review"
+    page = client.get("/ui/review").text
+    assert "aml_ibm.silver.account_ext" in page and "group grp_analyst" in page and "sign" in page
+    for other in ("/ui", "/ui/policies", "/ui/audit", "/ui/history", "/ui/draft", "/ui/check"):
+        assert client.get(other).status_code == 403, other
+
+
+def test_the_mlro_signs_what_was_shown_and_it_is_kept_as_a_review_event(reviewing, store):
+    client, kc, readers, _ = reviewing
+    as_mlro(client, kc)
+    page = client.get("/ui/review").text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', page).group(1)
+    readers["aml_ibm.gold.alert_raw"] = {"svc-case"}           # the rights change before the MLRO presses sign
+    stale = client.post("/ui/review/sign", data={"csrf": csrf, "report_sha": sha, "note": "Q4"}, follow_redirects=False)
+    assert stale.status_code == 409 and store.list_reviews() == []
+    sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', client.get("/ui/review").text).group(1)
+    signed = client.post("/ui/review/sign", data={"csrf": csrf, "report_sha": sha, "note": "checked with the owner"},
+                         follow_redirects=False)
+    assert signed.status_code == 303
+    [event] = store.list_reviews()
+    assert (event.actor, event.kind, event.version) == ("mlro1@aml.local", "review", 1)
+    assert event.detail["report_sha256"] == sha and event.detail["summary"]["C3"]["roles"] == ["analyst"]
+    assert any(row[1] == "aml_ibm.silver.account_ext" for row in event.detail["rows"])   # what was certified
+    page = client.get(signed.headers["location"]).text
+    assert "up to date" in page and "Signed: report" in page
+    assert "Signed: report" not in client.get("/ui/review?signed=deadbeef").text
+
+
+def test_an_incomplete_review_cannot_be_signed(reviewing, store):
+    client, kc, _, uc = reviewing
+    uc.down = True     # Unity Catalog has never been read: the tables of aml_labels are a probe
+    as_mlro(client, kc)
+    page = client.get("/ui/review").text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert "Incomplete" in page
+    sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', page).group(1)
+    refused = client.post("/ui/review/sign", data={"csrf": csrf, "report_sha": sha}, follow_redirects=False)
+    assert refused.status_code == 409 and store.list_reviews() == []
+
+
+def test_an_admin_or_an_auditor_reads_the_review_but_cannot_sign(reviewing, store):
+    client, kc, *_ = reviewing
+    kc.groups = ["grp_admin", "grp_mlro"]
+    sign_in(client, kc)
+    page = client.get("/ui/review").text
+    assert "Access review" in page and 'action="/ui/review/sign"' not in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/ui/draft").text)
+    sha = "0" * 64
+    assert client.post("/ui/review/sign", data={"csrf": csrf.group(1) if csrf else "", "report_sha": sha}).status_code == 403
+    assert store.list_reviews() == []
+
+
+def test_the_review_downloads_as_csv(reviewing):
+    client, kc, *_ = reviewing
+    kc.groups = ["grp_auditor"]
+    sign_in(client, kc)
+    response = client.get("/ui/review.csv")
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"].startswith('attachment; filename="access-review-v1-')
+    assert response.text.splitlines()[0].startswith("level,table,columns,role,keycloak_source,member")

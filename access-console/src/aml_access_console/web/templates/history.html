@@ -19,6 +19,6 @@
 <h2>Events</h2>
 <table><tr><th>When</th><th>Kind</th><th>Who</th><th>Detail</th></tr>
   {% for e in events %}<tr><td>{{ e.at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ e.kind }}</td><td>{{ e.actor }}</td>
-    <td class="mono">{% if e.kind == 'sync' %}snapshot {{ e.detail.snapshot }}{% for role, m in (e.detail.diff or {}).items() %} · {{ role }} {% for x in m.added %}+{{ x }} {% endfor %}{% for x in m.removed %}−{{ x }} {% endfor %}{% endfor %}{% if not e.detail.diff %} · same members{% endif %}{% else %}v{{ e.version }} · {{ e.detail.reason }}{% if e.detail.golden %} · golden {{ e.detail.golden }}{% endif %}{% if e.detail.sensitive %} · <span class="no">aml_labels</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+    <td class="mono">{% if e.kind == 'sync' %}snapshot {{ e.detail.snapshot }}{% for role, m in (e.detail.diff or {}).items() %} · {{ role }} {% for x in m.added %}+{{ x }} {% endfor %}{% for x in m.removed %}−{{ x }} {% endfor %}{% endfor %}{% if not e.detail.diff %} · same members{% endif %}{% elif e.kind == 'review' %}access review {{ e.detail.quarter }} signed on v{{ e.version }} · report {{ e.detail.report_sha256[:12] }}{% if e.detail.note %} · {{ e.detail.note }}{% endif %}{% else %}v{{ e.version }} · {{ e.detail.reason }}{% if e.detail.golden %} · golden {{ e.detail.golden }}{% endif %}{% if e.detail.sensitive %} · <span class="no">aml_labels</span>{% endif %}{% endif %}</td></tr>{% endfor %}
 </table>
 {% endblock %}

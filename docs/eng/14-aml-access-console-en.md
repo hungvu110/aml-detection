@@ -51,7 +51,7 @@ The console manages **the data that OPA uses to decide rights on the catalog**. 
 | # | Requirement |
 |---|---|
 | R1 | A change takes effect in OPA at most 10 s after Apply |
-| R2 | Only `grp_admin` edits; `grp_auditor` sees everything but changes nothing; nobody else gets in |
+| R2 | Only `grp_admin` edits; `grp_auditor` sees everything but changes nothing; `grp_mlro` sees and signs the access review only (phase 4b); nobody else gets in |
 | R3 | Users, groups and clients come from Keycloak; the console never writes to Keycloak |
 | R4 | Every change records who, when, why and the diff; versions are immutable; rollback creates a new version |
 | R5 | A change is checked before Apply: format, the golden questions (section 10) and the guards |
@@ -187,6 +187,7 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | Access check | User + privilege + resource → allow or deny, with the grant that allowed it; on the live version or on a draft |
 | History | Versions, who and why, the diff between any two, Rollback |
 | Decision audit | Decision logs, searchable by user, resource, result and time |
+| Access review | Who can read C3, C4 and C5, through which grant and Keycloak group; the MLRO's quarterly sign-off; CSV (built in phase 4b, s16.5) |
 
 The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA, and since phase 4a OPA's status report adds the revision it runs ("· runs v2.m1").
 
@@ -215,6 +216,7 @@ The names are read as the console's **lookup identity**, Ranger's "lookup user".
 |---|---|
 | `grp_admin` | Everything below, and Apply |
 | `grp_auditor` | Read every page; no draft, no Apply |
+| `grp_mlro` | The access review only: read it, download it, sign it (phase 4b). Every other page answers 403. A member of `grp_admin` does not sign, even when also in `grp_mlro`: the people who change the rights do not certify them |
 | Anyone else | Nothing (403 after sign-in) |
 
 Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirmation. Built in phase 3b (`access-console/src/aml_access_console/web/checks.py`); each has a negative test in `tests/test_checks.py` and `tests/test_editor.py`.
@@ -266,7 +268,7 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 1 | Console core: database, import of today's `data.json` as version 1, signed bundle endpoint; OPA switched to the bundle | The golden questions give the same answers before and after; OPA's bundle revision is `v1`; with the console stopped, Unity Catalog still gets answers |
 | 2 | Identity sync and the read-only pages | Adding `analyst3` to `grp_analyst` lets them SELECT `silver` within 70 s; removing them takes it away |
 | 3 | Editing, checks, versions, diff, rollback, access check, guards G1–G5; denies with exceptions and fixed denies in Git (16.1); grants with an end date (16.2) | A new grant works within 10 s; rollback works; each guard has a negative test; a deny beats a matching grant; an expired grant stops at its end date without a new version |
-| 4 | Decision audit (4a, built) and access review (16.5, 4b) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
+| 4 | Decision audit (4a, built) and access review (16.5, 4b, built) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
 | 5 | Policies by classification from the ODCS contracts (16.3) | A new table with a C5 column is refused to `svc-detect` without any grant or deny written for it |
 | 6 | Row filters and column masks: the Spark extension asking the shared OPA (16.4) | Tests T20 to T24 of document 06 pass; `analyst` sees `customer_name` hashed; the holdout rows are hidden from `analyst` |
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
@@ -354,10 +356,17 @@ The enforcement point is the Spark extension designed in document 06, section 6.
 - **The data.** Two more bundle roots, `masks` and `row_filters`, edited on the Policies screen like grants, with the same versions, checks and audit. Tag policies (16.3) produce masks too.
 - **The limit.** Until people query through Kyuubi (phase 7), the extension runs in the `svc-*` jobs only, and a hand-written job can turn it off. MinIO stays the barrier that counts (document 06, section 6.4).
 
-### 16.5 Access review (phase 4)
+### 16.5 Access review (phase 4, built in 4b)
 
-- A report per classification and per catalog: who can read C3, C4 and C5, through which grant and which Keycloak group. It is computed from the live version and the last sync.
+- A report per classification, table by table: who can read C3, C4 and C5, through which grant and which Keycloak group. It is computed from the live version and the last sync.
 - The MLRO signs it in the console every quarter, recorded as a `review` event, and it can be exported as CSV for the audit file.
+
+**Built in phase 4b:** the Access review page (`/ui/review`, `access-console/src/aml_access_console/web/review.py`).
+
+- **What is classified.** `access-console/src/aml_access_console/classification.json` lists the tables of C3, C4 and C5 from document 06 (section 3, and section 2.3 for the labels mixed into bronze), with their columns where only some are classified. A test checks that every column a data contract marks C3 or C5 is in it. `aml_labels` is C5 as a whole: its tables are read from Unity Catalog's tree. Postgres `case_mgmt.*` (C4) and the files in MinIO are outside Unity Catalog, so the page names them as not covered.
+- **Who can read, now.** Each table is asked of the real Rego (uc.rego and the fixed denies), SELECT, for each role alone and for each set of roles that a real person holds: rights add up, and a deny can except one of a person's roles. The page then shows each role's Keycloak group or client, its members of the last sync, and the grants active now that give it; a dated grant that starts later is listed with its table. When Unity Catalog cannot be read, "every table" of an entry is asked as one probe, which can miss a reader whose grant names one schema: the report is marked incomplete and cannot be signed. The break-glass admin of Git is named apart, in the CSV and in the hash too.
+- **The sign-off.** A member of `grp_mlro` who is not in `grp_admin` signs the report shown: the sign-off is bound to the report's SHA-256 (rows, readers, version and members), so a change of rights after the page was shown is refused. It is kept as a `review` event (append-only, with the quarter, the hash, the rows signed, a summary and a note) and shown in History, so an auditor can read later what was certified. The page says a review is due until the current quarter is signed.
+- **The CSV** has one line per member and table, with the version, the identity snapshot and the report's hash; a cell never starts a spreadsheet formula.
 
 ### 16.6 Later (phase 8, optional)
 

@@ -1,5 +1,7 @@
 import gzip
 import json
+import os
+import shutil
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from pathlib import Path
@@ -104,6 +106,13 @@ class MemoryStore:
             raise ConnectionError("database unavailable")
         return min((d.at for d in self.decisions.values()), default=None)
 
+    def add_review(self, actor, version, detail):
+        self.events.append({**detail, "kind": "review", "actor": actor, "version": version})
+        return self.list_reviews(1)[0]
+
+    def list_reviews(self, limit=20):
+        return [e for e in self.list_events(1000) if e.kind == "review"][:limit]
+
     def machine_uses(self, since):
         if self.down:
             raise ConnectionError("database unavailable")
@@ -156,3 +165,17 @@ def opa_log() -> SimpleNamespace:
         return decisions.parse_upload(gz(list(events)), "gzip").decisions
 
     return SimpleNamespace(now=now, table=table, event=event, gz=gz, parsed=parsed)
+
+
+@pytest.fixture
+def real_rego(tmp_path, seed):
+    """(the opa binary, a policy folder as the OPA chart renders it with bundle.enabled), or skip without opa."""
+    opa = os.environ.get("ACCESS_CONSOLE_TEST_OPA") or shutil.which("opa")
+    if not opa:
+        pytest.skip("no opa binary (ACCESS_CONSOLE_TEST_OPA)")
+    rego = tmp_path / "policy"
+    rego.mkdir()
+    shutil.copyfile(REPO / "deploy" / "helm" / "opa" / "files" / "uc.rego", rego / "uc.rego")
+    from aml_access_console.policy import GIT_ONLY
+    (rego / "bootstrap.json").write_text(json.dumps({key: seed[key] for key in GIT_ONLY}))
+    return opa, rego

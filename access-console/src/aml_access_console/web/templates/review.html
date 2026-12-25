@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Access review</h1>
+<p class="muted">Who can read the classified data of doc 06 (C3, C4, C5) now, from the live version and the members read from Keycloak. Each table is asked of the real Rego: SELECT, for each role alone and for each set of roles a person holds. Grants that start later are listed with their table. The MLRO signs it every quarter.</p>
+{% if just_signed %}<div class="card ok">Signed: report {{ just_signed.detail.report_sha256[:12] }}… by {{ just_signed.actor }} is recorded as a review event (History).</div>{% endif %}
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+{% if not report %}<div class="flag">There is no live version yet.</div>{% else %}
+
+<div class="card">
+  <b>{{ quarter }}</b> ·
+  {% if last %}last signed by {{ last.actor }} on {{ last.at.strftime('%Y-%m-%d') }} ({{ last.detail.quarter }}, v{{ last.version }}){% else %}never signed{% endif %}
+  {% if due %} · <span class="no">a review is due</span>{% else %} · <span class="ok">up to date</span>{% endif %}
+  <div class="muted">v{{ report.live_version }}{% if report.snapshot %} · members of snapshot {{ report.snapshot }}{% endif %} · tables from {{ 'Unity Catalog' if report.tree_source == 'unity-catalog' else 'the policy only (Unity Catalog not read)' }} · report <span class="mono">{{ report.sha256[:12] }}</span> · <a href="/ui/review.csv">Download CSV</a></div>
+</div>
+{% if report.error %}<div class="flag">⛔ {{ report.error }}</div>
+{% elif not report.complete %}<div class="flag">⛔ Incomplete: Unity Catalog's tables could not be read, so "every table" of some entries is asked as one probe, which can miss a reader whose grant names one schema. It cannot be signed until the tables are read.</div>{% endif %}
+
+<div class="grid">
+{% for level, s in summary.items() %}
+  <div class="card"><h2>{{ level }} · {{ report.levels[level] }}</h2>
+    <div>{{ s.tables }} table{{ '' if s.tables == 1 else 's' }} · {{ s.roles | length }} role{{ '' if s.roles | length == 1 else 's' }} · {{ s.people | length }} identit{{ 'y' if s.people | length == 1 else 'ies' }}</div>
+    <div>{% for r in s.roles %}<span class="chip">{{ r }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}</div>
+  </div>
+{% endfor %}
+</div>
+{% if report.outside %}<div class="muted">Not covered by this review: {{ report.outside | join('; ') }}.</div>{% endif %}
+{% if report.bootstrap_admin %}<div class="muted">Also: the break-glass admin of Git, {{ report.bootstrap_admin }}, may do everything (doc 14 s10, G4).</div>{% endif %}
+
+{% for level in report.levels %}
+<h2>{{ level }} · {{ report.levels[level] }}</h2>
+<table><tr><th>Table</th><th>Columns</th><th>Role</th><th>From Keycloak</th><th>Members</th><th>Through</th></tr>
+  {% for item, readers, upcoming in report.rows if item.level == level %}
+    {% for r in readers %}<tr>
+      {% if loop.first %}<td rowspan="{{ readers | length }}"><span class="res">{{ item.name }}</span>{% if not item.exact %} <span class="badge">every table, probed</span>{% endif %}{% for u in upcoming %}<div class="badge">⏳ starts later: {{ u }}</div>{% endfor %}</td>
+      <td rowspan="{{ readers | length }}" class="mono">{{ item.columns | join(', ') or 'whole table' }}</td>{% endif %}
+      <td><b>{{ r.role }}</b></td><td>{{ r.source }}</td>
+      <td>{% for m in r.members %}{{ m }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">no member</span>{% endfor %}</td>
+      <td class="mono">{{ r.grants | join('; ') or '—' }}</td></tr>
+    {% else %}<tr><td><span class="res">{{ item.name }}</span>{% for u in upcoming %}<div class="badge">⏳ starts later: {{ u }}</div>{% endfor %}</td><td class="mono">{{ item.columns | join(', ') or 'whole table' }}</td><td colspan="4" class="muted">nobody may read it</td></tr>{% endfor %}
+  {% endfor %}
+</table>
+{% endfor %}
+
+{% if can_sign %}
+<div class="card"><h2>Sign the review of {{ quarter }}</h2>
+  <form method="post" action="/ui/review/sign">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="report_sha" value="{{ report.sha256 }}">
+    <label>Note (optional: what you checked, what must change)<textarea name="note" rows="2" cols="80" maxlength="500"></textarea></label>
+    <button {{ 'disabled' if not report.complete }}>I have reviewed who can read C3, C4 and C5: sign</button>
+  </form>
+</div>
+{% elif user.role == 'mlro' %}<div class="muted">Only a member of grp_mlro who is not an admin signs.</div>{% endif %}
+{% endif %}
+
+<h2>Sign-offs</h2>
+<table><tr><th>When</th><th>Quarter</th><th>Who</th><th>Version</th><th>Report</th><th>Note</th></tr>
+  {% for e in reviews %}<tr><td>{{ e.at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ e.detail.quarter }}</td><td>{{ e.actor }}</td><td>v{{ e.version }}</td><td class="mono">{{ e.detail.report_sha256[:12] }}</td><td>{{ e.detail.note }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">Not signed yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

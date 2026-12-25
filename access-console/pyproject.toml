@@ -28,4 +28,4 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-aml_access_console = ["web/templates/*.html"]
+aml_access_console = ["web/templates/*.html", "classification.json"]
