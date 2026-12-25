@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Decision audit</h1>
+<p class="muted">What OPA answered Unity Catalog, from the decision logs it sends every 5–10 s. Kept 90 days. Times in UTC.</p>
+<form method="get" class="inline">
+  <label>User<input name="principal" value="{{ asked.principal }}" placeholder="analyst1"></label>
+  <label>Resource<input name="resource" value="{{ asked.resource }}" placeholder="aml_ibm.silver"></label>
+  <label>Privilege<select name="privilege"><option value="">any</option>{% for p in privileges %}<option {{ 'selected' if p == asked.privilege }}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Answer<select name="result">{% for r in ('all', 'deny', 'allow') %}<option value="{{ r }}" {{ 'selected' if r == asked.result }}>{{ {'all': 'any', 'deny': 'denied', 'allow': 'allowed'}[r] }}</option>{% endfor %}</select></label>
+  <label>Period<select name="hours">{% for h, name in periods.items() %}<option value="{{ h }}" {{ 'selected' if h == asked.hours }}>{{ name }}</option>{% endfor %}</select></label>
+  <button type="submit">Search</button>
+</form>
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+<div class="muted">{{ rows | length }} decision{{ '' if rows | length == 1 else 's' }}{% if rows | length == limit %} (the newest {{ limit }}: narrow the search){% endif %}</div>
+<table><tr><th>When</th><th>User</th><th>Privilege</th><th>Resource</th><th>Answer</th><th>Revision</th><th></th></tr>
+  {% for row in rows %}{% set d = row.d %}<tr>
+    <td class="mono">{{ d.at.astimezone(utc).strftime('%Y-%m-%d %H:%M:%S') }}</td>
+    <td>{{ d.principal }}</td><td class="mono">{{ d.privilege }}</td>
+    <td><span class="res">{{ d.resource.type | lower }} {{ d.resource_name }}</span></td>
+    <td><span class="{{ 'ok' if d.allowed else 'no' }}">{{ 'allowed' if d.allowed else 'denied' }}</span></td>
+    <td class="mono">{{ d.revision or '—' }}</td>
+    <td><a href="{{ row.check }}">ask again</a></td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No decision matches.</td></tr>{% endfor %}
+</table>
+{% endblock %}

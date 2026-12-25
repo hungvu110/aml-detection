@@ -5,8 +5,11 @@ G1  golden questions: `opa eval` of the real Rego (uc.rego and bootstrap.json of
     The questions name the test principals of data.json, so they are asked with the members written in the draft, not with
     those read from Keycloak (a principal missing from a group would make "may not" pass for nothing). They are asked now
     and at every future valid_from and valid_until of the draft: a grant that starts tomorrow is checked today.
-G2  removing a grant of a machine identity (svc-*) needs a confirmation (the full check, "used in the last 7 days", needs the
-    decision logs of phase 4).
+G2  machine lockout: removing a grant of a machine identity (svc-*) needs a confirmation. With the decision logs (phase 4a),
+    every question a svc-* identity was allowed in the last 7 days is also asked again of live and of the draft, now and at
+    each future date of the draft (web/lockout.py); each one live allows and the draft refuses needs the confirmation too
+    (a new deny, a narrowed schema, a grant that ends). The logs can miss decisions, so the replay adds to the confirmation
+    of a lost grant and never replaces it.
 G3  self-grant blocks: an admin cannot add a grant to a role they belong to, add their role to the exceptions of a deny, or
     change or remove a deny that names their role (P3; another admin must do it). A deny for "*" is not counted, or no
     admin could ever lift one.
@@ -44,6 +47,7 @@ class Checks:
     golden_total: int = 0
     golden_wrong: list[str] = field(default_factory=list)
     sensitive: bool = False
+    replay: object | None = None    # web.lockout.Replay: G2's replay of last week's machine questions, when configured
 
     @property
     def changed(self) -> bool:
@@ -81,11 +85,25 @@ def _where(entry: dict) -> str:
 
 
 def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, membership: dict[str, list[str]],
-                golden: Callable[[dict], tuple[int, list[str]]], now: datetime | None = None) -> Checks:
-    """Everything shown before Apply. `membership`: the members served now (the last snapshot), to name who is affected."""
+                golden: Callable[[dict], tuple[int, list[str]]], now: datetime | None = None,
+                lockout: Callable[[dict, list], object] | None = None) -> Checks:
+    """Everything shown before Apply. `membership`: the members served now (the last snapshot), to name who is affected.
+    `lockout`: (live data served now, [(moment, draft data served then)]) -> web.lockout.Replay (G2)."""
+    now = now or datetime.now(timezone.utc)
     diff = views.diff_versions(live_content, draft)
     checks = Checks(diff=diff)
     mine = {role for role, members in membership.items() if editor in members}
+    if lockout is not None and checks.changed:
+        live_now = {**at(live_content.bundle_data(), now), "roles": membership_roles(live_content, membership)}
+        roles = membership_roles(draft, membership)
+        data = draft.bundle_data()
+        checks.replay = lockout(live_now, [(moment, {**at(data, moment), "roles": roles})
+                                           for moment in moments(data, now)])
+        checks.needs_confirmation += [f"G2: {line}: confirm that the job no longer needs it"
+                                      for line in checks.replay.refused]
+        if checks.replay.state == "failed":
+            checks.needs_confirmation.append(f"G2: last week's machine questions could not be asked again "
+                                             f"({checks.replay.reason}): confirm that no svc-* job loses a right it needs")
 
     for kind in ("grants", "location_grants"):
         for entry in diff[kind]["added"]:
@@ -128,7 +146,7 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
         checks.warnings.append("G5: this touches aml_labels, the sealed labels (doc 06 P4). The auditor is alerted.")
 
     try:
-        checks.golden_total, checks.golden_wrong = golden_over_time(draft, golden, now or datetime.now(timezone.utc))
+        checks.golden_total, checks.golden_wrong = golden_over_time(draft, golden, now)
     except GoldenUnavailable as error:
         checks.blocked.append(f"G1: {error}")
     else:
@@ -155,15 +173,24 @@ def golden_over_time(draft: PolicyContent, golden: Callable[[dict], tuple[int, l
     """The golden questions now and at each future date of the draft (at most MAX_MOMENTS); the `why` of each wrong one,
     with the moment when it is not now."""
     data = draft.bundle_data()
-    dates = {_instant(e[k]) for kind in ("grants", "location_grants") for e in data[kind]
-             for k in ("valid_from", "valid_until") if e.get(k)}
-    moments = [now] + sorted(d for d in dates if d > now)[:MAX_MOMENTS - 1]
+    dated = _has_dates(data)
     total, wrong = 0, []
-    for moment in moments:
-        total, found = golden(at(data, moment) if dates else data)
+    for moment in moments(data, now):
+        total, found = golden(at(data, moment) if dated else data)
         when = "" if moment is now else f" (from {moment.isoformat()})"
         wrong += [f"{why}{when}" for why in found if f"{why}{when}" not in wrong]
     return total, wrong
+
+
+def _has_dates(data: dict) -> bool:
+    return any(e.get(k) for kind in ("grants", "location_grants") for e in data[kind] for k in ("valid_from", "valid_until"))
+
+
+def moments(data: dict, now: datetime) -> list[datetime]:
+    """Now, then each future valid_from and valid_until of the data (at most MAX_MOMENTS in all)."""
+    dates = {_instant(e[k]) for kind in ("grants", "location_grants") for e in data[kind]
+             for k in ("valid_from", "valid_until") if e.get(k)}
+    return [now] + sorted(d for d in dates if d > now)[:MAX_MOMENTS - 1]
 
 
 def membership_roles(content: PolicyContent, membership: dict[str, list[str]]) -> dict[str, list[str]]:

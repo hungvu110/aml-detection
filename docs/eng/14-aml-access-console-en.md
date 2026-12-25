@@ -136,7 +136,7 @@ Database `aml_access`, owned by the console's own Postgres role:
 | `change_event` | One row per Apply, rollback or sync: who, when, kind, diff, the warnings shown. Append-only too (built in phase 1) |
 | `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → e-mails), `flags`, `membership_sha256`: one row each time the members read from Keycloak change. Append-only (built in phase 2a) |
 | `policy_draft` | `editor` (the admin's e-mail, primary key), `based_on`, `content` (JSONB), `updated_at`: one draft per admin, replaced at each edit, removed by Apply or Discard. Not append-only: a draft is not policy (built in phase 3b) |
-| `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays) |
+| `decision_log` | OPA decisions: time, principal, privilege, resource, result, bundle revision. Kept 90 days, then dropped (the copy in `aml-audit` stays); rows are never updated (built in phase 4a) |
 
 The bundle is a tar file with one `data.json` and a `.manifest`:
 
@@ -165,7 +165,7 @@ keys:
 persistence_directory: /var/opa      # a small volume (PVC opa-bundles), so a new pod finds the last bundle
 ```
 
-This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true in the chart's values. Decision logs stay in the pod log until phase 4, which sends them to the console. The private signing key is in the Secret `access-console-signing-key`, and its public half in `opa-bundle-key`, the only one that OPA mounts. Both are made inside the cluster, as described below, so the public key cannot be committed in advance.
+This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true in the chart's values. Since phase 4a the same file also sends OPA's decision logs (every 5 to 10 s, `POST /logs`) and its status (`POST /status`) to the console, with the same bearer token; the pod log keeps its copy. The private signing key is in the Secret `access-console-signing-key`, and its public half in `opa-bundle-key`, the only one that OPA mounts. Both are made inside the cluster, as described below, so the public key cannot be committed in advance.
 
 **Everything goes through the charts.** Nothing is run by hand against the cluster; Argo CD applies these from Git:
 
@@ -188,9 +188,9 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | History | Versions, who and why, the diff between any two, Rollback |
 | Decision audit | Decision logs, searchable by user, resource, result and time |
 
-The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA; the bundle status in the decision logs comes with phase 4.
+The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA, and since phase 4a OPA's status report adds the revision it runs ("· runs v2.m1").
 
-**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
+**Built in phase 2b:** Overview, Users & groups (with Sync now for admins), Policies (read-only, with filters), History (versions, events and the diff of two versions) and Access check. Resources comes with the editor in phase 3, and Decision audit in phase 4a. The pages are server-rendered (FastAPI and Jinja2) with GET forms only and no JavaScript. The sign-in is tested end to end: in CI, `admin1` signs in through Keycloak's own login form, and `analyst1` gets 403.
 
 **Built in phase 3d:** the policy screens of Ranger, over the same grants and denies.
 
@@ -207,6 +207,7 @@ The top bar always shows the revision the console serves and when OPA last pulle
 The names are read as the console's **lookup identity**, Ranger's "lookup user". It is the service account of the Keycloak client `access-console`: the Keycloak chart's provisioner gives it the e-mail `access-console@aml.local`, which is a registered Unity Catalog user. `uc.rego` gives `data.console_lookup` BROWSE only, on any catalog, schema or table, above the denies, so that a deny never hides a name the page must show. That identity cannot read a row, use a catalog, or touch the metastore and the external locations. It lives in Git next to `bootstrap_admin`, so the console cannot widen it (three golden questions and three Rego tests hold this). The tree is kept for 5 minutes, and "refresh" reads it again. If Unity Catalog does not answer, the page keeps the last tree with its age, or shows the names written in the policy, marked as such.
 
 **Built in phase 3b:** the Draft page (admins only) lists the draft's grants, location grants and denies, each with edit and remove, and has a form to add each kind. A bare date in a form means midnight in Hanoi (`+07:00`). The page then shows the diff with the live version, the impact, the golden result, the guards, and Apply with its reason. Policies also lists the denies and the dated grants that end within 7 days or have ended, and History has "Restore into a draft". The pages still need no JavaScript (plain POST forms with the session's CSRF token), so HTMX was not needed. The access check asks the live OPA only; asking it about a draft is left for later. In CI, `admin1` adds SELECT on `aml_labels` for `svc-eval` through these forms against a real Keycloak and OPA. Apply makes v3, OPA allows it, and a grant to `admin1`'s own role is refused.
+**Built in phase 4a:** the Decision audit page (admins and auditors). OPA sends every decision to the console, which keeps the questions of Unity Catalog in `decision_log` for 90 days: when, the user, the privilege, the resource (`catalog.schema.table` or a location), the answer and the bundle revision. The page filters them by user, resource, privilege, answer and period, newest first, and each row has "ask again", the Access check of the same question with today's policy. In the end-to-end test a refused question reaches the table about 4 s after OPA answers it (the acceptance asks for 15 s). OPA retries an upload the console could not store and keeps up to 8 MiB meanwhile, and a decision is stored once by its `decision_id`. The questions that the console's own Access check asks are not stored: they are not accesses. A row says what was asked of OPA, not who asked: any pod of the cluster can reach OPA's port (there is no NetworkPolicy yet), so it could add questions under any name. The long-term copy in `aml-audit` is a later pull request, after the access review of phase 4b.
 
 ## 10. Rights inside the console and guards
 
@@ -221,7 +222,7 @@ Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirma
 | # | Guard | What it does |
 |---|---|---|
 | G1 | Golden questions | A list of questions with fixed answers, `deploy/helm/opa/tests/golden.json` (38 questions since phase 3a, checked by `golden_test.rego` in CI) (for example "`svc-pipeline` may MODIFY `aml_ibm.silver`", "`svc-detect` may not SELECT `aml_labels`"). A draft that changes any answer is refused; changing the list itself goes through a pull request |
-| G2 | Machine lockout | Refuses a draft that removes a right a `svc-*` identity used in the last 7 days (from the decision logs), unless the admin confirms the job no longer needs it. Until the decision logs of phase 4, it asks the confirmation for every right a `svc-*` identity loses |
+| G2 | Machine lockout | A draft that takes away what a `svc-*` identity needs is applied only after the admin confirms the job no longer needs it. Every grant a `svc-*` identity loses needs the confirmation (phase 3b). Since phase 4a, every question a `svc-*` identity was allowed in the last 7 days (from `decision_log`) is also asked again of the real Rego, with live and with the draft, now and at each future date of the draft. Each one that live allows and the draft refuses is named and needs the confirmation too: a new deny, a narrowed schema, a grant that ends tomorrow. The replay adds to the confirmation of a lost grant and never replaces it, because the decision logs can miss decisions (OPA drops the oldest past its buffer, and loses its buffer when it restarts). When the replay cannot run, the page says why and asks the confirmation |
 | G3 | Self-grant | An admin cannot add a right to a role they belong to; another admin must do it (separation of duties, document 06 P3). The same holds for adding their role to the exceptions of a deny, and for changing or removing a deny that names their role. A deny for `*` is not counted, or no admin could ever lift one |
 | G4 | Break-glass admin | `bootstrap_admin` cannot be changed from the console. Neither can the fixed denies: both stay in Git, and the console refuses a content that holds them |
 | G5 | Sealed labels | A change that touches `aml_labels` or the holdout shows a red warning, needs a reason and alerts the auditor (Alertmanager → Telegram, document 13); it still takes effect at once. Built: a ticked confirmation, the counter `access_console_sensitive_changes_total` and the alert `AccessConsoleSensitiveChange` |
@@ -234,6 +235,7 @@ Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirma
 | Postgres down | The console cannot save; it keeps serving the last built bundle from memory | Postgres alerts that already exist |
 | Keycloak down | Membership stays at the last sync; a banner shows its age | Sync older than 30 min |
 | Bad or unsigned bundle | OPA rejects it and keeps the previous one | OPA bundle failures (from OPA's metrics) |
+| Decision logs cannot be stored (console or Postgres down) | OPA keeps up to 8 MiB of decisions and sends them again; past that it drops the oldest. Decisions are not affected | OPA's status reports the failed upload for 10 min (`AccessConsoleDecisionLogsFailing`) |
 | OPA restarts while the console is down | OPA reloads the persisted bundle from its volume | — |
 | Cluster stopped abruptly | The console rebuilds the bundle from Postgres at start; OPA uses its persisted copy until then | — |
 
@@ -264,7 +266,7 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 1 | Console core: database, import of today's `data.json` as version 1, signed bundle endpoint; OPA switched to the bundle | The golden questions give the same answers before and after; OPA's bundle revision is `v1`; with the console stopped, Unity Catalog still gets answers |
 | 2 | Identity sync and the read-only pages | Adding `analyst3` to `grp_analyst` lets them SELECT `silver` within 70 s; removing them takes it away |
 | 3 | Editing, checks, versions, diff, rollback, access check, guards G1–G5; denies with exceptions and fixed denies in Git (16.1); grants with an end date (16.2) | A new grant works within 10 s; rollback works; each guard has a negative test; a deny beats a matching grant; an expired grant stops at its end date without a new version |
-| 4 | Decision audit and access review (16.5) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
+| 4 | Decision audit (4a, built) and access review (16.5, 4b) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
 | 5 | Policies by classification from the ODCS contracts (16.3) | A new table with a C5 column is refused to `svc-detect` without any grant or deny written for it |
 | 6 | Row filters and column masks: the Spark extension asking the shared OPA (16.4) | Tests T20 to T24 of document 06 pass; `analyst` sees `customer_name` hashed; the holdout rows are hidden from `analyst` |
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |

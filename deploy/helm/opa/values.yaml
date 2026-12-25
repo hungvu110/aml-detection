@@ -7,8 +7,9 @@ image:
 replicaCount: 1
 revisionHistoryLimit: 3      # old ReplicaSets kept for `kubectl rollout undo`; a real rollback goes through Git and Argo CD
 
-# The decision log goes to the pod log, as JSON lines (doc 06 s8.2: "every allow or deny decision"). Moving it to the
-# aml-audit bucket comes later.
+# The decision log goes to the pod log, as JSON lines (doc 06 s8.2: "every allow or deny decision"). With bundle.enabled it
+# also goes to the AML Access Console (files/bundle.yaml), which keeps it 90 days (doc 14, phase 4a). The long-term copy in
+# the aml-audit bucket comes later.
 decisionLog: true
 
 resources:

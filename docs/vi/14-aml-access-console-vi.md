@@ -136,7 +136,7 @@ Database `aml_access`, thuộc role Postgres riêng của console:
 | `change_event` | Một dòng cho mỗi lần Apply, rollback hoặc sync: ai, lúc nào, loại, diff, các cảnh báo đã hiện. Cũng chỉ ghi thêm (đã xây ở phase 1) |
 | `identity_snapshot` | `seq`, `at`, `membership` (JSONB: role → email), `flags`, `membership_sha256`: mỗi lần thành viên đọc từ Keycloak thay đổi thì có một dòng. Chỉ ghi thêm (đã xây ở phase 2a) |
 | `policy_draft` | `editor` (email của admin, khóa chính), `based_on`, `content` (JSONB), `updated_at`: mỗi admin một bản nháp, thay ở mỗi lần sửa, bị xóa khi Apply hoặc Discard. Không chỉ-ghi-thêm: bản nháp không phải policy (đã xây ở phase 3b) |
-| `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn) |
+| `decision_log` | Các quyết định của OPA: thời gian, principal, quyền, resource, kết quả, revision bundle. Giữ 90 ngày rồi xóa (bản trong `aml-audit` vẫn còn); không dòng nào bị sửa (đã xây ở phase 4a) |
 
 Bundle là một file tar gồm một `data.json` và một `.manifest`:
 
@@ -165,7 +165,7 @@ keys:
 persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), để pod mới tìm thấy bundle cuối
 ```
 
-Đây là file `deploy/helm/opa/files/bundle.yaml`, dùng khi `bundle.enabled` của chart là true. Decision log vẫn ghi ra log của pod cho tới phase 4, khi chúng được gửi về console. Khóa ký riêng nằm trong Secret `access-console-signing-key`, nửa public của nó nằm trong `opa-bundle-key`, Secret duy nhất mà OPA mount. Cả hai được tạo ngay trong cụm như mô tả bên dưới, nên public key không commit trước vào Git được.
+Đây là file `deploy/helm/opa/files/bundle.yaml`, dùng khi `bundle.enabled` của chart là true. Từ phase 4a, cùng file này còn gửi decision log của OPA (mỗi 5 tới 10 giây, `POST /logs`) và trạng thái của nó (`POST /status`) về console, với cùng bearer token; log của pod vẫn giữ bản của nó. Khóa ký riêng nằm trong Secret `access-console-signing-key`, nửa public của nó nằm trong `opa-bundle-key`, Secret duy nhất mà OPA mount. Cả hai được tạo ngay trong cụm như mô tả bên dưới, nên public key không commit trước vào Git được.
 
 **Mọi thứ đi qua chart.** Không có lệnh nào chạy tay lên cụm; Argo CD áp dụng những thứ sau từ Git:
 
@@ -188,9 +188,9 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 | Lịch sử | Các phiên bản, ai sửa và lý do, diff giữa hai phiên bản bất kỳ, Rollback |
 | Audit quyết định | Decision log, tìm theo user, resource, kết quả và thời gian |
 
-Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle; trạng thái bundle trong decision log sẽ có ở phase 4.
+Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle, và từ phase 4a báo cáo trạng thái của OPA cho biết thêm revision mà nó đang chạy ("· runs v2.m1").
 
-**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript. Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
+**Đã xây ở phase 2b:** Overview, User & group (có Sync now cho admin), Chính sách (chỉ xem, có lọc), Lịch sử (phiên bản, sự kiện và diff giữa hai phiên bản) và Kiểm tra quyền. Trang Resource làm cùng trình sửa ở phase 3, Audit quyết định ở phase 4a. Các trang render phía server (FastAPI và Jinja2), chỉ dùng form GET, không có JavaScript. Đăng nhập được kiểm thử đầu-cuối: trong CI, `admin1` đăng nhập qua chính form đăng nhập của Keycloak, còn `analyst1` nhận 403.
 
 **Đã xây ở phase 3d:** các màn hình policy của Ranger, trên cùng các grant và deny.
 
@@ -207,6 +207,7 @@ Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần 
 Tên được đọc bằng **danh tính lookup** của console, tức "lookup user" của Ranger. Đó là service account của client Keycloak `access-console`: provisioner của chart Keycloak đặt cho nó email `access-console@aml.local`, là một user đã đăng ký trong Unity Catalog. `uc.rego` cho `data.console_lookup` đúng quyền BROWSE trên mọi catalog, schema, bảng, đứng trên các deny, để không deny nào giấu mất một tên mà trang cần hiện. Danh tính này không đọc được dòng nào, không dùng được catalog, không chạm metastore hay external location. Nó nằm trong Git cạnh `bootstrap_admin`, nên console không nới được (ba câu hỏi mẫu và ba test Rego giữ điều này). Cây được giữ 5 phút, và "refresh" đọc lại. Nếu Unity Catalog không trả lời, trang giữ cây gần nhất kèm tuổi của nó, hoặc hiện các tên viết trong policy, có ghi chú rõ.
 
 **Đã xây ở phase 3b:** trang Draft (chỉ admin) liệt kê grant, location grant và deny của bản nháp, mỗi dòng có sửa và gỡ, kèm form thêm cho từng loại. Một ngày trơn trong form nghĩa là nửa đêm giờ Hà Nội (`+07:00`). Sau đó trang hiện diff với bản live, tác động, kết quả câu hỏi mẫu, các guard, và nút Apply kèm lý do. Trang Chính sách liệt kê thêm deny và các grant có thời hạn sắp hết trong 7 ngày hoặc đã hết; Lịch sử có "Restore into a draft". Các trang vẫn không cần JavaScript (form POST thường, kèm token CSRF của phiên), nên không cần HTMX. Kiểm tra quyền chỉ hỏi OPA đang chạy; hỏi trên một bản nháp để sau. Trong CI, `admin1` dùng các form này để thêm SELECT trên `aml_labels` cho `svc-eval`, với Keycloak và OPA thật. Apply tạo v3, OPA cho phép, còn grant cho chính role của `admin1` bị từ chối.
+**Đã xây ở phase 4a:** trang Audit quyết định (admin và auditor). OPA gửi mọi quyết định về console; console giữ các câu hỏi của Unity Catalog trong `decision_log` 90 ngày: thời điểm, user, quyền, resource (`catalog.schema.table` hoặc một location), câu trả lời và revision của bundle. Trang lọc theo user, resource, quyền, câu trả lời và khoảng thời gian, mới nhất trước, và mỗi dòng có "ask again", tức Kiểm tra quyền cho cùng câu hỏi với policy hiện tại. Trong kiểm thử đầu-cuối, một câu hỏi bị từ chối vào tới bảng khoảng 4 giây sau khi OPA trả lời (nghiệm thu đòi 15 giây). OPA gửi lại lần upload mà console chưa lưu được và giữ tối đa 8 MiB trong lúc chờ; mỗi quyết định chỉ được lưu một lần theo `decision_id`. Các câu hỏi do chính trang Kiểm tra quyền của console gửi không được lưu: đó không phải truy cập. Một dòng cho biết điều đã được hỏi OPA, không cho biết ai hỏi: mọi pod trong cụm đều tới được cổng của OPA (chưa có NetworkPolicy), nên có thể thêm câu hỏi dưới bất kỳ tên nào. Bản sao dài hạn trong `aml-audit` là một pull request sau, sau phần rà soát quyền của phase 4b.
 
 ## 10. Quyền bên trong console và các guard
 
@@ -221,7 +222,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đá
 | # | Guard | Làm gì |
 |---|---|---|
 | G1 | Câu hỏi mẫu | Một danh sách câu hỏi có đáp án cố định, `deploy/helm/opa/tests/golden.json` (38 câu từ phase 3a, CI kiểm bằng `golden_test.rego`) (ví dụ "`svc-pipeline` được MODIFY `aml_ibm.silver`", "`svc-detect` không được SELECT `aml_labels`"). Bản nháp làm đổi bất kỳ đáp án nào bị từ chối; sửa chính danh sách này thì đi qua pull request |
-| G2 | Khóa danh tính máy | Từ chối bản nháp gỡ một quyền mà danh tính `svc-*` đã dùng trong 7 ngày qua (theo decision log), trừ khi admin xác nhận job không còn cần. Trước khi có decision log ở phase 4, nó đòi xác nhận cho mọi quyền mà một danh tính `svc-*` bị mất |
+| G2 | Khóa danh tính máy | Một bản nháp lấy đi thứ mà danh tính `svc-*` cần chỉ được Apply sau khi admin xác nhận job không còn cần. Mọi grant mà một danh tính `svc-*` bị mất đều cần xác nhận (phase 3b). Từ phase 4a, mọi câu hỏi mà một danh tính `svc-*` được cho phép trong 7 ngày qua (từ `decision_log`) còn được hỏi lại Rego thật, với live và với bản nháp, ở hiện tại và ở mỗi mốc ngày tương lai của bản nháp. Câu nào live cho phép mà bản nháp từ chối thì được nêu tên và cũng cần xác nhận: một deny mới, một schema bị thu hẹp, một grant hết hạn ngày mai. Việc hỏi lại này bổ sung cho xác nhận khi mất grant, không bao giờ thay thế nó, vì decision log có thể thiếu quyết định (OPA bỏ các quyết định cũ nhất khi đầy bộ đệm, và mất bộ đệm khi khởi động lại). Khi không hỏi lại được, trang nói lý do và đòi xác nhận |
 | G3 | Tự cấp quyền | Admin không được thêm quyền cho role mà chính mình thuộc về; phải để admin khác làm (tách nhiệm vụ, tài liệu 06 P3). Tương tự với việc thêm role của mình vào ngoại lệ của một deny, hay sửa hoặc gỡ một deny có nêu role của mình. Deny cho `*` không tính, nếu không thì không admin nào gỡ được nó |
 | G4 | Admin khẩn cấp | Không sửa được `bootstrap_admin` từ console. Các deny cố định cũng vậy: cả hai nằm trong Git, và console từ chối nội dung có chứa chúng |
 | G5 | Nhãn niêm phong | Thay đổi chạm tới `aml_labels` hoặc holdout hiện cảnh báo đỏ, bắt buộc ghi lý do và gửi cảnh báo cho auditor (Alertmanager → Telegram, tài liệu 13); vẫn có hiệu lực ngay. Đã xây: ô xác nhận, bộ đếm `access_console_sensitive_changes_total` và alert `AccessConsoleSensitiveChange` |
@@ -234,6 +235,7 @@ Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đá
 | Postgres chết | Console không lưu được; vẫn phục vụ bundle đã dựng gần nhất từ bộ nhớ | Các cảnh báo Postgres đã có |
 | Keycloak chết | Thành viên giữ như lần sync cuối; banner hiện tuổi | Sync cũ hơn 30 phút |
 | Bundle hỏng hoặc không có chữ ký | OPA từ chối và giữ bundle trước | Lỗi bundle của OPA (từ metric của OPA) |
+| Không lưu được decision log (console hoặc Postgres sập) | OPA giữ tối đa 8 MiB quyết định và gửi lại; quá mức đó nó bỏ các quyết định cũ nhất. Việc ra quyết định không bị ảnh hưởng | Báo cáo trạng thái của OPA báo upload lỗi trong 10 phút (`AccessConsoleDecisionLogsFailing`) |
 | OPA khởi động lại khi console đang chết | OPA nạp lại bundle đã lưu từ volume | — |
 | Cụm bị tắt đột ngột | Console dựng lại bundle từ Postgres khi khởi động; trong lúc đó OPA dùng bản đã lưu | — |
 
@@ -264,7 +266,7 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 | 1 | Lõi console: database, nhập `data.json` hiện tại làm phiên bản 1, endpoint bundle có chữ ký; chuyển OPA sang bundle | Các câu hỏi mẫu cho cùng đáp án trước và sau; revision bundle của OPA là `v1`; dừng console thì Unity Catalog vẫn được trả lời |
 | 2 | Đồng bộ danh tính và các trang chỉ đọc | Thêm `analyst3` vào `grp_analyst` thì sau ≤ 70 giây user đó SELECT được `silver`; gỡ ra thì mất quyền |
 | 3 | Sửa, kiểm tra, phiên bản, diff, rollback, kiểm tra quyền, guard G1–G5; deny kèm ngoại lệ và deny cố định trong Git (16.1); grant có thời hạn (16.2) | Grant mới có tác dụng trong 10 giây; rollback chạy; mỗi guard có một kiểm thử âm; deny thắng grant khớp với nó; grant hết hạn ngừng tác dụng đúng hạn mà không cần phiên bản mới |
-| 4 | Audit quyết định và rà soát quyền (16.5) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
+| 4 | Audit quyết định (4a, đã xây) và rà soát quyền (16.5, 4b) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
 | 5 | Policy theo phân loại từ data contract ODCS (16.3) | Một bảng mới có cột C5 bị từ chối với `svc-detect` mà không cần viết grant hay deny nào cho nó |
 | 6 | Lọc dòng và che cột: extension Spark hỏi OPA dùng chung (16.4) | Các kiểm thử T20 tới T24 của tài liệu 06 qua; `analyst` thấy `customer_name` đã băm; các dòng holdout bị ẩn với `analyst` |
 | 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |

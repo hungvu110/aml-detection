@@ -5,6 +5,7 @@
 /ui/policies   the policies, as Ranger shows them: one per resource, Allow and Deny rows; edited in a draft (web/policies.py)
 /ui/history    the versions and the events (import, sync, apply), the diff between two versions, Restore (admins)
 /ui/resources  the tree of Unity Catalog (read as the lookup identity) and who may do what on each node (web/resources.py)
+/ui/audit      the decisions of OPA (its decision logs, phase 4a): who asked what, the answer, the revision (web/audit.py)
 /ui/check      ask the real OPA: may this user do this on that resource
 /ui/draft      the editor (admins): web/editor.py
 /auth/login, /auth/callback, /auth/logout
@@ -28,6 +29,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from aml_access_console.web import resources as uc_tree
+from aml_access_console.web.audit import mount_audit
 from aml_access_console.web import views
 from aml_access_console.web.checks import GoldenUnavailable, membership_roles
 from aml_access_console.web.editor import mount_editor
@@ -58,6 +60,7 @@ class UiSettings:
     tree: TreeCache = field(default_factory=lambda: TreeCache(None))   # the Resources page; no reader: names of the policy
     matrix: Callable | None = None      # resources.OpaMatrix: who may do what on a node, asked of the real Rego
     policy_dir: Path | None = None      # uc.rego and bootstrap.json (the fixed denies shown on the Resources page)
+    lockout: Callable | None = None     # web.lockout.MachineLockout (G2 from the decision logs); None: confirm every loss
 
 
 def _local(path: str | None) -> str:
@@ -76,6 +79,8 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             "revision": current.revision if current else "none",
             "opa_age": views.age(time.time() - metrics.last_request) if metrics.last_request else "never",
             "opa_ok": bool(metrics.last_request) and time.time() - metrics.last_request < 60,
+            # From OPA's status report: the revision it runs. A gap with the one served lasts one pull at most.
+            "opa_runs": metrics.opa.active_revision if time.time() - metrics.opa.received_at < 300 else "",
         }
         return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name,
                                                           "draft_bar": draft_bar(user), **context}, status_code=status_code)
@@ -243,3 +248,4 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
 
     metrics.editor = mount_editor(app, store, cache, settings, render, signed_in)
     mount_policies(app, store, settings, render, signed_in)
+    mount_audit(app, store, render, signed_in, PRIVILEGES)

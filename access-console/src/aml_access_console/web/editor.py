@@ -119,6 +119,12 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
             return render(request, "denied.html", user, status_code=403)
         return user
 
+    def lockout():
+        """G2's replay of last week's machine questions (web/lockout.py), or None when it is not configured."""
+        if settings.lockout is None:
+            return None
+        return lambda live, draft_moments: settings.lockout(store, live, draft_moments, draft_moments[0][0])
+
     def membership(live) -> dict[str, list[str]]:
         snapshot = store.latest_snapshot() if live.content.role_sources else None
         return draft_checks.membership_roles(live.content, snapshot.membership if snapshot else {})
@@ -129,7 +135,7 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
         result = None
         if draft is not None and live is not None:
             result = draft_checks.check_draft(live.content, draft.content, user["email"], membership(live),
-                                              settings.golden)
+                                              settings.golden, lockout=lockout())
         rows = {kind: [{**row, "id": views.entry_id(row)} for row in draft.content.to_data().get(kind, [])]
                 for kind in KINDS} if draft else {}
         editing = next(({"kind": kind, **row} for kind in KINDS for row in rows.get(kind, []) if row["id"] == edit_target),
@@ -194,7 +200,8 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
             metrics.refused_total += 1
             return page(request, user, "The draft changed after this page was shown: read the checks again, then Apply.",
                         409)
-        result = draft_checks.check_draft(live.content, draft.content, user["email"], membership(live), settings.golden)
+        result = draft_checks.check_draft(live.content, draft.content, user["email"], membership(live), settings.golden,
+                                          lockout=lockout())
         reason = reason.strip()
         problem = ""
         if not result.changed:
@@ -204,7 +211,7 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
         elif len(reason) < MIN_REASON:
             problem = f"Write why (at least {MIN_REASON} characters): it is kept with the version."
         elif result.needs_confirmation and not confirm:
-            problem = "Tick the confirmation: a machine identity loses a grant (G2)."
+            problem = "Tick the confirmation: a machine identity loses a right it needs (G2)."
         elif result.sensitive and not confirm_labels:
             problem = "Tick the confirmation: this touches aml_labels (G5)."
         if problem:

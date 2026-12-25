@@ -3,14 +3,16 @@
 import json
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from aml_access_console import policy
+from aml_access_console.decisions import Decision
 from aml_access_console.web import checks
 from aml_access_console.web.editor import edit
+from aml_access_console.web.lockout import MachineLockout, Replay
 from aml_access_console.web.views import entry_id
 
 REPO = Path(__file__).resolve().parents[2]
@@ -164,3 +166,97 @@ def test_the_real_opa_catches_a_grant_that_breaks_a_golden_question_only_tomorro
                                  "privileges": ["USE_CATALOG"], "valid_from": "2099-01-01T00:00:00Z"})
     result = checks.check_draft(live, draft, "mlro1@aml.local", live.roles, real_golden)
     assert result.golden_wrong == ["T2: detection never sees the labels catalog (from 2099-01-01T00:00:00+00:00)"]
+
+
+def without_detect_silver(live):
+    return remove(live, "grants", lambda g: g["role"] == "svc-detect" and g["schema"] == "silver")
+
+
+def replayed(state="done", refused=(), reason=""):
+    def lockout(live_now, draft_moments):
+        lockout.asked = (live_now, draft_moments)
+        return Replay(state, asked=3, refused=list(refused), reason=reason)
+    return lockout
+
+
+def test_a_machine_identity_losing_a_grant_needs_a_confirmation_even_when_the_replay_finds_nothing(live):
+    lockout = replayed()
+    result = checks.check_draft(live, without_detect_silver(live), ADMIN, live.roles, all_right, lockout=lockout)
+    assert result.replay.state == "done"
+    assert [line[:28] for line in result.needs_confirmation] == ["G2: svc-detect loses SELECT "]
+    live_now, draft_moments = lockout.asked
+    assert live_now["roles"]["svc-detect"] == live.roles["svc-detect"] and len(draft_moments) == 1
+
+
+def test_the_replay_adds_what_the_draft_refuses_and_a_failed_replay_asks_too(live):
+    draft = add(live, "denies", {"name": "no-silver", "why": "test", "roles": ["*"], "except_roles": [],
+                                 "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["*"]})
+    line = "svc-detect@aml.local used SELECT on aml_ibm.silver.transaction 2 time(s); the draft refuses it"
+    refused = checks.check_draft(live, draft, ADMIN, live.roles, all_right, lockout=replayed(refused=[line]))
+    assert refused.needs_confirmation == [f"G2: {line}: confirm that the job no longer needs it"]
+    failed = checks.check_draft(live, draft, ADMIN, live.roles, all_right, lockout=replayed("failed", reason="no opa"))
+    assert failed.needs_confirmation[0].startswith("G2: last week's machine questions could not be asked again (no opa)")
+    assert checks.check_draft(live, draft, ADMIN, live.roles, all_right, lockout=replayed("too_few_days")).needs_confirmation == []
+
+
+def test_an_unchanged_draft_replays_nothing(live):
+    lockout = replayed()
+    assert checks.check_draft(live, live, ADMIN, live.roles, all_right, lockout=lockout).replay is None
+
+
+def logged(store, opa_log, *uses):
+    resource = opa_log.parsed(opa_log.event(0))[0].resource
+    store.add_decisions([Decision(f"u-{i}", at, principal, privilege, resource, True, "v3.m1")
+                         for i, (at, principal, privilege) in enumerate(uses)])
+
+
+def test_the_replay_waits_for_7_days_of_decision_logs(store, live, opa_log, tmp_path):
+    logged(store, opa_log, (opa_log.now - timedelta(days=2), "svc-detect@aml.local", "SELECT"))
+    data = live.bundle_data()
+    assert MachineLockout("/nonexistent/opa", tmp_path)(store, data, [(opa_log.now, data)], opa_log.now).state == \
+        "too_few_days"
+
+
+def test_a_replay_that_cannot_read_the_logs_says_so(store, live, opa_log, tmp_path):
+    store.down = True
+    data = live.bundle_data()
+    replay = MachineLockout("/nonexistent/opa", tmp_path)(store, data, [(opa_log.now, data)], opa_log.now)
+    assert replay.state == "failed" and "cannot be read" in replay.reason
+
+
+@pytest.fixture
+def machine_week(store, opa_log):
+    now = opa_log.now
+    logged(store, opa_log, (now - timedelta(days=30), "svc-pipeline@aml.local", "SELECT"),   # older than 7 days
+           (now - timedelta(days=1), "svc-detect@aml.local", "SELECT"),
+           (now - timedelta(hours=2), "svc-detect@aml.local", "SELECT"),
+           (now - timedelta(hours=1), "analyst1@aml.local", "SELECT"))                       # not a machine
+    return now
+
+
+def test_the_real_opa_names_the_machine_use_that_a_draft_would_refuse(store, live, machine_week, real_golden):
+    now, lockout = machine_week, MachineLockout(real_golden.opa, real_golden.rego_dir)
+    data = live.bundle_data()
+    assert lockout(store, data, [(now, data)], now).refused == []
+    draft = without_detect_silver(live).bundle_data()
+    replay = lockout(store, data, [(now, draft)], now)
+    assert replay.asked == 1
+    [line] = replay.refused
+    assert line.startswith("svc-detect@aml.local used SELECT on aml_ibm.silver.transaction 2 time(s) in the last 7 days")
+
+
+def test_the_real_opa_reports_only_what_live_allows_and_the_draft_refuses(store, live, machine_week, real_golden):
+    now, lockout = machine_week, MachineLockout(real_golden.opa, real_golden.rego_dir)
+    already = without_detect_silver(live).bundle_data()   # live refuses it already: nothing new to confirm
+    assert lockout(store, already, [(now, already)], now).refused == []
+
+
+def test_the_real_opa_catches_a_machine_grant_that_ends_tomorrow(store, live, machine_week, real_golden):
+    now = machine_week
+    grant = next(g for g in live.to_data()["grants"] if g["role"] == "svc-detect" and g["schema"] == "silver")
+    ending = add(without_detect_silver(live), "grants", {**grant, "valid_until": (now + timedelta(days=1)).isoformat()})
+    result = checks.check_draft(live, ending, ADMIN, live.roles, all_right, now=now,
+                                lockout=lambda live_now, moments: MachineLockout(real_golden.opa, real_golden.rego_dir)(
+                                    store, live_now, moments, now))
+    [line] = result.replay.refused
+    assert "the draft refuses it from " in line

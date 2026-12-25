@@ -61,7 +61,7 @@
 <body>
 <header>
   <span class="title">AML Access Console</span>
-  {% if banner %}<span class="pill {{ '' if banner.opa_ok else 'warn' }}">serving {{ banner.revision }} · OPA pulled {{ banner.opa_age }}</span>{% endif %}
+  {% if banner %}<span class="pill {{ '' if banner.opa_ok else 'warn' }}">serving {{ banner.revision }} · OPA pulled {{ banner.opa_age }}{% if banner.opa_runs %} · runs {{ banner.opa_runs }}{% endif %}</span>{% endif %}
   {% if user %}<span class="who">{{ user.name }} ({{ user.role or 'no access' }})</span> <a href="/auth/logout">sign out</a>{% endif %}
 </header>
 <div class="layout">
@@ -72,6 +72,7 @@
     <a href="/ui/resources" class="{{ 'on' if page == 'resources.html' }}">Resources</a>
     <a href="/ui/policies" class="{{ 'on' if page == 'policies.html' }}">Policies</a>
     <a href="/ui/history" class="{{ 'on' if page == 'history.html' }}">History</a>
+    <a href="/ui/audit" class="{{ 'on' if page == 'audit.html' }}">Decision audit</a>
     <a href="/ui/check" class="{{ 'on' if page == 'check.html' }}">Access check</a>
     {% if user.role == 'admin' %}<a href="/ui/draft" class="{{ 'on' if page == 'draft.html' }}">Review &amp; Apply</a>{% endif %}
   </nav>
