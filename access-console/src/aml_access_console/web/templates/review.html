@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Access review</h1>
-<p class="muted">Who can read the classified data of doc 06 (C3, C4, C5) now, from the live version and the members read from Keycloak. Each table is asked of the real Rego: SELECT, for each role alone and for each set of roles a person holds. Grants that start later are listed with their table. The MLRO signs it every quarter.</p>
+<p class="muted">Who can read the classified data of doc 06 (C3, C4, C5) now, from the live version and the members read from Keycloak. Each table is asked of the real Rego for each person Keycloak knows (and each member of a role), as OPA answers them: a grant to a role, a user or a group, and every deny, count as they do for Unity Catalog. Grants that start later are listed with their table. The MLRO signs it every quarter.</p>
 {% if just_signed %}<div class="card ok">Signed: report {{ just_signed.detail.report_sha256[:12] }}… by {{ just_signed.actor }} is recorded as a review event (History).</div>{% endif %}
 {% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
 {% if not report %}<div class="flag">There is no live version yet.</div>{% else %}
@@ -28,8 +28,8 @@
 <div class="grid">
 {% for level, s in summary.items() %}
   <div class="card"><h2>{{ level }} · {{ report.levels[level] }}</h2>
-    <div>{{ s.tables }} table{{ '' if s.tables == 1 else 's' }} · {{ s.roles | length }} role{{ '' if s.roles | length == 1 else 's' }} · {{ s.people | length }} identit{{ 'y' if s.people | length == 1 else 'ies' }}</div>
-    <div>{% for r in s.roles %}<span class="chip">{{ r }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}</div>
+    <div>{{ s.tables }} table{{ '' if s.tables == 1 else 's' }} · {{ s.people | length }} identit{{ 'y' if s.people | length == 1 else 'ies' }}</div>
+    <div>{% for r in s.via %}<span class="chip">{{ r }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}</div>
   </div>
 {% endfor %}
 </div>
@@ -38,7 +38,7 @@
 
 {% for level in report.levels %}
 <h2>{{ level }} · {{ report.levels[level] }}</h2>
-<table><tr><th>Table</th><th>Columns</th><th>Role</th><th>From Keycloak</th><th>Members</th><th>Through</th></tr>
+<table><tr><th>Table</th><th>Columns</th><th>Who</th><th>Groups and roles in Keycloak</th><th>E-mail</th><th>Through</th></tr>
   {% for item, readers, upcoming in report.rows if item.level == level %}
     {% for r in readers %}<tr>
       {% if loop.first %}<td rowspan="{{ readers | length }}"><span class="res">{{ item.name }}</span>{% if not item.exact %} <span class="badge">every table, probed</span>{% endif %}{% for u in upcoming %}<div class="badge">⏳ starts later: {{ u }}</div>{% endfor %}</td>

@@ -83,43 +83,54 @@ def test_every_table_of_an_entry_comes_from_the_tree_and_a_probe_stands_in_witho
 
 
 def fake_asker(readers):
-    """readers: table name -> roles (each alone) or tuples of roles (a set that reads only together)."""
+    """readers: table name -> the e-mails that may read it."""
     def ask(data, items, asked):
-        ask.asked = asked
-        return [{r if isinstance(r, tuple) else (r,) for r in readers.get(i.name, [])} for i in items]
+        ask.asked, ask.data = asked, data
+        return [set(readers.get(i.name, [])) for i in items]
     return ask
 
 
-def test_the_report_names_the_role_its_keycloak_source_its_members_and_the_grant(classification, live):
-    snapshot = Snapshot(7, NOW, {**live.content.roles, "analyst": ["analyst1@aml.local", "analyst3@aml.local"]}, [])
-    asker = fake_asker({"aml_ibm.silver.account_ext": ["analyst", "svc-detect"]})
+MAPS = {"users": {"analyst1": "analyst1@aml.local", "carol": "carol@aml.local", "auditor1": "auditor1@aml.local",
+                  "service-account-svc-detect": "svc-detect@aml.local"},
+        "groups": {"grp_analyst": ["analyst1"], "grp_reporting": ["carol"], "grp_auditor": ["auditor1"]}}
+
+LABELS = Tree([{"name": "aml_labels", "comment": "", "schemas": [
+    {"name": "ibm", "comment": "", "tables": [{"name": "txn_label"}]}]}], 0.0)
+
+
+def test_the_report_names_each_person_their_groups_their_roles_and_the_grant(classification, live):
+    snapshot = Snapshot(7, NOW, {**live.content.roles, "analyst": ["analyst1@aml.local", "analyst3@aml.local"]}, [], MAPS)
+    asker = fake_asker({"aml_ibm.silver.account_ext": ["analyst1@aml.local", "svc-detect@aml.local"]})
     report = review.build(classification, live, snapshot, None, asker, "admin")
+    assert "carol@aml.local" in asker.asked and "analyst3@aml.local" in asker.asked     # every user and every role member
+    assert asker.data["users"] == MAPS["users"] and asker.data["roles"]["analyst"] == ["analyst1@aml.local",
+                                                                                      "analyst3@aml.local"]
     item, readers, _ = next(r for r in report.rows if r[0].name == "aml_ibm.silver.account_ext")
     analyst = readers[0]
-    assert (analyst.role, analyst.source, analyst.members) == ("analyst", "group grp_analyst",
-                                                               ["analyst1@aml.local", "analyst3@aml.local"])
-    assert analyst.grants and all(g.startswith("SELECT on") for g in analyst.grants)
-    assert readers[1].source == "client svc-detect"
-    assert report.summary()["C3"]["roles"] == ["analyst", "svc-detect"]
+    assert (analyst.role, analyst.source, analyst.members) == ("analyst1", "groups grp_analyst · roles analyst",
+                                                               ["analyst1@aml.local"])
+    assert analyst.grants and all(g.startswith("analyst: SELECT on") for g in analyst.grants)
+    assert (readers[1].role, readers[1].source) == ("service-account-svc-detect", "roles svc-detect")
+    assert report.summary()["C3"]["via"] == ["group grp_analyst", "role analyst", "role svc-detect"]
     assert report.snapshot == 7 and report.bootstrap_admin == "admin"
 
 
-def test_the_hash_changes_with_the_members_not_with_the_time(classification, live):
-    asker = fake_asker({"aml_ibm.silver.account_ext": ["analyst"]})
+def test_the_hash_changes_with_the_people_not_with_the_time(classification, live):
+    asker = fake_asker({"aml_ibm.silver.account_ext": ["analyst1@aml.local"]})
     first = review.build(classification, live, None, None, asker)
     again = review.build(classification, live, None, None, asker)
     assert first.sha256 == again.sha256
-    more = Snapshot(8, NOW, {**live.content.roles, "analyst": ["analyst9@aml.local"]}, [])
+    more = Snapshot(8, NOW, dict(live.content.roles), [], MAPS)
     assert review.build(classification, live, more, None, asker).sha256 != first.sha256
 
 
-def test_the_csv_has_one_line_per_member_and_never_starts_a_formula(classification, live):
-    snapshot = Snapshot(7, NOW, {**live.content.roles, "analyst": ["=cmd@aml.local", "analyst1@aml.local"]}, [])
-    report = review.build(classification, live, snapshot, None, fake_asker({"aml_ibm.silver.account_ext": ["analyst"]}))
+def test_the_csv_has_one_line_per_person_and_never_starts_a_formula(classification, live):
+    report = review.build(classification, live, None, None,
+                          fake_asker({"aml_ibm.silver.account_ext": ["=cmd@aml.local", "analyst1@aml.local"]}))
     rows = list(csv.DictReader(io.StringIO(report.csv())))
     mine = [r for r in rows if r["table"] == "aml_ibm.silver.account_ext"]
-    assert [r["member"] for r in mine] == ["'=cmd@aml.local", "analyst1@aml.local"]
-    assert any(r["role"] == "(nobody)" for r in rows)
+    assert [r["email"] for r in mine] == ["'=cmd@aml.local", "analyst1@aml.local"]
+    assert any(r["who"] == "(nobody)" for r in rows)
     assert {r["report_sha256"] for r in rows} == {report.sha256}
 
 
@@ -128,29 +139,42 @@ def test_without_opa_the_report_says_so_and_has_no_rows(classification, live):
     assert report.rows == [] and "opa" in report.error
 
 
-def test_the_real_opa_finds_a_reader_only_through_two_roles(classification, live, real_rego):
+def test_the_real_opa_finds_a_reader_who_needs_two_roles(classification, live, real_rego):
     """auditor1 also holds svc-eval, which the fixed deny labels-read excepts: together they read a label table."""
     data = live.content.to_data()
     data["grants"].append({"role": "auditor", "catalogs": ["aml_labels"], "schema": "ibm", "privileges": ["SELECT"]})
     both = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
     snapshot = Snapshot(7, NOW, {**both.content.roles, "svc-eval": [*both.content.roles["svc-eval"], "auditor1@aml.local"]},
-                        [])
-    full = Tree([{"name": "aml_labels", "comment": "", "schemas": [
-        {"name": "ibm", "comment": "", "tables": [{"name": "txn_label"}]}]}], 0.0)
-    report = review.build(classification, both, snapshot, full, review.OpaReview(*real_rego))
+                        [], MAPS)
+    report = review.build(classification, both, snapshot, LABELS, review.OpaReview(*real_rego))
     readers = next(rs for item, rs, _ in report.rows if item.name == "aml_labels.ibm.txn_label")
-    assert "auditor" not in {r.role for r in readers}      # alone, the fixed deny refuses the auditor
-    assert any("auditor1@aml.local" in r.members for r in readers)
+    auditor = next(r for r in readers if r.members == ["auditor1@aml.local"])
+    assert auditor.source == "groups grp_auditor · roles auditor, svc-eval"
+
+
+def test_the_real_opa_finds_a_reader_through_a_group_grant_and_spares_one_through_a_deny(classification, live, real_rego):
+    data = live.content.to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]})
+    data["denies"] = [{"name": "no-carol-amlgentex", "users": ["carol"], "catalogs": ["aml_amlgentex"], "schema": "*",
+                       "privileges": ["*"]}]
+    by_group = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
+    snapshot = Snapshot(7, NOW, dict(by_group.content.roles), [], MAPS)
+    report = review.build(classification, by_group, snapshot, None, review.OpaReview(*real_rego))
+    readers = {item.name: {r.role for r in rs} for item, rs, _ in report.rows}
+    assert "carol" in readers["aml_ibm.silver.account_ext"]
+    assert "carol" not in readers["aml_amlgentex.silver.account_ext"]
+    carol = next(r for item, rs, _ in report.rows if item.name == "aml_ibm.silver.account_ext" for r in rs if r.role == "carol")
+    assert carol.source == "groups grp_reporting" and carol.grants == ["group grp_reporting: SELECT on aml_ibm · silver"]
 
 
 def test_the_real_opa_lets_only_svc_pipeline_read_bronze_and_no_admin_read_anything(classification, live, real_rego):
     report = review.build(classification, live, None, None, review.OpaReview(*real_rego))
     assert report.error == ""
-    readers = {item.name: {r.role for r in rs} for item, rs, _ in report.rows}
-    bronze = {name: roles for name, roles in readers.items() if ".bronze." in name}
-    assert bronze and all(roles == {"svc-pipeline"} for roles in bronze.values())   # doc 06 s2.3: bronze is sealed
-    assert not any("admin" in roles for roles in readers.values())
-    assert "svc-detect" not in readers["aml_labels.<any schema>.<any table>"]        # T2: detection never sees labels
+    readers = {item.name: {m for r in rs for m in r.members} for item, rs, _ in report.rows}
+    bronze = {name: people for name, people in readers.items() if ".bronze." in name}
+    assert bronze and all(people == {"svc-pipeline@aml.local"} for people in bronze.values())   # doc 06 s2.3
+    assert not any(p.startswith("admin") for people in readers.values() for p in people)
+    assert "svc-detect@aml.local" not in readers["aml_labels.<any schema>.<any table>"]        # T2
 
 
 @pytest.mark.parametrize("moment, label", [(datetime(2026, 12, 25), "2026-Q4"), (datetime(2027, 1, 1), "2027-Q1"),
@@ -174,18 +198,6 @@ def test_a_report_with_a_probe_is_incomplete(classification, live):
     assert review.build(classification, live, None, full, asker).complete
 
 
-def test_people_who_hold_several_roles_are_asked_as_they_are(classification, live):
-    snapshot = Snapshot(7, NOW, {**live.content.roles, "auditor": ["auditor1@aml.local"],
-                                 "svc-eval": ["svc-eval@aml.local", "auditor1@aml.local"]}, [])
-    asker = fake_asker({"aml_labels.ibm.txn_label": [("auditor", "svc-eval")]})
-    full = Tree([{"name": "aml_labels", "comment": "", "schemas": [
-        {"name": "ibm", "comment": "", "tables": [{"name": "txn_label"}]}]}], 0.0)
-    report = review.build(classification, live, snapshot, full, asker)
-    assert ("auditor", "svc-eval") in asker.asked.values()
-    [reader] = next(rs for item, rs, _ in report.rows if item.name == "aml_labels.ibm.txn_label")
-    assert (reader.role, reader.members) == ("auditor + svc-eval", ["auditor1@aml.local"])
-
-
 def test_an_ended_grant_is_not_a_way_in_and_one_that_starts_later_is_listed(classification, live):
     data = live.content.to_data()
     data["grants"] += [{"role": "auditor", "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"],
@@ -193,7 +205,8 @@ def test_an_ended_grant_is_not_a_way_in_and_one_that_starts_later_is_listed(clas
                        {"role": "auditor", "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"],
                         "valid_from": "2099-01-01T00:00:00Z"}]
     dated = Version(3, NOW, "admin2", "dated", 2, policy.parse(data))
-    report = review.build(classification, dated, None, None, fake_asker({"aml_ibm.silver.account_ext": ["auditor"]}))
+    report = review.build(classification, dated, None, None,
+                          fake_asker({"aml_ibm.silver.account_ext": ["auditor1@aml.local"]}))
     _, [reader], upcoming = next(r for r in report.rows if r[0].name == "aml_ibm.silver.account_ext")
     assert not any("2020" in g for g in reader.grants)
     assert upcoming == ["auditor: SELECT on aml_ibm · silver from 2099-01-01T00:00:00Z"]
@@ -205,10 +218,17 @@ def test_the_break_glass_admin_is_in_the_csv_and_in_the_hash(classification, liv
     assert "bootstrap_admin" in named.csv() and named.sha256 != review.build(classification, live, None, None, asker).sha256
 
 
-def test_a_live_version_with_user_or_group_grants_is_not_reported_until_the_review_reads_them(classification, live):
-    """Step B1 of doc 14 s16.7: the review asks the roles only, so a reader through a user or group grant would be missed."""
+def test_a_reader_is_credited_only_with_what_opa_gives_them(classification, live):
+    """Two accounts on one e-mail get no user or group grant (uc.rego); a username equal to its e-mail keeps its own."""
     data = live.content.to_data()
-    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]})
-    both = Version(3, NOW, "admin1@aml.local", "by group", 2, policy.parse(data))
-    report = review.build(classification, both, None, None, fake_asker({}))
-    assert not report.complete and "users or groups" in report.error
+    data["grants"] += [{"users": ["carol@aml.local"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]},
+                       {"groups": ["grp_twins"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]}]
+    both = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
+    maps = {"users": {"carol@aml.local": "carol@aml.local", "twin-a": "twin@aml.local", "twin-b": "twin@aml.local"},
+            "groups": {"grp_twins": ["twin-a", "twin-b"]}}
+    snapshot = Snapshot(7, NOW, dict(both.content.roles), [], maps)
+    asker = fake_asker({"aml_ibm.silver.account_ext": ["carol@aml.local", "twin@aml.local"]})
+    report = review.build(classification, both, snapshot, None, asker)
+    readers = {r.members[0]: r for item, rs, _ in report.rows if item.name == "aml_ibm.silver.account_ext" for r in rs}
+    assert readers["carol@aml.local"].grants == ["user carol@aml.local: SELECT on aml_ibm · silver"]
+    assert readers["twin@aml.local"].grants == [] and readers["twin@aml.local"].via == []

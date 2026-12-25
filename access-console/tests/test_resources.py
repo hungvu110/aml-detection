@@ -134,25 +134,41 @@ def matrix(tmp_path, seed):
     return resources.OpaMatrix(opa, _policy_dir(tmp_path / "policy", seed))
 
 
+MAPS = {"users": {"carol": "carol@aml.local", "admin1": "admin1@aml.local",
+                  "service-account-svc-pipeline": "svc-pipeline@aml.local"},
+        "groups": {"grp_reporting": ["carol"], "grp_admin": ["admin1"]}}
+
+
 def test_the_real_rego_says_who_may_do_what_on_the_labels(matrix, seed):
     data = policy.from_seed(seed).bundle_data()
-    result = resources.effective(matrix, data, seed["roles"], "table", "aml_labels", "ibm", "txn_label")
+    result = resources.effective(matrix, data, seed["roles"], {}, "table", "aml_labels", "ibm", "txn_label")
     rights = {r["role"]: {p for p, ok in r["allowed"].items() if ok} for r in result.roles}
-    assert rights["svc-pipeline"] == {"SELECT", "MODIFY"} and rights["svc-detect"] == set()
-    assert rights["admin"] == {"BROWSE"} and rights["analyst"] == {"SELECT"}
+    assert rights["svc-pipeline@aml.local"] == {"SELECT", "MODIFY"} and rights["svc-detect@aml.local"] == set()
+    assert rights["admin1@aml.local"] == {"BROWSE"} and rights["analyst1@aml.local"] == {"SELECT"}
     assert any(result.roles[0]["allowed"].values()) and not any(result.roles[-1]["allowed"].values())
+
+
+def test_each_row_is_a_person_with_the_rights_of_their_group_grants(matrix, seed):
+    data = policy.from_seed(seed).to_data()
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    served = policy.parse(data).bundle_data(None, MAPS["users"], MAPS["groups"])
+    result = resources.effective(matrix, served, seed["roles"], MAPS, "table", "aml_ibm", "gold", "alert")
+    rows = {r["role"]: r for r in result.roles}
+    assert rows["carol"]["allowed"]["SELECT"] and rows["carol"]["members"] == ["groups grp_reporting"]
+    assert rows["admin1"]["members"] == ["groups grp_admin · roles admin"] and rows["admin1"]["email"] == "admin1@aml.local"
+    assert rows["service-account-svc-pipeline"]["members"] == ["roles svc-pipeline"]
 
 
 def test_a_schema_node_shows_what_its_tables_allow(matrix, seed):
     data = policy.from_seed(seed).bundle_data()
     rights = {r["role"]: r["allowed"] for r in
-              resources.effective(matrix, data, seed["roles"], "schema", "aml_ibm", "bronze").roles}
-    assert rights["svc-pipeline"]["SELECT"] and rights["svc-pipeline"]["MODIFY"]
-    assert not rights["analyst"]["SELECT"]  # the fixed deny bronze
+              resources.effective(matrix, data, seed["roles"], {}, "schema", "aml_ibm", "bronze").roles}
+    assert rights["svc-pipeline@aml.local"]["SELECT"] and rights["svc-pipeline@aml.local"]["MODIFY"]
+    assert not rights["analyst1@aml.local"]["SELECT"]  # the fixed deny bronze
 
 
 def test_without_opa_the_rights_say_so():
-    result = resources.effective(None, {"roles": {}}, {}, "catalog", "aml_ibm")
+    result = resources.effective(None, {"roles": {}}, {}, {}, "catalog", "aml_ibm")
     assert result.error and result.roles == []
 
 
@@ -166,9 +182,9 @@ def page(store, seed, keypair, tmp_path):
     fake = FakeUnityCatalog()
     asked = []
 
-    def matrix(data, level, catalog, schema="", table=""):
+    def matrix(data, people, level, catalog, schema="", table=""):
         asked.append((level, catalog, schema, table))
-        return {"svc-pipeline": {"SELECT", "MODIFY"}, "admin": {"BROWSE"}}
+        return {"svc-pipeline@aml.local": {"SELECT", "MODIFY"}, "admin1@aml.local": {"BROWSE"}}
 
     settings = UiSettings(oidc=Oidc(_test_ui.CONFIG, post_form=kc.post_form, signing_key=lambda token: public),
                           session_key="k" * 32, cookie_secure=False, ask_opa=lambda *a: True,
@@ -186,7 +202,7 @@ def test_an_auditor_sees_the_tree_and_who_may_do_what_on_a_table(page):
     assert home.status_code == 200 and "aml_ibm" in home.text and "3 catalogs" in home.text
     node = client.get("/ui/resources?catalog=aml_labels&schema=ibm&table=txn_label")
     assert node.status_code == 200 and asked == [("table", "aml_labels", "ibm", "txn_label")]
-    assert re.search(r"<b>svc-pipeline</b>.*?✓.*?✓", node.text, re.S)
+    assert re.search(r"svc-pipeline@aml.local</b>.*?✓.*?✓", node.text, re.S)
     assert "Add a policy on this" not in node.text and "/ui/policies/edit" not in node.text  # an auditor reads only
 
 

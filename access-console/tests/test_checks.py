@@ -262,26 +262,109 @@ def test_the_real_opa_catches_a_machine_grant_that_ends_tomorrow(store, live, ma
     assert "the draft refuses it from " in line
 
 
-# --- grants and denies that name Keycloak users or groups (doc 14 s16.7): not checked before step B2, so not applied
+# --- grants and denies that name Keycloak users or groups (doc 14 s16.7)
 
-def test_a_draft_with_a_user_or_group_grant_or_deny_is_blocked_until_the_editor_checks_them(live):
-    grant = {"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
-    draft = add(live, "grants", grant)
-    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right)
-    assert any(b.startswith("users and groups") for b in result.blocked)
-    deny = {"name": "g", "groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
-    draft = policy.parse({**live.to_data(), "denies": [deny]})
-    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right)
-    assert any(b.startswith("users and groups") for b in result.blocked)
+MAPS = {"users": {"admin1": "admin1@aml.local", "carol": "carol@aml.local", "dave": "dave@aml.local",
+                  "service-account-svc-eval": "svc-eval@aml.local"},
+        "groups": {"grp_admin": ["admin1"], "grp_reporting": ["carol", "dave"], "grp_eval": ["service-account-svc-eval"]}}
 
 
-def test_removing_or_changing_a_user_or_group_entry_is_blocked_too(live):
-    grant = {"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
-    deny = {"name": "g", "users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
-    with_both = policy.parse({**live.to_data(), "grants": [*live.to_data()["grants"], grant], "denies": [deny]})
-    without = policy.parse({**with_both.to_data(), "grants": live.to_data()["grants"], "denies": []})
-    result = checks.check_draft(with_both, without, ADMIN, live.roles, all_right)
-    assert any(b.startswith("users and groups") for b in result.blocked)
-    narrowed = policy.parse({**with_both.to_data(), "denies": [{**deny, "users": ["dave"]}]})
-    result = checks.check_draft(with_both, narrowed, ADMIN, live.roles, all_right)
-    assert any(b.startswith("users and groups") for b in result.blocked)
+def _gold(**subjects):
+    return {"catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"], **subjects}
+
+
+def test_a_group_grant_names_who_it_reaches_and_one_to_the_editor_is_a_self_grant(live):
+    draft = add(live, "grants", _gold(groups=["grp_reporting"]))
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right, maps=MAPS)
+    assert result.impact == ["group grp_reporting (2 account(s)) gain SELECT on aml_ibm · gold"] and not result.blocked
+    for subjects in ({"groups": ["grp_admin"]}, {"users": ["admin1"]}):
+        result = checks.check_draft(live, add(live, "grants", _gold(**subjects)), ADMIN, live.roles, all_right, maps=MAPS)
+        assert any(b.startswith("G3 self-grant") for b in result.blocked), subjects
+
+
+def test_a_machine_that_loses_a_user_or_group_grant_needs_the_confirmation(live):
+    for subjects in ({"users": ["service-account-svc-eval"]}, {"groups": ["grp_eval"]}):
+        with_it = add(live, "grants", _gold(**subjects))
+        result = checks.check_draft(with_it, live, ADMIN, live.roles, all_right, maps=MAPS)
+        assert any(c.startswith("G2:") and "loses SELECT" in c for c in result.needs_confirmation), subjects
+    with_people = add(live, "grants", _gold(groups=["grp_reporting"]))
+    assert not checks.check_draft(with_people, live, ADMIN, live.roles, all_right, maps=MAPS).needs_confirmation
+
+
+def test_changing_a_deny_that_names_the_editor_or_excepting_them_is_a_self_grant(live):
+    deny = {"name": "g", "users": ["admin1", "carol"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
+    with_deny = policy.parse({**live.to_data(), "denies": [deny]})
+    narrowed = policy.parse({**live.to_data(), "denies": [{**deny, "users": ["carol"]}]})
+    result = checks.check_draft(with_deny, narrowed, ADMIN, live.roles, all_right, maps=MAPS)
+    assert any("G3 self-grant: the deny g applies to you (admin1)" in b for b in result.blocked)
+    everyone = {**deny, "users": ["*"]}
+    with_star = policy.parse({**live.to_data(), "denies": [everyone]})
+    excepted = policy.parse({**live.to_data(), "denies": [{**everyone, "except_groups": ["grp_admin"]}]})
+    result = checks.check_draft(with_star, excepted, ADMIN, live.roles, all_right, maps=MAPS)
+    assert any("your group grp_admin" in b for b in result.blocked)
+    other = policy.parse({**live.to_data(), "denies": [{**everyone, "except_groups": ["grp_reporting"]}]})
+    assert not checks.check_draft(with_star, other, ADMIN, live.roles, all_right, maps=MAPS).blocked
+
+
+def test_the_golden_identities_are_the_users_and_groups_of_the_realm_file():
+    realm = json.loads((REPO / "deploy" / "helm" / "keycloak" / "files" / "aml-realm.json").read_text())
+    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())["golden_identities"]
+    users = {u["username"]: u["email"].lower() for u in realm["users"] if u.get("email") and u.get("enabled", True)}
+    groups = {g["name"]: sorted(u["username"] for u in realm["users"] if f"/{g['name']}" in u.get("groups", []))
+              for g in realm["groups"]}
+    assert known["users"] == users and known["groups"] == groups
+
+
+def test_every_role_grant_moved_to_its_group_or_service_account_keeps_every_golden_answer(live, real_golden):
+    """What step B2 will apply: role X of group grp_X becomes the group, svc-X becomes the user of its client's account."""
+    sources = policy.default_role_sources(live.roles)
+    data = live.to_data()
+
+    def moved(entry):
+        source = sources[entry.pop("role")]
+        return {**entry, **({"groups": [source.group]} if source.group else {"users": [f"service-account-{source.client}"]})}
+
+    data["grants"] = [moved(dict(g)) for g in data["grants"]]
+    data["location_grants"] = [moved(dict(g)) for g in data["location_grants"]]
+    total, wrong = real_golden(policy.parse(data).bundle_data())
+    assert total >= 30 and wrong == []
+
+
+def test_renaming_a_deny_to_except_the_editor_is_a_self_grant(live):
+    deny = {"name": "d", "users": ["*"], "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]}
+    with_deny = policy.parse({**live.to_data(), "denies": [deny]})
+    for exception in ({"except_groups": ["grp_admin"]}, {"except_users": ["admin1"]}):
+        renamed = policy.parse({**live.to_data(), "denies": [{**deny, "name": "d2", **exception}]})
+        result = checks.check_draft(with_deny, renamed, ADMIN, live.roles, all_right, maps=MAPS)
+        assert any(b.startswith("G3 self-grant") for b in result.blocked), exception
+
+
+def test_a_user_or_group_change_is_blocked_when_the_console_cannot_tell_who_the_editor_is(live):
+    draft = add(live, "grants", _gold(users=["admin1"]))
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right, maps={"users": {}, "groups": {}})
+    assert any("cannot tell who you are in Keycloak" in b for b in result.blocked)
+    with_group = add(live, "grants", _gold(groups=["grp_eval"]))
+    result = checks.check_draft(with_group, live, ADMIN, live.roles, all_right, maps={"users": {}, "groups": {}})
+    assert any(c.startswith("G2:") for c in result.needs_confirmation)
+
+
+def test_a_user_or_group_that_the_golden_questions_do_not_know_is_named(live):
+    class Golden:
+        identities = {"users": {"admin1": "admin1@aml.local"}, "groups": {"grp_admin": ["admin1"]}}
+
+        def __call__(self, data):
+            return 38, []
+
+    draft = add(live, "grants", _gold(groups=["grp_new"], users=["admin1"]))
+    result = checks.check_draft(live, draft, "admin2@aml.local", live.roles, Golden(), maps=MAPS)
+    assert any(w.startswith("G1 cannot test") and "group grp_new" in w and "admin1" not in w for w in result.warnings)
+
+
+def test_without_the_golden_identities_g1_does_not_run(tmp_path, seed):
+    opa = os.environ.get("ACCESS_CONSOLE_TEST_OPA") or shutil.which("opa") or "opa"
+    golden_dir = tmp_path / "golden"
+    golden_dir.mkdir()
+    shutil.copy(OPA_CHART / "tests" / "golden.json", golden_dir)
+    shutil.copy(OPA_CHART / "tests" / "golden_test.rego", golden_dir)
+    with pytest.raises(checks.GoldenUnavailable, match="golden_identities"):
+        checks.OpaGolden(opa, tmp_path, golden_dir)(policy.from_seed(seed).bundle_data())

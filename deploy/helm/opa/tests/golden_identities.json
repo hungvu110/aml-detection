@@ -1,0 +1,48 @@
+{
+ "golden_identities": {
+  "_comment": "The Keycloak users and groups of the realm aml (deploy/helm/keycloak/files/aml-realm.json) that guard G1 gives the golden questions as data.users and data.groups (doc 14 s16.7); access-console/tests/test_checks.py keeps them equal to the realm file. Nested under golden_identities, so that opa test does not load them as data.users and data.groups.",
+  "users": {
+   "admin1": "admin1@aml.local",
+   "admin2": "admin2@aml.local",
+   "analyst1": "analyst1@aml.local",
+   "analyst2": "analyst2@aml.local",
+   "auditor1": "auditor1@aml.local",
+   "investigator1": "investigator1@aml.local",
+   "investigator2": "investigator2@aml.local",
+   "mlro1": "mlro1@aml.local",
+   "service-account-svc-case": "svc-case@aml.local",
+   "service-account-svc-detect": "svc-detect@aml.local",
+   "service-account-svc-eval": "svc-eval@aml.local",
+   "service-account-svc-history": "svc-history@aml.local",
+   "service-account-svc-metadata": "svc-metadata@aml.local",
+   "service-account-svc-mlops": "svc-mlops@aml.local",
+   "service-account-svc-pipeline": "svc-pipeline@aml.local",
+   "service-account-svc-schema": "svc-schema@aml.local",
+   "service-account-svc-screen": "svc-screen@aml.local",
+   "validator1": "validator1@aml.local"
+  },
+  "groups": {
+   "grp_admin": [
+    "admin1",
+    "admin2"
+   ],
+   "grp_analyst": [
+    "analyst1",
+    "analyst2"
+   ],
+   "grp_auditor": [
+    "auditor1"
+   ],
+   "grp_investigator": [
+    "investigator1",
+    "investigator2"
+   ],
+   "grp_mlro": [
+    "mlro1"
+   ],
+   "grp_validator": [
+    "validator1"
+   ]
+  }
+ }
+}

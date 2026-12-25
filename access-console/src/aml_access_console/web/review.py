@@ -7,8 +7,9 @@ GET  /ui/review.csv      the same, one line per member, for the audit file.
 POST /ui/review/sign     the MLRO signs the report shown (bound to its hash): a `review` event, append-only like the others,
                          that keeps the rows signed.
 
-Who may read is asked for each role alone, and for each set of roles that a real person holds (their rights add up, and a
-deny may except one of them). Who signs: a member of grp_mlro who is not in grp_admin (the people who change the rights do not
+Who may read is asked for each real person, as OPA would answer them: every e-mail of the Keycloak users and of the members
+of the roles, with the roles, users and groups of the last snapshot (doc 14 s16.7). So a grant to a role, to a user or to a
+group, a deny and its exceptions all count as they do for Unity Catalog. Who signs: a member of grp_mlro who is not in grp_admin (the people who change the rights do not
 certify them). grp_mlro sees only these pages (web/ui.py). The tables come from Unity Catalog's tree (read as the lookup
 identity). When it cannot be read, "every table" of an entry is asked as one probe, which can miss a reader whose grant names
 one schema: the report is shown, marked incomplete, and cannot be signed.
@@ -30,10 +31,11 @@ from typing import Callable
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from aml_access_console.policy import names_users_or_groups
+from aml_access_console.policy import who
 from aml_access_console.web.checks import membership_roles
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
-from aml_access_console.web.resources import ANY_TABLE, covering, node_resource, read_fixed_denies
+from aml_access_console.web.resources import (ANY_TABLE, covering, identify, node_resource, people, read_fixed_denies,
+                                              via)
 
 log = logging.getLogger("aml_access_console")
 CLASSIFICATION = Path(__file__).resolve().parents[1] / "classification.json"
@@ -45,7 +47,7 @@ import rego.v1
 
 import data.aml.uc
 
-# For each asked table (by its index): the principals of data.review.principals that may SELECT it.
+# For each asked table (by its index): the people (e-mails) of data.review.principals that may SELECT it.
 readers[i] := {p |
 	some p in data.review.principals
 	uc.decision.allow with input as {"principal": {"id": "r", "email": p}, "privilege": "SELECT", "resource": q}
@@ -77,10 +79,11 @@ class Classified:
 
 @dataclass
 class Reader:
-    role: str                   # one role, or "auditor + svc-eval" when only that set of roles reads
-    source: str                 # "group grp_analyst", "client svc-detect", "members written in the policy", ...
-    members: list[str]
-    grants: list[str]           # the grants active now that give SELECT here, in words
+    role: str                   # who: the Keycloak username, or the e-mail when Keycloak has no one account for it
+    source: str                 # their Keycloak groups and their roles: "groups grp_analyst · roles analyst"
+    members: list[str]          # their e-mail (one)
+    grants: list[str]           # the grants active now that give them SELECT here, in words
+    via: list[str] = field(default_factory=list)   # "group grp_analyst", "role analyst": the chips of the summary
 
 
 @dataclass
@@ -104,9 +107,9 @@ class Report:
         out = {}
         for level in self.levels:
             rows = [(item, readers) for item, readers, _ in self.rows if item.level == level]
-            roles = sorted({r.role for _, readers in rows for r in readers})
+            via = sorted({v for _, readers in rows for r in readers for v in r.via})
             people = sorted({m for _, readers in rows for r in readers for m in r.members})
-            out[level] = {"tables": len(rows), "roles": roles, "people": people}
+            out[level] = {"tables": len(rows), "via": via, "people": people}
         return out
 
     def signed_rows(self) -> list:
@@ -126,7 +129,7 @@ class Report:
         out = io.StringIO()
         writer = csv.writer(out)
         sha, at = self.sha256, self.generated_at.isoformat()
-        writer.writerow(["level", "table", "columns", "role", "keycloak_source", "member", "through", "starts_later",
+        writer.writerow(["level", "table", "columns", "who", "groups_and_roles", "email", "through", "starts_later",
                          "exact", "live_version", "identity_snapshot", "report_sha256", "generated_at"])
 
         def line(*values) -> None:
@@ -174,44 +177,37 @@ def expand(classification: dict, tree) -> list[Classified]:
     return items
 
 
-def principals(roles: list[str], members: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
-    """The principals to ask: one per role alone, and one per set of two or more roles that a real person holds."""
-    asked = {f"{role}@review.invalid": (role,) for role in roles}
-    held: dict[str, set[str]] = {}
-    for role, people in members.items():
-        for person in people:
-            held.setdefault(person, set()).add(role)
-    for n, combo in enumerate(sorted({tuple(sorted(r)) for r in held.values() if len(r) > 1})):
-        asked[f"combo-{n}@review.invalid"] = combo
-    return asked
-
-
 class OpaReview:
-    """Who may SELECT each table, asked of the real Rego (uc.rego and bootstrap.json of the ConfigMap opa-policy):
-    returns, for each table, the role sets (of `asked`) whose principal may read it."""
+    """Who may SELECT each table, asked of the real Rego (uc.rego and bootstrap.json of the ConfigMap opa-policy) with the
+    real data: returns, for each table, the e-mails (of `asked`) that may read it."""
 
     def __init__(self, opa: str, rego_dir: Path, timeout: float = 15) -> None:
         self.opa, self.rego_dir, self.timeout = opa, rego_dir, timeout
 
-    def __call__(self, bundle_data: dict, items: list[Classified], asked: dict[str, tuple[str, ...]]) -> list[set[tuple]]:
-        roles: dict[str, list[str]] = {role: [] for role in bundle_data["roles"]}
-        for principal, combo in asked.items():
-            for role in combo:
-                roles.setdefault(role, []).append(principal)
-        data = {**bundle_data, "roles": roles}
+    def __call__(self, bundle_data: dict, items: list[Classified], asked: list[str]) -> list[set[str]]:
         tables = [node_resource(i.catalog, i.schema, i.table) for i in items]
         files = {"uc.rego": self.rego_dir / "uc.rego", "bootstrap.json": self.rego_dir / "bootstrap.json",
-                 "review.rego": REVIEW_REGO, "data.json": json.dumps(data),
+                 "review.rego": REVIEW_REGO, "data.json": json.dumps(bundle_data),
                  "tables.json": json.dumps({"review": {"tables": tables, "principals": sorted(asked)}})}
         answer = evaluate(self.opa, files, "data.aml.review.readers", self.timeout) or {}
-        return [{asked[p] for p in answer.get(str(i), answer.get(i, []))} for i in range(len(items))]
+        return [set(answer.get(str(i), answer.get(i, []))) for i in range(len(items))]
 
 
-def _source(content, role: str) -> str:
-    source = (content.role_sources or {}).get(role)
-    if source is None:
-        return "members written in the policy"
-    return f"group {source.group}" if source.group else f"client {source.client}"
+def _reader(email: str, members: dict[str, list[str]], maps: dict, grants: list[dict], now: datetime) -> Reader:
+    """One person who reads: their username, Keycloak groups and roles, and the grants active now that let them in."""
+    name, names, groups, roles = identify(email, members, maps)
+    chips = [f"group {g}" for g in groups] + [f"role {r}" for r in roles]
+
+    def active(g: dict) -> bool:
+        return (not g.get("valid_from") or _instant(g["valid_from"]) <= now) and \
+            (not g.get("valid_until") or now < _instant(g["valid_until"]))
+
+    def names_them(g: dict) -> bool:
+        return g.get("role") in roles or bool(set(g.get("users", [])) & set(names)) or \
+            bool(set(g.get("groups", [])) & set(groups))
+
+    through = [_grant_words(g) for g in grants if names_them(g) and active(g)]
+    return Reader(name, via(groups, roles), [email], through, chips)
 
 
 def _instant(value: str) -> datetime:
@@ -221,7 +217,7 @@ def _instant(value: str) -> datetime:
 def _grant_words(g: dict) -> str:
     dates = (f" from {g['valid_from']}" if g.get("valid_from") else "") + \
         (f" until {g['valid_until']}" if g.get("valid_until") else "")
-    return f"{g['role']}: SELECT on {', '.join(g['catalogs'])} · {g['schema']}{dates}"
+    return f"{who(g)}: SELECT on {', '.join(g['catalogs'])} · {g['schema']}{dates}"
 
 
 def _selecting(data: dict, item: Classified) -> list[dict]:
@@ -229,47 +225,26 @@ def _selecting(data: dict, item: Classified) -> list[dict]:
     return [g for g in covering(data, [], item.catalog, schema)["grants"] if "SELECT" in g["privileges"]]
 
 
-def _through(grants: list[dict], roles: tuple[str, ...], now: datetime) -> list[str]:
-    def active(g: dict) -> bool:
-        return (not g.get("valid_from") or _instant(g["valid_from"]) <= now) and \
-            (not g.get("valid_until") or now < _instant(g["valid_until"]))
-
-    words = [_grant_words(g) for g in grants if g["role"] in roles and active(g)]
-    return [w.split(": ", 1)[1] for w in words] if len(roles) == 1 else words
-
-
 def build(classification: dict, live, snapshot, tree, asker: Callable | None, bootstrap_admin: str = "",
           now: datetime | None = None) -> Report:
     now = now or datetime.now(timezone.utc)
-    data = live.content.bundle_data()
     members = membership_roles(live.content, snapshot.membership if snapshot and live.content.role_sources else {})
+    maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
+    data = live.content.bundle_data(members, maps["users"], maps["groups"])   # what OPA serves now
     items = expand(classification, tree)
     report = Report([], classification["levels"], classification.get("outside_unity_catalog", []), live.version,
-                    snapshot.seq if snapshot and live.content.role_sources else None,
-                    getattr(tree, "source", "none"), bootstrap_admin, generated_at=now)
+                    snapshot.seq if snapshot else None, getattr(tree, "source", "none"), bootstrap_admin, generated_at=now)
     if asker is None:
         report.error = "the review needs the opa binary, which is not configured"
         return report
-    if any(names_users_or_groups(e) for kind in ("grants", "location_grants", "denies") for e in data[kind]):
-        # Step B1 of doc 14 s16.7: the readers are asked role by role, so one through a user or group grant would be missed.
-        report.error = ("the live version has grants or denies that name Keycloak users or groups, which this review does not"
-                        " read yet (doc 14 s16.7, step B2): it cannot be signed")
-        return report
-    asked = principals(sorted(data["roles"]), members)
     try:
-        readers = asker(data, items, asked)
+        readers = asker(data, items, people(members, maps))
     except OpaUnavailable as error:
         report.error = f"OPA could not be asked: {error}"
         return report
-    for item, combos in zip(items, readers):
+    for item, emails in zip(items, readers):
         grants = _selecting(data, item)
-        rows = [Reader(role, _source(live.content, role), members.get(role, []), _through(grants, (role,), now))
-                for (role,) in sorted(c for c in combos if len(c) == 1)]
-        alone = {r.role for r in rows}
-        for combo in sorted(c for c in combos if len(c) > 1 and not set(c) & alone):
-            people = sorted(set.intersection(*(set(members.get(role, [])) for role in combo)))
-            rows.append(Reader(" + ".join(combo), "people who hold all these roles", people,
-                               _through(grants, combo, now)))
+        rows = [_reader(email, members, maps, grants, now) for email in sorted(emails)]
         upcoming = [_grant_words(g) for g in grants if g.get("valid_from") and _instant(g["valid_from"]) > now]
         report.rows.append((item, rows, upcoming))
     return report
@@ -291,7 +266,7 @@ def mount_review(app: FastAPI, store, settings, render, signed_in) -> None:
         live = store.live()
         if live is None:
             return None
-        snapshot = store.latest_snapshot() if live.content.role_sources else None
+        snapshot = store.latest_snapshot()
         data = live.content.bundle_data()
         fixed = read_fixed_denies(settings.policy_dir) if settings.policy_dir else []
         tree = settings.tree.get({**data, "fixed_denies": fixed})
@@ -347,7 +322,7 @@ def mount_review(app: FastAPI, store, settings, render, signed_in) -> None:
         if not hmac.compare_digest(report_sha, current.sha256):
             return page(request, user, "The rights changed after this page was shown: read the report again, then sign.",
                         status_code=409)
-        summary = {level: {"tables": s["tables"], "roles": s["roles"], "people": len(s["people"])}
+        summary = {level: {"tables": s["tables"], "via": s["via"], "people": len(s["people"])}
                    for level, s in current.summary().items()}
         detail = {"quarter": quarter(datetime.now(timezone.utc)), "report_sha256": current.sha256,
                   "snapshot": current.snapshot, "summary": summary, "note": note.strip()[:500],

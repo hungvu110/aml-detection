@@ -178,23 +178,41 @@ import rego.v1
 
 import data.aml.uc
 
-# For each role: the privileges that a principal holding only that role gets on each asked resource.
-allowed[role] := {question.key: privileges |
+# For each person (an e-mail of data.matrix.principals): the privileges they get on each asked resource.
+allowed[person] := {question.key: privileges |
 	some question in data.matrix.questions
 	privileges := {p |
 		some p in question.privileges
-		uc.decision.allow with input as {
-			"principal": {"id": "m", "email": sprintf("%s@matrix.invalid", [role])},
-			"privilege": p, "resource": question.resource,
-		}
+		uc.decision.allow with input as {"principal": {"id": "m", "email": person}, "privilege": p, "resource": question.resource}
 	}
-} if some role, _ in data.roles
+} if some person in data.matrix.principals
 """
+
+
+def people(members: dict[str, list[str]], maps: dict) -> list[str]:
+    """Everyone OPA could be asked about: the e-mails of the Keycloak users and of the members of the roles (doc 14 s16.7).
+    As written: uc.rego compares the members of a role with their case, and the maps hold lower case already."""
+    return sorted({e for ms in members.values() for e in ms} | set(maps.get("users", {}).values()))
+
+
+def identify(email: str, members: dict[str, list[str]], maps: dict) -> tuple[str, list[str], list[str], list[str]]:
+    """Who an e-mail is: (their username, or the e-mail when Keycloak has no one account for it; that one username, or none;
+    its groups; the roles). As in uc.rego, user and group rights go to one account only: two accounts on one e-mail have none."""
+    names = sorted(u for u, e in maps.get("users", {}).items() if e == email.lower())
+    one = names if len(names) == 1 else []
+    groups = sorted(g for g, users in maps.get("groups", {}).items() if set(users) & set(one))
+    roles = sorted(r for r, ms in members.items() if email in ms)
+    return (one[0] if one else email), one, groups, roles
+
+
+def via(groups: list[str], roles: list[str]) -> str:
+    return " · ".join(filter(None, [f"groups {', '.join(groups)}" if groups else "",
+                                    f"roles {', '.join(roles)}" if roles else ""])) or "no group nor role"
 
 
 @dataclass
 class Effective:
-    roles: list[dict] = field(default_factory=list)   # [{role, members, allowed: {privilege: bool}}]
+    roles: list[dict] = field(default_factory=list)   # one per person: [{role: who, members: [via], email, allowed}]
     privileges: list[str] = field(default_factory=list)
     error: str = ""
 
@@ -205,38 +223,40 @@ class OpaMatrix:
     def __init__(self, opa: str, rego_dir: Path, timeout: float = 15) -> None:
         self.opa, self.rego_dir, self.timeout = opa, rego_dir, timeout
 
-    def __call__(self, bundle_data: dict, level: str, catalog: str, schema: str = "", table: str = "") -> dict[str, set]:
+    def __call__(self, bundle_data: dict, asked: list[str], level: str, catalog: str, schema: str = "",
+                 table: str = "") -> dict[str, set]:
         privileges = PRIVILEGES[level]
         questions = [{"key": "node", "resource": node_resource(catalog, schema, table),
                       "privileges": [p for p in privileges if level != "schema" or p not in ("SELECT", "MODIFY")]}]
         if level == "schema":  # what the tables of the schema allow
             questions.append({"key": "tables", "resource": node_resource(catalog, schema, ANY_TABLE),
                               "privileges": ["SELECT", "MODIFY"]})
-        # One principal per role, holding that role only: the roles of real users add up, as in OPA.
-        data = {**bundle_data, "roles": {role: [f"{role}@matrix.invalid"] for role in bundle_data["roles"]}}
+        # Each real person with the real data: roles, users and groups add up and the denies apply, as in OPA.
         files = {"uc.rego": self.rego_dir / "uc.rego", "bootstrap.json": self.rego_dir / "bootstrap.json",
-                 "matrix.rego": MATRIX_REGO, "data.json": json.dumps(data),
-                 "questions.json": json.dumps({"matrix": {"questions": questions}})}
+                 "matrix.rego": MATRIX_REGO, "data.json": json.dumps(bundle_data),
+                 "questions.json": json.dumps({"matrix": {"questions": questions, "principals": sorted(asked)}})}
         answer = evaluate(self.opa, files, "data.aml.matrix.allowed", self.timeout) or {}
-        return {role: set(by_key.get("node", [])) | set(by_key.get("tables", [])) for role, by_key in answer.items()}
+        return {person: set(by_key.get("node", [])) | set(by_key.get("tables", [])) for person, by_key in answer.items()}
 
 
 def effective(matrix: Callable[..., dict[str, set]] | None, bundle_data: dict, members: dict[str, list[str]],
-              level: str, catalog: str, schema: str = "", table: str = "") -> Effective:
+              maps: dict, level: str, catalog: str, schema: str = "", table: str = "") -> Effective:
     result = Effective(privileges=PRIVILEGES[level])
     if matrix is None:
         result.error = "the effective rights need the opa binary, which is not configured"
         return result
+    asked = people(members, maps)
     try:
-        allowed = matrix(bundle_data, level, catalog, schema, table)
+        allowed = matrix(bundle_data, asked, level, catalog, schema, table)
     except OpaUnavailable as error:
         result.error = f"OPA could not be asked: {error}"
         return result
-    for role in sorted(bundle_data["roles"]):
-        got = allowed.get(role, set())
-        result.roles.append({"role": role, "members": members.get(role, []),
+    for email in asked:
+        got = allowed.get(email, set())
+        name, _, groups, roles = identify(email, members, maps)
+        result.roles.append({"role": name, "members": [via(groups, roles)], "email": email,
                              "allowed": {p: p in got for p in result.privileges}})
-    # Roles with a right first, as Ranger lists who has access before who has none.
+    # People with a right first, as Ranger lists who has access before who has none.
     result.roles.sort(key=lambda r: (not any(r["allowed"].values()), r["role"]))
     return result
 
