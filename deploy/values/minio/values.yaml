@@ -144,6 +144,13 @@ customCommands:
   # in GOVERNANCE mode (the owner's choice, 25 Dec 2026): nobody can change or delete it before then, except an identity
   # allowed s3:BypassGovernanceRetention (root only; no policy below allows it). Idempotent: it sets the same rule again.
   - command: "retention set --default governance 5y myminio/aml-audit"
+  # The user access-sync is gone (25 Dec 2026): the access_sync DAG it was made for was never written, the console and this
+  # chart took its work, and its MinIO admin rights could have given it the bypass of the lock above. The chart only creates
+  # and updates users, so it is removed here. Idempotent: once the user is gone its remove fails and "|| true" ignores that;
+  # removing a policy that is gone succeeds. The second has no "|| true" on purpose: if the user could not be removed, its
+  # policy is still attached, the remove fails, the job fails, and the sync shows it instead of leaving the admin rights.
+  - command: "admin user remove myminio access-sync || true"
+  - command: "admin policy remove myminio access-sync"
 
 # Machine identities. Humans have no MinIO key (doc 06 T16). Secret keys live in Secret `minio-users`.
 users:
@@ -157,7 +164,6 @@ users:
   - { accessKey: svc-history,  existingSecret: minio-users, existingSecretKey: svc-history,  policy: svc-history }
   - { accessKey: mlflow-server, existingSecret: minio-users, existingSecretKey: mlflow-server, policy: mlflow-server }
   - { accessKey: validator-app, existingSecret: minio-users, existingSecretKey: validator-app, policy: validator-app }
-  - { accessKey: access-sync,  existingSecret: minio-users, existingSecretKey: access-sync,  policy: access-sync }
   - { accessKey: svc-uc,       existingSecret: minio-users, existingSecretKey: svc-uc,       policy: svc-uc }
   - { accessKey: svc-schema,   existingSecret: minio-users, existingSecretKey: svc-schema,   policy: svc-schema }
   - { accessKey: access-console, existingSecret: minio-users, existingSecretKey: access-console, policy: access-console }
@@ -274,10 +280,3 @@ policies:
       - { actions: [s3:GetObject, s3:GetObjectVersion, s3:PutObject], resources: [arn:aws:s3:::aml-evidence/*] }
       - { effect: Deny, actions: [s3:DeleteObject, s3:DeleteObjectVersion], resources: [arn:aws:s3:::aml-evidence/*] }
 
-  - name: access-sync           # DAG that applies policy.yaml: IAM rights plus aml-config, no data buckets
-    statements:
-      - { actions: *list_bucket, resources: [arn:aws:s3:::aml-config] }
-      - { actions: *rw, resources: [arn:aws:s3:::aml-config/*] }
-      - actions: [admin:CreateUser, admin:DeleteUser, admin:EnableUser, admin:DisableUser, admin:GetUser, admin:ListUsers,
-                  admin:CreatePolicy, admin:DeletePolicy, admin:GetPolicy, admin:ListUserPolicies,
-                  admin:AttachUserOrGroupPolicy]

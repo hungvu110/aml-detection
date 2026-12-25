@@ -126,7 +126,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 | `aml_weekly` | Tuần | UC6, tải OpenSanctions và sàng lọc lại toàn bộ, OPTIMIZE và VACUUM |
 | `model_train_submit` | Tháng hoặc tay | Train, gate tự động, nộp (tài liệu 07) |
 | `model_promote` | Khi có bản `VALIDATED` | Kích hoạt alias `champion` |
-| `access_sync` | Khi `policy.yaml` đổi, và hằng ngày | Sinh và kiểm lệch cấu hình quyền (tài liệu 06) |
+| `access_sync` | (dự định, chưa bao giờ được viết) | Lẽ ra sinh và kiểm lệch cấu hình quyền; AML Access Console (tài liệu 14) và các chart trong Git làm thay |
 | `metadata_sync` (mới) | Ngày | Đẩy metadata UC OSS, owner, tag vào DataHub (mục 8) |
 
 `max_active_runs=1` không chỉ để tiết kiệm RAM: cửa sổ 30 ngày của ngày D cần partition D−1 đã xong, nên các ngày phải chạy tuần tự.
@@ -297,7 +297,7 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 | `aml-bronze` | Schema `bronze` của hai catalog nguồn | `svc-pipeline` |
 | `aml-lake` | `silver`, `features`, `gold`, `ml`, `aml_analysis` | Theo ma trận tài liệu 06 |
 | `aml-labels` | `aml_labels.*`, gồm holdout 8 tuần | `svc-pipeline`; đọc: đo lường, huấn luyện, validator |
-| `aml-config` | `aml_shared.*` | `access_sync` sau khi pull request được duyệt |
+| `aml-config` | `aml_shared.*` | chưa có (`access_sync` dự định chưa bao giờ được viết; user MinIO của nó đã bị gỡ ngày 25/12/2026) |
 | `aml-audit` | Nhật ký truy cập, object lock | Các nguồn nhật ký |
 | `aml-mlflow` (mới) | Artifact MLflow | `svc-mlops`, `analyst` (dev) |
 | `aml-evidence` (mới) | Báo cáo kiểm định, bật versioning (tài liệu 07) | `validator` |
@@ -374,7 +374,7 @@ Ranh giới cần giữ: MLflow là **nơi lưu** mô hình và alias; **trạng
 | Quyết định dữ liệu | OPA | Bảng, cột, dòng, che cột; một nguồn cho cả UC và extension Spark |
 | Rào cứng | Policy MinIO, Postgres RLS | Danh tính máy chạm bucket nào; ai thấy case nào, bốn mắt |
 | Ứng dụng | Airflow, MLflow, Superset, DataHub, Spark History Server (sau proxy đăng nhập) | Quyền lấy từ nhóm Keycloak |
-| Nguồn sự thật | `policy.yaml` trong Git → DAG `access_sync` | Sinh cấu hình cho tất cả, phát hiện lệch |
+| Nguồn sự thật | Dự định: `policy.yaml` trong Git → DAG `access_sync`. Đã xây: grant của OPA trong AML Access Console (phiên bản, audit), còn Keycloak, MinIO và Postgres từ các chart trong Git (tài liệu 14) | Kiểm lệch của console là kiểm thử T17 của tài liệu 06 |
 
 Việc module mới cần thêm vào `policy.yaml`:
 

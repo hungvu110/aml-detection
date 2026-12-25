@@ -6,6 +6,7 @@
   3. the console's exporter writes its three streams with that user
   4. that user cannot read, list or delete what it wrote, nor write elsewhere; every object is locked in GOVERNANCE for about
      5 years; root cannot delete a locked version without bypassing governance, and can with it (GOVERNANCE, not COMPLIANCE)
+  5. the chart's customCommands that remove a retired user (access-sync) remove it and its policy, and run again harmlessly
 
 Needs docker and the console installed (uv run --package aml-access-console). Run from the repo root:
 python access-console/e2e/audit_e2e.py
@@ -79,6 +80,17 @@ class Store:
         self.exports.append((stream, first, last, rows, path, sha256))
 
 
+def removal_commands(values: dict) -> list[str]:
+    """The customCommands that take away a retired user and its policy, as the chart's job runs them."""
+    return [c["command"] for c in values["customCommands"] if c["command"].startswith(("admin user remove", "admin policy remove"))]
+
+
+def run_mc(command: str, root_user: str, root_password: str) -> None:
+    """One customCommand in the MinIO container, as the chart's job runs it (runCommand ... || true): mc of the same image."""
+    subprocess.run(["docker", "exec", "-e", f"MC_HOST_myminio=http://{root_user}:{root_password}@127.0.0.1:9000",
+                    "minio-audit-e2e", "sh", "-c", f"mc {command}"], check=True, capture_output=True)
+
+
 def denied(action) -> bool:
     try:
         action()
@@ -149,6 +161,22 @@ def main() -> int:
                                headers={"x-amz-bypass-governance-retention": "true"})
         if bypass.status != 204:
             failures.append(f"root could not delete with the governance bypass: {bypass.status}")
+        retired = removal_commands(values)
+        if len(retired) != 2:
+            failures.append(f"the chart's customCommands should remove the user access-sync and its policy: {retired}")
+        if retired:
+            admin.policy_add("access-sync", policy={"Version": "2012-10-17", "Statement": [
+                {"Effect": "Allow", "Action": ["admin:CreatePolicy", "admin:AttachUserOrGroupPolicy"]}]})   # as it was
+            admin.user_add("access-sync", secrets.token_hex(16))
+            admin.attach_policy(["access-sync"], user="access-sync")
+            if "access-sync" not in json.loads(admin.user_list()):
+                failures.append("the e2e could not make the user access-sync to remove")
+            for _ in range(2):                         # the job runs at every sync: the second time there is nothing left
+                for command in retired:
+                    run_mc(command, root_user, root_password)
+            if "access-sync" in json.loads(admin.user_list()) or "access-sync" in json.loads(admin.policy_list()):
+                failures.append("the chart's customCommands did not remove the user access-sync and its policy")
+            print(f"retired user: {len(retired)} customCommands removed access-sync and its policy, and ran again cleanly")
         print(f"aml-audit: {copied} rows in {len(store.exports)} objects; {mode} until {retention.retain_until_date:%Y-%m-%d};"
               f" the writer is refused {len(checks)} other actions; root deletes only with the bypass")
     finally:

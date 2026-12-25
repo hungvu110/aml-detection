@@ -126,7 +126,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 | `aml_weekly` | Weekly | UC6, OpenSanctions download and full re-screening, OPTIMIZE and VACUUM |
 | `model_train_submit` | Monthly or manual | Train, automatic gate, submit (document 07) |
 | `model_promote` | When a `VALIDATED` version appears | Sets the `champion` alias |
-| `access_sync` | When `policy.yaml` changes, and daily | Generates access config and checks drift (document 06) |
+| `access_sync` | (planned, never written) | Was to generate access config and check drift; the AML Access Console (document 14) and the charts in Git do it instead |
 | `metadata_sync` (new) | Daily | Pushes UC OSS metadata, owners and tags into DataHub (section 8) |
 
 `max_active_runs=1` is not only about saving RAM: day D's 30-day window needs partition D−1 to be finished, so days must run in order.
@@ -297,7 +297,7 @@ The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 
 | `aml-bronze` | The `bronze` schema of both source catalogs | `svc-pipeline` |
 | `aml-lake` | `silver`, `features`, `gold`, `ml`, `aml_analysis` | Per the matrix in document 06 |
 | `aml-labels` | `aml_labels.*`, including the 8-week holdout | `svc-pipeline`; readers: measurement, training, validator |
-| `aml-config` | `aml_shared.*` | `access_sync` after a pull request is approved |
+| `aml-config` | `aml_shared.*` | none yet (the planned `access_sync` was never written; its MinIO user was removed on 25 Dec 2026) |
 | `aml-audit` | Access logs, object lock | The log sources |
 | `aml-mlflow` (new) | MLflow artifacts | `svc-mlops`, `analyst` (dev) |
 | `aml-evidence` (new) | Validation reports, versioning on (document 07) | `validator` |
@@ -374,7 +374,7 @@ Fully designed in documents 06 and 07. This section only summarises it and lists
 | Data decisions | OPA | Tables, columns, rows, masks; one source for both UC and the Spark extension |
 | Hard barriers | MinIO policies, Postgres RLS | Which buckets a machine identity can touch; who sees which case, four eyes |
 | Applications | Airflow, MLflow, Superset, DataHub, Spark History Server (behind a login proxy) | Rights taken from Keycloak groups |
-| Source of truth | `policy.yaml` in Git → DAG `access_sync` | Generates config for all of the above, detects drift |
+| Source of truth | Planned: `policy.yaml` in Git → DAG `access_sync`. Built: OPA's grants in the AML Access Console (versions, audit), and Keycloak, MinIO and Postgres from the charts in Git (document 14) | The console's drift check is test T17 of document 06 |
 
 What the new modules add to `policy.yaml`:
 
