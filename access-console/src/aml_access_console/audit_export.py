@@ -46,21 +46,33 @@ class ArchiveWriter(Protocol):
     def check_lock(self) -> None: ...
 
 
+class NotConfigured(Exception):
+    """The MinIO user has no key yet: nothing is written."""
+
+
 class NotLocked(Exception):
     """The bucket has no default retention of at least MIN_YEARS: nothing is written."""
 
 
 class MinioWriter:
-    """Puts objects into the bucket with the console's own MinIO user (PutObject on its prefix only)."""
+    """Puts objects into the bucket with the console's own MinIO user (PutObject on its prefix only). The client is made at
+    the first copy: a missing secret then fails that copy (counted, alerted) instead of stopping the console."""
 
     def __init__(self, url: str, bucket: str, access_key: str, secret_key: str) -> None:
-        from minio import Minio  # imported here so that the unit tests do not need it
+        self.url, self.bucket, self._keys, self._client = urlsplit(url), bucket, (access_key, secret_key), None
 
-        parts = urlsplit(url)
-        self.bucket = bucket
-        # The region is given, so the client never asks for the bucket's location (the user may not).
-        self.client = Minio(parts.netloc, access_key=access_key, secret_key=secret_key, secure=parts.scheme == "https",
-                            region="us-east-1")
+    @property
+    def client(self):
+        if self._client is None:
+            from minio import Minio  # imported here so that the unit tests do not need it
+
+            access_key, secret_key = self._keys
+            if not access_key or not secret_key:
+                raise NotConfigured("no key for the MinIO user (key access-console of Secret minio-users)")
+            # The region is given, so the client never asks for the bucket's location (the user may not).
+            self._client = Minio(self.url.netloc, access_key=access_key, secret_key=secret_key,
+                                 secure=self.url.scheme == "https", region="us-east-1")
+        return self._client
 
     def put(self, path: str, body: bytes) -> None:
         self.client.put_object(self.bucket, path, io.BytesIO(body), len(body), content_type="application/gzip")

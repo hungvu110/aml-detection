@@ -107,3 +107,19 @@ def test_the_sync_starts_only_after_the_bootstrap(store, seed, tmp_path):
     cli.bootstrap(store, seed_file, threading.Event(), every=0, with_sources=True,
                   then=lambda: started.append(store.live().version))
     assert started == [2]
+
+
+
+def test_without_the_minio_key_the_console_starts_and_the_copy_fails_counted(store, monkeypatch):
+    """The secretKeyRef is optional: the key of minio-users may come after the pod (platform-secrets syncs on its own)."""
+    import pytest
+
+    from aml_access_console import audit_export
+
+    monkeypatch.setenv("ACCESS_CONSOLE_AUDIT_URL", "http://127.0.0.1:9")
+    monkeypatch.delenv("ACCESS_CONSOLE_AUDIT_SECRET_KEY", raising=False)
+    status, start = cli._archive(store)              # no error: the console starts
+    assert status is not None and start is not None
+    writer = audit_export.MinioWriter("http://127.0.0.1:9", "aml-audit", "access-console", "")
+    with pytest.raises(audit_export.NotConfigured):
+        audit_export.Exporter(store, writer).run_once()

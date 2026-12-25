@@ -8,7 +8,12 @@ kind: ConfigMap
 metadata:
   name: platform-secrets
   labels: { app.kubernetes.io/name: platform-secrets, app.kubernetes.io/part-of: aml }
-  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    # The list of Secrets and keys lives in the Job's env, and Argo CD does not compare hooks: without this a new key leaves
+    # the application Synced and the Job never runs (25 Dec 2026, key access-console of minio-users). A change of the list
+    # changes this tracked object, so the application goes OutOfSync, syncs by itself, and the Job fills the new key.
+    checksum/spec: {{ dict "secrets" .Values.secrets "copies" .Values.copies | toJson | sha256sum }}
 data:
   ensure_secrets.py: |
     {{- .Files.Get "files/ensure_secrets.py" | nindent 4 }}

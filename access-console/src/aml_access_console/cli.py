@@ -162,9 +162,13 @@ def _archive(store: Store):
         return None, None
     from aml_access_console import audit_export
 
+    # The secret comes from an optional secretKeyRef: while platform-secrets has not made the key yet it is empty, the copy
+    # fails (counted, AccessConsoleAuditExportStale) and the console serves OPA as before.
+    secret = os.environ.get("ACCESS_CONSOLE_AUDIT_SECRET_KEY", "")
+    if not secret:
+        log.error("aml-audit: no secret key for the MinIO user (key access-console of Secret minio-users); the copy will fail")
     writer = audit_export.MinioWriter(url, os.environ.get("ACCESS_CONSOLE_AUDIT_BUCKET", "aml-audit"),
-                                      os.environ["ACCESS_CONSOLE_AUDIT_ACCESS_KEY"],
-                                      os.environ["ACCESS_CONSOLE_AUDIT_SECRET_KEY"])
+                                      os.environ.get("ACCESS_CONSOLE_AUDIT_ACCESS_KEY", "access-console"), secret)
     exporter = audit_export.Exporter(store, writer, os.environ.get("ACCESS_CONSOLE_AUDIT_PREFIX", "access-console"))
     every = float(os.environ.get("ACCESS_CONSOLE_AUDIT_SECONDS", "3600"))
 
