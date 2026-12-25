@@ -29,7 +29,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from aml_access_console.policy import excepts, names_users_or_groups, who
+from aml_access_console.policy import excepts, who
 from aml_access_console.web import resources as uc_tree
 from aml_access_console.web.audit import mount_audit
 from aml_access_console.web.review import mount_review
@@ -224,10 +224,12 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             node = tree.find(catalog, schema, table) or {"name": table or schema or catalog, "missing": True}
         detail = None
         if node is not None and live is not None:
-            snapshot = store.latest_snapshot() if live.content.role_sources else None
-            members = membership_roles(live.content, snapshot.membership if snapshot else {})
+            snapshot = store.latest_snapshot()
+            members = membership_roles(live.content, snapshot.membership if snapshot and live.content.role_sources else {})
+            maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
+            served = live.content.bundle_data(members, maps["users"], maps["groups"])   # what OPA has now
             detail = {"level": level, "node": node,
-                      "effective": uc_tree.effective(settings.matrix, data, members, level, catalog, schema, table),
+                      "effective": uc_tree.effective(settings.matrix, served, members, maps, level, catalog, schema, table),
                       "covering": uc_tree.covering(data, fixed, catalog, schema)}
             # The console's policies that name this node, to edit them (the fixed denies of Git are not among them).
             seen = {}
@@ -237,9 +239,7 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             detail["policies"] = list(seen.values())
         return render(request, "resources.html", user, tree=tree, catalogs=uc_tree.filter_tree(tree.catalogs, q), q=q,
                       chosen={"catalog": catalog, "schema": schema, "table": table}, detail=detail,
-                      age=views.age(time.time() - tree.fetched_at),
-                      subjects_unread=any(names_users_or_groups(e) for kind in ("grants", "location_grants", "denies")
-                                          for e in data.get(kind, [])))
+                      age=views.age(time.time() - tree.fetched_at))
 
     @app.get("/ui/check", response_class=HTMLResponse)
     def check(request: Request, principal: str = "", privilege: str = "SELECT", catalog: str = "", schema: str = "",

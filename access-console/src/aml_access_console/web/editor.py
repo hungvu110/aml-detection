@@ -131,13 +131,18 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
         snapshot = store.latest_snapshot() if live.content.role_sources else None
         return draft_checks.membership_roles(live.content, snapshot.membership if snapshot else {})
 
+    def maps() -> dict:
+        """The Keycloak users and groups of the last snapshot (doc 14 s16.7)."""
+        snapshot = store.latest_snapshot()
+        return (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
+
     def page(request: Request, user: dict, problem: str = "", status_code: int = 200, edit_target: str = "") -> Response:
         live = store.live()
         draft = store.get_draft(user["email"])
         result = None
         if draft is not None and live is not None:
             result = draft_checks.check_draft(live.content, draft.content, user["email"], membership(live),
-                                              settings.golden, lockout=lockout())
+                                              settings.golden, lockout=lockout(), maps=maps())
         rows = {kind: [{**row, "id": views.entry_id(row)} for row in draft.content.to_data().get(kind, [])]
                 for kind in KINDS} if draft else {}
         editing = next(({"kind": kind, **row} for kind in KINDS for row in rows.get(kind, []) if row["id"] == edit_target),
@@ -203,7 +208,7 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
             return page(request, user, "The draft changed after this page was shown: read the checks again, then Apply.",
                         409)
         result = draft_checks.check_draft(live.content, draft.content, user["email"], membership(live), settings.golden,
-                                          lockout=lockout())
+                                          lockout=lockout(), maps=maps())
         reason = reason.strip()
         problem = ""
         if not result.changed:

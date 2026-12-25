@@ -3,7 +3,6 @@
 {% macro link(c, s='', t='') %}/ui/resources?catalog={{ c | urlencode }}{% if s %}&schema={{ s | urlencode }}{% endif %}{% if t %}&table={{ t | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
 <h1>Resources</h1>
-{% if subjects_unread %}<div class="flag">The live version has grants or denies that name Keycloak users or groups: the matrix below asks the roles only, so those are not counted yet (doc 14 s16.7, step B2).</div>{% endif %}
 {% if tree.source == 'policy' %}<div class="flag">Unity Catalog could not be read ({{ tree.error }}): the names below come from the policy only, without tables.</div>
 {% elif tree.error %}<div class="flag">Unity Catalog did not answer the last read ({{ tree.error }}): this tree is {{ age }} old.</div>{% endif %}
 <div class="split">
@@ -45,20 +44,20 @@
       {% else %}
       {% macro rows(list) %}
         {% for r in list %}
-        <tr><td><b>{{ r.role }}</b></td>
-          <td>{% if r.members %}<span title="{{ r.members | join(', ') }}">{{ r.members | length }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+        <tr><td><b title="{{ r.email }}">{{ r.role }}</b></td>
+          <td class="muted">{{ r.members | join(', ') }}</td>
           {% for p in detail.effective.privileges %}<td>{% if r.allowed[p] %}<span class="chip">✓</span>{% else %}<span class="chip off">–</span>{% endif %}</td>{% endfor %}</tr>
         {% endfor %}
       {% endmacro %}
       {% set with_rights = [] %}{% set without = [] %}
       {% for r in detail.effective.roles %}{% if r.allowed.values() | select | list %}{% set _ = with_rights.append(r) %}{% else %}{% set _ = without.append(r) %}{% endif %}{% endfor %}
-      <table><tr><th>Role</th><th>Members</th>{% for p in detail.effective.privileges %}<th>{{ p }}{% if detail.level == 'schema' and p in ['SELECT', 'MODIFY'] %} <span class="muted">(tables)</span>{% endif %}</th>{% endfor %}</tr>
+      <table><tr><th>Who</th><th>Groups and roles in Keycloak</th>{% for p in detail.effective.privileges %}<th>{{ p }}{% if detail.level == 'schema' and p in ['SELECT', 'MODIFY'] %} <span class="muted">(tables)</span>{% endif %}</th>{% endfor %}</tr>
         {{ rows(with_rights) }}
-        {% if not with_rights %}<tr><td colspan="9" class="muted">No role has a right here.</td></tr>{% endif %}
+        {% if not with_rights %}<tr><td colspan="9" class="muted">No one has a right here.</td></tr>{% endif %}
       </table>
-      {% if without %}<details><summary class="muted">{{ without | length }} roles have no right here: {{ without | map(attribute='role') | join(', ') }}</summary>
+      {% if without %}<details><summary class="muted">{{ without | length }} people have no right here: {{ without | map(attribute='role') | join(', ') }}</summary>
         <table>{{ rows(without) }}</table></details>{% endif %}
-      <p class="muted">Each row is a principal holding only that role, asked of the real Rego (the bootstrap admin and the console's lookup identity are not roles and are not shown). A user with several roles gets the sum, minus the denies.</p>
+      <p class="muted">Each row is a person Keycloak knows (or a member of a role), asked of the real Rego with what OPA serves now: their roles, their user and group grants add up, and the denies apply. The bootstrap admin of Git is not a Keycloak user and is not shown; the console's lookup identity (its service account) shows with BROWSE only.</p>
       {% endif %}
     </div>
 

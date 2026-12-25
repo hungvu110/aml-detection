@@ -3,10 +3,10 @@ name: access-console-image
 # deploy/values/access-console/values.yaml. Argo CD sees that commit and rolls the Deployment out. A pull request only builds.
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/tests/golden.json", "deploy/helm/opa/tests/golden_test.rego", ".github/workflows/access-console-image.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/tests/golden.json", "deploy/helm/opa/tests/golden_test.rego", "deploy/helm/opa/tests/golden_identities.json", ".github/workflows/access-console-image.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/tests/golden.json", "deploy/helm/opa/tests/golden_test.rego", ".github/workflows/access-console-image.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/tests/golden.json", "deploy/helm/opa/tests/golden_test.rego", "deploy/helm/opa/tests/golden_identities.json", ".github/workflows/access-console-image.yml"]
 concurrency:
   group: access-console-image-${{ github.ref }}
   cancel-in-progress: false

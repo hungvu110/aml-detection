@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from aml_access_console import policy
 from aml_access_console.app import create_app
 from aml_access_console.sync import SyncStatus
+from aml_access_console.web.opa_run import OpaUnavailable
 from aml_access_console.web.oidc import Oidc, OidcConfig
 from aml_access_console.web.resources import CatalogUnavailable, Tree, TreeCache
 from aml_access_console.web.ui import UiSettings
@@ -223,10 +224,12 @@ def reviewing(store, seed, keypair):
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = FakeKeycloak(keypair[0])
-    readers = {"aml_ibm.silver.account_ext": {"analyst"}}
+    readers = {"aml_ibm.silver.account_ext": {"analyst1@aml.local"}}   # table -> the e-mails OPA lets read it
 
     def review(data, items, asked):
-        return [{(r,) for r in readers.get(i.name, set())} for i in items]
+        if readers.get("opa down"):
+            raise OpaUnavailable("opa did not answer")
+        return [set(readers.get(i.name, set())) for i in items]
 
     class Labels:  # Unity Catalog's tree as the lookup identity reads it: the review is complete
         down = False
@@ -255,7 +258,7 @@ def test_the_mlro_lands_on_the_access_review_and_sees_no_other_page(reviewing):
     landed = as_mlro(client, kc)
     assert landed.headers["location"] == "/ui/review"
     page = client.get("/ui/review").text
-    assert "aml_ibm.silver.account_ext" in page and "group grp_analyst" in page and "sign" in page
+    assert "aml_ibm.silver.account_ext" in page and "roles analyst" in page and "sign" in page
     for other in ("/ui", "/ui/policies", "/ui/audit", "/ui/history", "/ui/draft", "/ui/check"):
         assert client.get(other).status_code == 403, other
 
@@ -266,7 +269,7 @@ def test_the_mlro_signs_what_was_shown_and_it_is_kept_as_a_review_event(reviewin
     page = client.get("/ui/review").text
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', page).group(1)
-    readers["aml_ibm.gold.alert_raw"] = {"svc-case"}           # the rights change before the MLRO presses sign
+    readers["aml_ibm.gold.alert_raw"] = {"svc-case@aml.local"}           # the rights change before the MLRO presses sign
     stale = client.post("/ui/review/sign", data={"csrf": csrf, "report_sha": sha, "note": "Q4"}, follow_redirects=False)
     assert stale.status_code == 409 and store.list_reviews() == []
     sha = re.search(r'name="report_sha" value="([0-9a-f]{64})"', client.get("/ui/review").text).group(1)
@@ -275,7 +278,7 @@ def test_the_mlro_signs_what_was_shown_and_it_is_kept_as_a_review_event(reviewin
     assert signed.status_code == 303
     [event] = store.list_reviews()
     assert (event.actor, event.kind, event.version) == ("mlro1@aml.local", "review", 1)
-    assert event.detail["report_sha256"] == sha and event.detail["summary"]["C3"]["roles"] == ["analyst"]
+    assert event.detail["report_sha256"] == sha and event.detail["summary"]["C3"]["via"] == ["role analyst"]
     assert any(row[1] == "aml_ibm.silver.account_ext" for row in event.detail["rows"])   # what was certified
     page = client.get(signed.headers["location"]).text
     assert "up to date" in page and "Signed: report" in page
@@ -324,27 +327,16 @@ def test_the_review_downloads_as_csv(reviewing):
     response = client.get("/ui/review.csv")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     assert response.headers["content-disposition"].startswith('attachment; filename="access-review-v1-')
-    assert response.text.splitlines()[0].startswith("level,table,columns,role,keycloak_source,member")
+    assert response.text.splitlines()[0].startswith("level,table,columns,who,groups_and_roles,email")
 
 
-def test_a_refused_review_is_not_downloaded_as_a_csv(reviewing, store):
-    client, kc, *_ = reviewing
-    data = store.live().content.to_data()
-    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
-    store.add_version(policy.parse(data), "admin1@aml.local", "by group", store.live().version)
+def test_a_review_that_could_not_be_made_is_not_downloaded_as_a_csv(reviewing):
+    client, kc, readers, _ = reviewing
+    readers["opa down"] = True
     kc.groups = ["grp_auditor"]
     sign_in(client, kc)
     response = client.get("/ui/review.csv")
-    assert response.status_code == 409 and "users or groups" in response.text
-
-
-def test_resources_says_it_does_not_read_user_or_group_grants_yet(setup, store):
-    client, kc, *_ = setup
-    data = store.live().content.to_data()
-    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
-    store.add_version(policy.parse(data), "admin1@aml.local", "by group", store.live().version)
-    sign_in(client, kc)
-    assert "users or groups" in client.get("/ui/resources").text
+    assert response.status_code == 409 and "OPA could not be asked" in response.text
 
 
 def test_the_policies_page_writes_the_users_and_groups_of_an_entry(setup, store):

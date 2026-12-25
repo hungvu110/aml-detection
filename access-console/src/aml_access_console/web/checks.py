@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from aml_access_console.policy import PolicyContent, names_users_or_groups
+from aml_access_console.policy import PolicyContent, excepts, names_users_or_groups, who
 from aml_access_console.web import views
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 
@@ -62,8 +62,19 @@ class OpaGolden:
     def __init__(self, opa: str, rego_dir: Path, golden_dir: Path, timeout: float = 15) -> None:
         self.opa, self.rego_dir, self.golden_dir, self.timeout = opa, rego_dir, golden_dir, timeout
 
+    @property
+    def identities(self) -> dict:
+        """The test principals as Keycloak names them (golden_identities.json, from the realm file, doc 14 s16.7)."""
+        try:
+            return json.loads((self.golden_dir / "golden_identities.json").read_text())["golden_identities"]
+        except (OSError, ValueError, KeyError) as error:
+            # Without them a "may not" question would pass for nothing against a user or group grant.
+            raise GoldenUnavailable(f"cannot read golden_identities.json: {error}") from error
+
     def __call__(self, bundle_data: dict) -> tuple[int, list[str]]:
         golden = self.golden_dir / "golden.json"
+        known = self.identities   # a grant to a user or a group reaches them as it would in the cluster
+        bundle_data = {**bundle_data, "users": known["users"], "groups": known["groups"]}
         files = {"uc.rego": self.rego_dir / "uc.rego", "bootstrap.json": self.rego_dir / "bootstrap.json",
                  "golden.json": golden, "golden_test.rego": self.golden_dir / "golden_test.rego",
                  "draft.json": json.dumps(bundle_data)}
@@ -72,6 +83,15 @@ class OpaGolden:
         except OpaUnavailable as error:
             raise GoldenUnavailable(f"cannot run the golden questions: {error}") from error
         return len(json.loads(golden.read_text())["golden_questions"]), sorted(wrong)
+
+
+def _reach(entry: dict, accounts: set[str]) -> str:
+    if entry.get("role"):
+        return f"{len(accounts)} member(s) of {entry['role']}"
+    return f"{who(entry)} ({len(accounts)} account(s))"
+
+
+MACHINE_PREFIX = "service-account-svc-"   # the users of the svc-* clients (doc 06 s7): what G2 protects
 
 
 def _touches_labels(entry: dict) -> bool:
@@ -86,18 +106,46 @@ def _where(entry: dict) -> str:
 
 def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, membership: dict[str, list[str]],
                 golden: Callable[[dict], tuple[int, list[str]]], now: datetime | None = None,
-                lockout: Callable[[dict, list], object] | None = None) -> Checks:
+                lockout: Callable[[dict, list], object] | None = None, maps: dict | None = None) -> Checks:
     """Everything shown before Apply. `membership`: the members served now (the last snapshot), to name who is affected.
-    `lockout`: (live data served now, [(moment, draft data served then)]) -> web.lockout.Replay (G2)."""
+    `lockout`: (live data served now, [(moment, draft data served then)]) -> web.lockout.Replay (G2). `maps`: the
+    Keycloak users and groups of the last snapshot (doc 14 s16.7), to name who a user or group entry reaches."""
     now = now or datetime.now(timezone.utc)
     diff = views.diff_versions(live_content, draft)
     checks = Checks(diff=diff)
+    maps = maps or {"users": {}, "groups": {}}
     mine = {role for role, members in membership.items() if editor in members}
+    # Who the editor is in Keycloak (doc 14 s16.7): their usernames and groups, for G3 on user and group entries.
+    my_names = {u for u, e in maps["users"].items() if e == editor.lower()}
+    my_groups = {g for g, users in maps["groups"].items() if set(users) & my_names}
+    changed_subjects = [e for kind in ("grants", "location_grants") for e in diff[kind]["added"] + diff[kind]["removed"]
+                        if names_users_or_groups(e)]
+    changed_subjects += [d for d in diff["denies"]["added"] + diff["denies"]["removed"] + diff["denies"]["changed"]
+                         if names_users_or_groups(d)]
+    if changed_subjects and not my_names:
+        # G3 cannot run: an admin unknown to the maps (no snapshot yet, or the users could not be read) could add their own
+        # username or group. Fail closed.
+        checks.blocked.append("G3: the console cannot tell who you are in Keycloak (no users read yet, or your e-mail is not"
+                              " there), so a change that names users or groups cannot be checked against you")
+    known = None
+    try:
+        known = getattr(golden, "identities", None)
+    except GoldenUnavailable:
+        known = None
+    if known is not None:
+        unknown = sorted({f"user {u}" for e in changed_subjects for u in e.get("users", []) + e.get("except_users", [])
+                          if u != "*" and u not in known["users"]} |
+                         {f"group {g}" for e in changed_subjects for g in e.get("groups", []) + e.get("except_groups", [])
+                          if g != "*" and g not in known["groups"]})
+        if unknown:
+            checks.warnings.append(f"G1 cannot test {', '.join(unknown)}: the golden questions know only the users and"
+                                   " groups of the realm file (golden_identities.json); check what they reach by hand")
     if lockout is not None and checks.changed:
-        live_now = {**at(live_content.bundle_data(), now), "roles": membership_roles(live_content, membership)}
+        served = {"roles": membership_roles(live_content, membership), "users": maps["users"], "groups": maps["groups"]}
+        live_now = {**at(live_content.bundle_data(), now), **served}
         roles = membership_roles(draft, membership)
         data = draft.bundle_data()
-        checks.replay = lockout(live_now, [(moment, {**at(data, moment), "roles": roles})
+        checks.replay = lockout(live_now, [(moment, {**at(data, moment), **served, "roles": roles})
                                            for moment in moments(data, now)])
         checks.needs_confirmation += [f"G2: {line}: confirm that the job no longer needs it"
                                       for line in checks.replay.refused]
@@ -105,58 +153,75 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
             checks.needs_confirmation.append(f"G2: last week's machine questions could not be asked again "
                                              f"({checks.replay.reason}): confirm that no svc-* job loses a right it needs")
 
-    # Step B1 of doc 14 s16.7: the guards below read roles only, so an entry that names Keycloak users or groups could slip
-    # past G2 and G3. Such a draft is not applied until the editor checks them (step B2).
-    subject_entries = [e for kind in ("grants", "location_grants") for e in diff[kind]["added"] + diff[kind]["removed"]
-                       if names_users_or_groups(e)]
-    subject_entries += [d for d in diff["denies"]["added"] + diff["denies"]["removed"] + diff["denies"]["changed"]
-                        if names_users_or_groups(d) or names_users_or_groups({x["name"]: x for x in live_content.to_data().get("denies", [])}.get(d["name"], {}))]
-    if subject_entries:
-        checks.blocked.append("users and groups: this draft changes grants or denies that name Keycloak users or groups, "
-                              "which the console checks from step B2 of doc 14 s16.7; it cannot be applied yet")
+    def reached(entry: dict) -> set[str]:
+        """The accounts a grant reaches now: its role's members, or its users and the members of its groups."""
+        if entry.get("role"):
+            return set(membership.get(entry["role"], []))
+        return set(entry.get("users", [])) | {u for g in entry.get("groups", []) for u in maps["groups"].get(g, [])}
+
+    def self_named(entry: dict) -> list[str]:
+        why = [f"a member of {entry['role']}"] if entry.get("role") in mine else []
+        why += [f"the user {u}" for u in sorted(set(entry.get("users", [])) & my_names)]
+        why += [f"a member of {g}" for g in sorted(set(entry.get("groups", [])) & my_groups)]
+        return why
+
+    def machines(entry: dict) -> bool:
+        if entry.get("role"):
+            return entry["role"].startswith("svc-")
+        if entry.get("groups") and not maps["groups"]:
+            return True   # who is in the group is unknown: it may hold a service account
+        return any(u.startswith(MACHINE_PREFIX) for u in reached(entry))
+
     for kind in ("grants", "location_grants"):
         for entry in diff[kind]["added"]:
-            if names_users_or_groups(entry):
-                continue
-            members = membership.get(entry["role"], [])
             until = f", until {entry['valid_until']}" if entry.get("valid_until") else ""
-            checks.impact.append(f"{len(members)} member(s) of {entry['role']} gain {', '.join(entry['privileges'])} "
+            checks.impact.append(f"{_reach(entry, reached(entry))} gain {', '.join(entry['privileges'])} "
                                  f"on {_where(entry)}{until}")
-            if entry["role"] in mine:
-                checks.blocked.append(f"G3 self-grant: you are a member of {entry['role']}; another admin must add this")
+            why = self_named(entry)
+            if why:
+                checks.blocked.append(f"G3 self-grant: you are {', '.join(why)}; another admin must add this")
             checks.sensitive |= _touches_labels(entry)
         for entry in diff[kind]["removed"]:
-            if names_users_or_groups(entry):
-                continue
-            members = membership.get(entry["role"], [])
-            checks.impact.append(f"{len(members)} member(s) of {entry['role']} lose {', '.join(entry['privileges'])} "
+            checks.impact.append(f"{_reach(entry, reached(entry))} lose {', '.join(entry['privileges'])} "
                                  f"on {_where(entry)}")
-            if entry["role"].startswith("svc-"):
+            if machines(entry):
                 checks.needs_confirmation.append(
-                    f"G2: {entry['role']} loses {', '.join(entry['privileges'])} on {_where(entry)}: "
+                    f"G2: {who(entry)} loses {', '.join(entry['privileges'])} on {_where(entry)}: "
                     "confirm that its jobs no longer need it")
             checks.sensitive |= _touches_labels(entry)
 
     old_denies = {d["name"]: d for d in live_content.to_data().get("denies", [])}
+    renaming = bool(diff["denies"]["removed"] or diff["denies"]["changed"])
     for deny in diff["denies"]["added"]:
-        if names_users_or_groups(deny):
-            continue
+        but = excepts(deny)
+        # A deny removed and another added is also a rename: the new one must not except the editor.
+        spared = [f"your role {r}" for r in sorted(set(deny.get("except_roles", [])) & mine)]
+        spared += [f"you ({u})" for u in sorted(set(deny.get("except_users", [])) & my_names)]
+        spared += [f"your group {g}" for g in sorted(set(deny.get("except_groups", [])) & my_groups)]
+        if renaming and spared:
+            checks.blocked.append(f"G3 self-grant: the deny {deny['name']} excepts {', '.join(spared)} while another deny"
+                                  " goes or changes; another admin must make this change")
         checks.impact.append(f"deny {deny['name']}: refuses {', '.join(deny['privileges'])} on {_where(deny)} to "
-                             f"{', '.join(deny['roles'])}" + (f" except {', '.join(deny['except_roles'])}"
-                                                               if deny.get("except_roles") else ""))
+                             f"{who(deny)}" + (f" except {but}" if but else ""))
         checks.sensitive |= _touches_labels(deny)
     for deny in diff["denies"]["removed"] + diff["denies"]["changed"]:
         before = old_denies.get(deny["name"], deny)
-        if names_users_or_groups(deny) or names_users_or_groups(before):
-            continue
         lifted = deny in diff["denies"]["removed"]
         checks.impact.append(f"deny {deny['name']} {'removed' if lifted else 'changed'}")
-        # Any change to a deny that names the editor's role could loosen it for them (fewer roles, catalogs or privileges).
-        named = (set(before["roles"]) - {"*"}) & mine
-        newly_excepted = (set(deny.get("except_roles", [])) - set(before.get("except_roles", []))) & mine
-        if named or newly_excepted:
-            checks.blocked.append(f"G3 self-grant: the deny {deny['name']} applies to your role "
-                                  f"{', '.join(sorted(named | newly_excepted))}; another admin must change it")
+        # Any change to a deny that names the editor could loosen it for them (fewer subjects, catalogs or privileges), and
+        # so does a new exception that covers them.
+        named = [f"your role {r}" for r in sorted((set(before.get("roles", [])) - {"*"}) & mine)]
+        named += [f"you ({u})" for u in sorted((set(before.get("users", [])) - {"*"}) & my_names)]
+        named += [f"your group {g}" for g in sorted((set(before.get("groups", [])) - {"*"}) & my_groups)]
+        named += [f"your role {r}" for r in sorted((set(deny.get("except_roles", [])) - set(before.get("except_roles", [])))
+                                                   & mine)]
+        named += [f"you ({u})" for u in sorted((set(deny.get("except_users", [])) - set(before.get("except_users", [])))
+                                               & my_names)]
+        named += [f"your group {g}" for g in sorted((set(deny.get("except_groups", [])) -
+                                                     set(before.get("except_groups", []))) & my_groups)]
+        if named:
+            checks.blocked.append(f"G3 self-grant: the deny {deny['name']} applies to {', '.join(dict.fromkeys(named))};"
+                                  " another admin must change it")
         checks.sensitive |= _touches_labels(before) or _touches_labels(deny)
 
     if checks.sensitive:
