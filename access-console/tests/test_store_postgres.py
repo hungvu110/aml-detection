@@ -17,7 +17,7 @@ def pg():
     import psycopg
 
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS policy_draft, change_event, policy_version, decision_log CASCADE")
+        conn.execute("DROP TABLE IF EXISTS policy_draft, change_event, policy_version, decision_log, audit_export CASCADE")
     store = PostgresStore(DSN)
     store.migrate()
     store.migrate()  # idempotent
@@ -133,3 +133,25 @@ def test_a_review_sign_off_is_an_event_kept_with_its_detail_and_cannot_be_change
     with psycopg.connect(DSN, autocommit=True) as conn:
         with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
             conn.execute("UPDATE change_event SET detail = '{}' WHERE kind = 'review'")
+
+
+def test_the_archive_reads_each_stream_in_order_records_its_objects_and_old_decisions_wait_for_it(pg, seed, opa_log):
+    import psycopg
+
+    now = opa_log.now
+    pg.add_version(policy.from_seed(seed), "owner", "import", None)
+    pg.add_decisions(opa_log.parsed(opa_log.event(1, at=now - timedelta(days=100)), opa_log.event(2)))
+    [(key, version)] = pg.rows_after("versions", 0, 10)
+    assert key == 1 and version["created_by"] == "owner" and "grants" in version["content"]
+    decided = pg.rows_after("decisions", 0, 10)
+    assert [k for k, _ in decided] == [1, 2] and decided[0][1]["decision_id"] == "d-1"
+    assert pg.rows_after("events", 0, 10) == []          # the apply event is younger than 5 minutes: not yet
+    assert pg.drop_decisions_before(now - timedelta(days=90), exported_only=True) == 0   # d-1 is not archived yet
+    pg.record_export("decisions", 1, 2, 2, "access-console/decisions/x.jsonl.gz", "ab" * 32)
+    assert pg.exported_up_to("decisions") == 2 and pg.rows_after("decisions", 2, 10) == []
+    assert pg.drop_decisions_before(now - timedelta(days=90), exported_only=True) == 1
+    pg.add_decisions(opa_log.parsed(opa_log.event(3, at=now - timedelta(days=100))))    # after the last copy
+    assert pg.drop_decisions_before(now - timedelta(days=90)) == 0      # the copy off: still kept, it was never archived
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+            conn.execute("DELETE FROM audit_export")

@@ -30,6 +30,12 @@ Configuration (environment):
   ACCESS_CONSOLE_GOLDEN_DIR                          golden.json and golden_test.rego (in the image): /app/golden
   ACCESS_CONSOLE_UC_URL                              Unity Catalog, read by the Resources page as the lookup identity:
                                                      http://unitycatalog-server.aml.svc.cluster.local:8080
+  ACCESS_CONSOLE_AUDIT_URL                           turns on the hourly copy to aml-audit (audit_export.py):
+                                                     http://minio.aml.svc:9000
+  ACCESS_CONSOLE_AUDIT_BUCKET, _PREFIX               default aml-audit and access-console
+  ACCESS_CONSOLE_AUDIT_ACCESS_KEY, _SECRET_KEY       the console's MinIO user (its secret: Secret minio-users,
+                                                     key access-console)
+  ACCESS_CONSOLE_AUDIT_SECONDS                       default 3600
 """
 
 from __future__ import annotations
@@ -149,6 +155,24 @@ def _ui_settings():
                       lockout=MachineLockout(opa, policy_dir), review=OpaReview(opa, policy_dir))
 
 
+def _archive(store: Store):
+    """The hourly copy to aml-audit, when ACCESS_CONSOLE_AUDIT_URL is set: (its status, a function that starts it)."""
+    url = os.environ.get("ACCESS_CONSOLE_AUDIT_URL")
+    if not url:
+        return None, None
+    from aml_access_console import audit_export
+
+    writer = audit_export.MinioWriter(url, os.environ.get("ACCESS_CONSOLE_AUDIT_BUCKET", "aml-audit"),
+                                      os.environ["ACCESS_CONSOLE_AUDIT_ACCESS_KEY"],
+                                      os.environ["ACCESS_CONSOLE_AUDIT_SECRET_KEY"])
+    exporter = audit_export.Exporter(store, writer, os.environ.get("ACCESS_CONSOLE_AUDIT_PREFIX", "access-console"))
+    every = float(os.environ.get("ACCESS_CONSOLE_AUDIT_SECONDS", "3600"))
+
+    def start() -> None:
+        threading.Thread(target=exporter.run, args=(threading.Event(), every), daemon=True).start()
+    return exporter.status, start
+
+
 def _serve(store: Store) -> None:
     import uvicorn
 
@@ -173,9 +197,17 @@ def _serve(store: Store) -> None:
         def start_sync() -> None:
             threading.Thread(target=sync.run, args=(store, directory, status, threading.Event(), every), daemon=True).start()
 
+    archive, start_archive = _archive(store)
+
+    def then() -> None:
+        if start_sync is not None:
+            start_sync()
+        if start_archive is not None:
+            start_archive()
+
     threading.Thread(target=bootstrap, daemon=True, args=(store, Path(seed) if seed else None, threading.Event()),
-                     kwargs={"with_sources": bool(keycloak_url), "then": start_sync}).start()
-    app = create_app(store, key, token, sync_status=status, ui=_ui_settings())
+                     kwargs={"with_sources": bool(keycloak_url), "then": then}).start()
+    app = create_app(store, key, token, sync_status=status, ui=_ui_settings(), archive=archive)
     # No access log: OPA polls every few seconds; the app logs when it builds a new bundle.
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("ACCESS_CONSOLE_PORT", "8080")), access_log=False)
 

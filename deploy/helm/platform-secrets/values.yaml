@@ -27,7 +27,8 @@ secrets:
     name: minio-users
     keys: { svc-pipeline: random, svc-detect: random, svc-screen: random, svc-case: random, svc-eval: random, svc-mlops: random,
             svc-metadata: random, svc-history: random, mlflow-server: random, validator-app: random, access-sync: random,
-            svc-uc: random, svc-schema: random }
+            svc-uc: random, svc-schema: random,
+            access-console: random }      # the console's copy to aml-audit (deploy/helm/access-console, audit)
   - { namespace: aml, name: oauth2-proxy-cookie, keys: { spark-history: random } }   # signs the cookie of the Spark History login
 
   # ---- platform: PostgreSQL (one password per database; the key is the database name)

@@ -870,7 +870,7 @@ The law requires records, reports and analysis results to be kept for **5 years*
 
 | Source | Records what | Stored in |
 |---|---|---|
-| OPA decision log | Every allow or deny decision from UC and the extension, by user, table, column, mask kind | OPA's log, exported periodically to `aml-audit` |
+| OPA decision log | Every allow or deny decision from UC and the extension, by user, table, column, mask kind | Sent to the AML Access Console (90 days), which copies it every hour to `aml-audit/access-console/` with the policy versions and their events; object lock in GOVERNANCE mode, 5 years (doc 14 s8) |
 | MinIO audit | Every object read/write, by machine identity | Webhook to `aml-audit` with object lock |
 | Postgres | Every case status change, who made it, from which state to which | Table `case_mgmt.audit_log`, `INSERT` only, add `pgaudit` if needed |
 | Keycloak | Sign-ins, failed sign-ins, revocations, group changes | Exported periodically to `aml-audit` |

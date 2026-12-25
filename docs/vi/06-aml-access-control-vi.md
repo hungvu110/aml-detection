@@ -870,7 +870,7 @@ Pháp luật yêu cầu lưu hồ sơ, báo cáo và kết quả phân tích **0
 
 | Nguồn | Ghi gì | Nơi lưu |
 |---|---|---|
-| OPA decision log | Mọi quyết định cho hoặc từ chối của UC và extension, theo user, bảng, cột, kiểu che | Nhật ký của OPA, xuất định kỳ sang `aml-audit` |
+| OPA decision log | Mọi quyết định cho hoặc từ chối của UC và extension, theo user, bảng, cột, kiểu che | Gửi về AML Access Console (90 ngày), console sao mỗi giờ sang `aml-audit/access-console/` cùng các phiên bản chính sách và sự kiện của chúng; object lock chế độ GOVERNANCE, 5 năm (tài liệu 14 mục 8) |
 | MinIO audit | Mọi lần đọc/ghi đối tượng, theo danh tính máy | Webhook tới `aml-audit` có khoá đối tượng |
 | Postgres | Mọi lần đổi trạng thái case, ai làm, từ đâu sang đâu | Bảng `case_mgmt.audit_log`, chỉ cho phép `INSERT`, bổ sung `pgaudit` nếu cần |
 | Keycloak | Đăng nhập, đăng nhập lỗi, thu hồi, đổi nhóm | Xuất định kỳ sang `aml-audit` |

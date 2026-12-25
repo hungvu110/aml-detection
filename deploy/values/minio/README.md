@@ -104,7 +104,7 @@ One bucket per security group, so that policies stay simple to write and verify.
 | `aml-lake`     | `silver`, `features`, `gold`, `ml`, `aml_analysis` |                                        | Per the matrix in doc 06                     |
 | `aml-labels`   | `aml_labels.*`, including the 8-week holdout       |                                        | `svc-pipeline`                               |
 | `aml-config`   | `aml_shared.*`                                     |                                        | `access-sync`                                |
-| `aml-audit`    | Access logs                                        | Object lock on (versioning is implied) | The log sources (no account yet)             |
+| `aml-audit`    | Access logs                                        | Object lock on (versioning is implied), default retention GOVERNANCE 5 years | `access-console` (put only, under `access-console/`) |
 | `aml-mlflow`   | MLflow artifacts                                   |                                        | `mlflow-server`                              |
 | `aml-evidence` | Model validation reports                           | Versioning on                          | `validator-app`                              |
 | `aml-sparklogs` | Spark event logs, folder `events/` (doc 08 s3.6) | Unversioned on purpose (`versioning: unchanged`, see the note in `values.yaml`); lifecycle: expire after 14 days (only `events/eventlog_v2_*`); marker `events/.keep` | The six job identities (below) |
@@ -151,9 +151,10 @@ test G18 checks they hold no secrets). `svc-history` is read-only. The 14-day cl
 | `mlflow-server` | Doc 06 s6.2: the MLflow server has its own key limited to `aml-mlflow`           | `aml-mlflow`                        | RW `aml-mlflow`       | none                                                                                                                                       |
 | `validator-app` | Doc 06 s6.2: the validator stores reports through an app                         | `aml-evidence` (including versions) | put on `aml-evidence` | delete of objects and versions                                                                                                             |
 | `access-sync`   | Doc 06 s3: the `access_sync` DAG applies policy and writes `aml-config`          | `aml-config`                        | RW `aml-config`       | none. IAM actions: create, delete, enable, disable, get and list users; create, delete and get policies; list user policies; attach policy |
+| `access-console` | Doc 14 s8: the console's hourly copy to `aml-audit` (locked 5 years, GOVERNANCE) | none (reads only the bucket's default retention) | put on `aml-audit/access-console/*` | read, list, delete, and changing the lock or the bucket |
 | `minio-admin`   | Root (doc 06 `infraAdmin`/`iamAdmin`), used by the console and the bootstrap job | everything                          | everything            | none                                                                                                                                       |
 
-Not created: no account for the "log sources" that write `aml-audit` (doc 06 does not name them) and none for the `auditor` role
+The AML Access Console writes `aml-audit` as `access-console` (doc 14 s8). Not created yet: accounts for the other log sources of doc 06 s8.2 (MinIO audit, Keycloak), and none for the `auditor` role
 (people have no keys; they go through Kyuubi).
 
 ## What is on the server now
