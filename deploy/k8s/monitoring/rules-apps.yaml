@@ -201,6 +201,24 @@ spec:
             description: "OPA still decides; it keeps up to 8 MiB of decisions and drops the oldest past that, so the Decision audit and guard G2 miss them."
             action: "Read the log of the pod access-console (POST /logs: Postgres aml_access, 400 or 413) and the decision log plugin in the log of the pod opa."
             runbook: "docs/eng/14-aml-access-console-en.md section 11"
+        - alert: AccessConsoleAuditExportStale
+          expr: (time() - access_console_audit_export_last_success_timestamp_seconds > 10800) and access_console_audit_export_enabled == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "The console has not copied its records to aml-audit for {{ $value | humanizeDuration }}"
+            description: "The copy runs every hour (doc 06 s8.2: the access logs are kept 5 years). Nothing is lost while it waits: decision_log keeps a decision until it is in aml-audit, so the table grows instead."
+            action: "Read the log of the pod access-console (aml-audit: MinIO down, the user access-console or its key in minio-users, the bucket's lock)."
+            runbook: "docs/eng/14-aml-access-console-en.md section 8"
+        - alert: AccessConsoleAuditExportOff
+          expr: (up{job=~".*/access-console"} == 1) unless on() access_console_audit_export_enabled
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "The AML Access Console runs without its copy to aml-audit"
+            description: "Doc 06 s8.2 keeps the access logs 5 years. The console keeps every decision that was never archived, so decision_log grows instead."
+            action: "Check audit.enabled in deploy/helm/access-console (it is on in Git) and the env ACCESS_CONSOLE_AUDIT_URL of the pod."
+            runbook: "docs/eng/14-aml-access-console-en.md section 8"
         - alert: AccessConsoleSensitiveChange
           expr: increase(access_console_sensitive_changes_total[15m]) > 0
           labels: {severity: warning}

@@ -140,6 +140,10 @@ customCommands:
   # This zero-byte object makes events/ exist before the first job has written a log (a name starting with "." is
   # ignored by the History Server).
   - command: "pipe myminio/aml-sparklogs/events/.keep < /dev/null"
+  # Doc 06 s8.2: the access logs are kept 5 years and must not be changed. Every object put in aml-audit is locked for 5 years
+  # in GOVERNANCE mode (the owner's choice, 25 Dec 2026): nobody can change or delete it before then, except an identity
+  # allowed s3:BypassGovernanceRetention (root only; no policy below allows it). Idempotent: it sets the same rule again.
+  - command: "retention set --default governance 5y myminio/aml-audit"
 
 # Machine identities. Humans have no MinIO key (doc 06 T16). Secret keys live in Secret `minio-users`.
 users:
@@ -156,6 +160,7 @@ users:
   - { accessKey: access-sync,  existingSecret: minio-users, existingSecretKey: access-sync,  policy: access-sync }
   - { accessKey: svc-uc,       existingSecret: minio-users, existingSecretKey: svc-uc,       policy: svc-uc }
   - { accessKey: svc-schema,   existingSecret: minio-users, existingSecretKey: svc-schema,   policy: svc-schema }
+  - { accessKey: access-console, existingSecret: minio-users, existingSecretKey: access-console, policy: access-console }
 
 # Policies follow doc 06 s4.2 (machine matrix) and s7.2. Table prefixes follow the doc 7.2 sample:
 # aml-lake/{silver,features,ml,aml_analysis}/... and aml-lake/gold/<table>/... Deny always beats Allow.
@@ -244,6 +249,19 @@ policies:
   - name: svc-uc                # Unity Catalog server: the key behind its external locations. It reads no object, clients use their own keys
     statements:
       - { actions: [s3:GetBucketLocation], resources: [arn:aws:s3:::aml-bronze, arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config] }
+
+  - name: access-console        # the AML Access Console's copy to aml-audit (doc 14 s8): puts objects under its prefix, nothing else
+    statements:
+      - { actions: [s3:PutObject], resources: ["arn:aws:s3:::aml-audit/access-console/*"] }
+      # it reads the bucket's default retention before each copy, and writes nothing if the lock is not in place
+      - { actions: [s3:GetBucketObjectLockConfiguration], resources: [arn:aws:s3:::aml-audit] }
+      # It must not read, list or remove what it wrote, nor loosen the lock (doc 06 s8.2: the logs are not writable by those
+      # they record). Allowing none of these is enough; the Deny makes it explicit, and wins over any policy added later.
+      - effect: Deny
+        actions: [s3:GetObject, s3:GetObjectVersion, s3:ListBucket, s3:ListBucketVersions, s3:DeleteObject, s3:DeleteObjectVersion,
+                  s3:BypassGovernanceRetention, s3:PutObjectRetention, s3:PutObjectLegalHold, s3:PutBucketObjectLockConfiguration,
+                  s3:PutBucketVersioning, s3:PutLifecycleConfiguration, s3:PutBucketPolicy, s3:DeleteBucket]
+        resources: [arn:aws:s3:::aml-audit, arn:aws:s3:::aml-audit/*]
 
   - name: mlflow-server         # MLflow artifact proxy: its own key, limited to one bucket (doc 06 s6.2)
     statements:

@@ -74,6 +74,7 @@ class Metrics:
         self.decisions: Counter[str] = Counter()     # decisions received in accepted uploads, by answer (allow, deny)
         self.last_upload = 0.0
         self.opa = decisions.OpaStatus()
+        self.archive = None  # audit_export.ExportStatus, when the copy to aml-audit is on
 
     def render(self, current: bundle.Bundle | None, content=None) -> str:
         lines = []
@@ -101,6 +102,16 @@ class Metrics:
                [("", self.opa.received_at)])
         metric("access_console_opa_decision_log_failing", "gauge", "1 when OPA's last status reports a failed upload.",
                [("", 1 if self.opa.decision_log_error else 0)])
+        if self.archive is not None:
+            a = self.archive
+            metric("access_console_audit_export_enabled", "gauge", "1: the console copies its records to aml-audit.",
+                   [("", 1)])
+            metric("access_console_audit_export_last_success_timestamp_seconds", "gauge",
+                   "When the last copy to aml-audit ended without error.", [("", a.last_success)])
+            metric("access_console_audit_export_errors_total", "counter", "Copies to aml-audit that failed.",
+                   [("", a.errors_total)])
+            metric("access_console_audit_export_rows_total", "counter", "Rows copied to aml-audit, by stream.",
+                   [(f'{{stream="{s}"}}', a.rows[s]) for s in ("versions", "events", "decisions")])
         if self.status is not None:
             s = self.status
             metric("access_console_sync_last_success_timestamp_seconds", "gauge", "Last complete read of Keycloak.",
@@ -132,12 +143,15 @@ class Metrics:
 
 
 def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status: SyncStatus | None = None,
-               ui=None) -> FastAPI:
+               ui=None, archive=None) -> FastAPI:
+    """`archive`: the audit_export.ExportStatus when the console copies its records to aml-audit; then a decision is
+    dropped after its 90 days only once it is in the archive."""
     if not opa_token:
         raise ValueError("the OPA token must not be empty")
     app = FastAPI(title="AML Access Console", docs_url=None, redoc_url=None, openapi_url=None)
     cache = BundleCache(store, private_key_pem, use_snapshots=sync_status is not None)
     metrics = Metrics(sync_status)
+    metrics.archive = archive
     expected = f"Bearer {opa_token}".encode()
     retention = {"last": 0.0}
 
@@ -154,7 +168,7 @@ def create_app(store: Store, private_key_pem: bytes, opa_token: str, sync_status
             retention["last"] = time.time()
             cutoff = datetime.now(timezone.utc) - timedelta(days=decisions.RETENTION_DAYS)
             try:  # the decisions are stored already: a failed clean-up must not make OPA send them again
-                dropped = store.drop_decisions_before(cutoff)
+                dropped = store.drop_decisions_before(cutoff, exported_only=archive is not None)
             except Exception:  # noqa: BLE001
                 log.exception("cannot drop the decisions older than %s days; trying again in an hour",
                               decisions.RETENTION_DAYS)

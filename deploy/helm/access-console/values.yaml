@@ -64,6 +64,19 @@ seedConfigMap: opa-policy
 # The editor checks each draft with the Rego of OPA and its Git-only data (uc.rego, bootstrap.json) of this ConfigMap (G1).
 policyConfigMap: opa-policy
 
+# The hourly copy of the versions, events and OPA's decisions to the bucket aml-audit (audit_export.py; doc 06 s8.2, 5 years,
+# object lock in GOVERNANCE mode). The console writes with its own MinIO user, which may only put objects under `prefix`:
+# key `access-console` of the Secret minio-users (deploy/helm/platform-secrets). The admission policy minio-secrets lets a pod
+# read only the key named like its ServiceAccount, so the pod runs as the ServiceAccount of that name.
+audit:
+  enabled: true
+  url: http://minio.aml.svc:9000
+  bucket: aml-audit
+  prefix: access-console
+  everySeconds: 3600
+  minioUser: access-console
+  minioSecret: minio-users
+
 # Doc 14 R11: at most 200 MiB.
 resources:
   requests: { cpu: 20m, memory: 80Mi }

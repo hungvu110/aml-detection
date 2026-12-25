@@ -17,7 +17,9 @@ spec:
         app.kubernetes.io/name: access-console
         app.kubernetes.io/part-of: aml
     spec:
-      automountServiceAccountToken: false     # it never calls the Kubernetes API
+      # Its own account, named like its MinIO user (admission policy minio-secrets); it never calls the Kubernetes API.
+      serviceAccountName: {{ .Values.audit.minioUser }}
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001                      # matches `USER 10001` in access-console/Dockerfile
@@ -35,6 +37,16 @@ spec:
             - name: PGPASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.database.passwordSecret }}, key: password } }
             - { name: PGAPPNAME, value: aml-access-console }
+            {{- if .Values.audit.enabled }}
+            - { name: ACCESS_CONSOLE_AUDIT_URL, value: {{ .Values.audit.url | quote }} }
+            - { name: ACCESS_CONSOLE_AUDIT_BUCKET, value: {{ .Values.audit.bucket | quote }} }
+            - { name: ACCESS_CONSOLE_AUDIT_PREFIX, value: {{ .Values.audit.prefix | quote }} }
+            - { name: ACCESS_CONSOLE_AUDIT_SECONDS, value: {{ .Values.audit.everySeconds | quote }} }
+            - { name: ACCESS_CONSOLE_AUDIT_ACCESS_KEY, value: {{ .Values.audit.minioUser | quote }} }
+            - name: ACCESS_CONSOLE_AUDIT_SECRET_KEY
+              # optional: until platform-secrets has made the key the pod still starts (the copy fails, the alert says so)
+              valueFrom: { secretKeyRef: { name: {{ .Values.audit.minioSecret }}, key: {{ .Values.audit.minioUser }}, optional: true } }
+            {{- end }}
             - { name: ACCESS_CONSOLE_SIGNING_KEY_FILE, value: /var/run/secrets/access-console/signing/private_key.pem }
             - { name: ACCESS_CONSOLE_OPA_TOKEN_FILE, value: /var/run/secrets/access-console/opa-token/token }
             - { name: ACCESS_CONSOLE_PORT, value: {{ .Values.service.port | quote }} }

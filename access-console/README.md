@@ -15,6 +15,10 @@ In the cluster nothing is run by hand (doc 14 s8): Argo CD applies `deploy/helm/
 
 OPA also sends its decision logs (`POST /logs`) and status (`POST /status`) to the console, with the bundle's bearer token;
 the console keeps the decisions of Unity Catalog 90 days in `decision_log`, for the Decision audit page and guard G2 (phase 4a).
+Every hour it copies the versions, the events and the decisions to the bucket `aml-audit` (object lock, GOVERNANCE, 5 years) as
+its own MinIO user `access-console`, which may only put objects there (`audit_export.py`; doc 14 s8).
+
+    uv run --package aml-access-console --extra dev python access-console/e2e/audit_e2e.py   # a real MinIO, the chart's image and policy
 
 The pages (doc 14 s9): https://access.aml.localhost, signed in with Keycloak. Only `grp_admin` and `grp_auditor` get in, and `grp_mlro` to the access review only (phase 4b); the
 Ingress opens only `/`, `/ui` and `/auth`.

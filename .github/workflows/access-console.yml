@@ -6,10 +6,10 @@ name: access-console
 # admin signs in, edits a draft, the golden questions run with the real opa binary, and Apply reaches OPA).
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
 permissions:
   contents: read
 jobs:
@@ -66,3 +66,5 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE aml_access_kc"
           PGDATABASE=aml_access_kc uv run --package aml-access-console --extra dev python -u access-console/e2e/keycloak_e2e.py
+      - name: End to end with a real MinIO (the copy to aml-audit, its user and its lock, from deploy/values/minio)
+        run: uv run --package aml-access-console --extra dev python -u access-console/e2e/audit_e2e.py

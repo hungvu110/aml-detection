@@ -27,6 +27,8 @@ class MemoryStore:
         self.events: list[dict] = []
         self.drafts: dict[str, Draft] = {}
         self.decisions: dict = {}
+        self.seqs: dict = {}          # decision_id -> seq, as the bigserial column gives it
+        self.exports: list[dict] = []
         self.down = False
 
     def migrate(self) -> None:
@@ -84,10 +86,14 @@ class MemoryStore:
             raise ConnectionError("database unavailable")
         new = [d for d in decisions if d.decision_id not in self.decisions]
         self.decisions.update((d.decision_id, d) for d in new)
+        for d in new:
+            self.seqs[d.decision_id] = len(self.seqs) + 1
         return len(new)
 
-    def drop_decisions_before(self, cutoff) -> int:
-        old = [k for k, d in self.decisions.items() if d.at < cutoff]
+    def drop_decisions_before(self, cutoff, exported_only=False) -> int:
+        ever = any(e["stream"] == "decisions" for e in self.exports)
+        done = self.exported_up_to("decisions") if exported_only or ever else float("inf")
+        old = [k for k, d in self.decisions.items() if d.at < cutoff and self.seqs[k] <= done]
         for k in old:
             del self.decisions[k]
         return len(old)
@@ -105,6 +111,24 @@ class MemoryStore:
         if self.down:
             raise ConnectionError("database unavailable")
         return min((d.at for d in self.decisions.values()), default=None)
+
+    def exported_up_to(self, stream):
+        return max((e["last"] for e in self.exports if e["stream"] == stream), default=0)
+
+    def rows_after(self, stream, after, limit):
+        if self.down:
+            raise ConnectionError("database unavailable")
+        if stream == "decisions":
+            rows = [(self.seqs[k], {"decision_id": k, "principal": d.principal, "allowed": d.allowed})
+                    for k, d in self.decisions.items()]
+        elif stream == "events":
+            rows = [(e.id, {"id": e.id, "kind": e.kind, "actor": e.actor}) for e in self.list_events(10 ** 6)]
+        else:
+            rows = [(v.version, {"version": v.version, "created_by": v.created_by}) for v in self.versions]
+        return sorted(r for r in rows if r[0] > after)[:limit]
+
+    def record_export(self, stream, first, last, rows, path, sha256):
+        self.exports.append({"stream": stream, "first": first, "last": last, "rows": rows, "path": path, "sha256": sha256})
 
     def add_review(self, actor, version, detail):
         self.events.append({**detail, "kind": "review", "actor": actor, "version": version})

@@ -5,6 +5,8 @@ and triggers refuse UPDATE, DELETE and TRUNCATE (a guard against a bug, not agai
 The members read from Keycloak are kept apart, in identity_snapshot (doc 14 s7): one row each time they change, so that the
 history of versions holds only what admins changed, and the bundle revision names both (v2.m7).
 OPA's decisions (phase 4a) are in decision_log: kept 90 days, then dropped; rows are never changed (a trigger refuses UPDATE).
+With the copy to aml-audit (audit_export.py), a decision is dropped only once it is in the archive, and audit_export records
+each object written there (append-only).
 The connection comes from the libpq variables PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD.
 """
 
@@ -115,7 +117,7 @@ class Store(Protocol):
 
     def add_decisions(self, decisions: list[Decision]) -> int: ...
 
-    def drop_decisions_before(self, cutoff: datetime) -> int: ...
+    def drop_decisions_before(self, cutoff: datetime, exported_only: bool = False) -> int: ...
 
     def search_decisions(self, query: DecisionQuery) -> list[Decision]: ...
 
@@ -126,6 +128,12 @@ class Store(Protocol):
     def add_review(self, actor: str, version: int, detail: dict) -> Event: ...
 
     def list_reviews(self, limit: int = 20) -> list[Event]: ...
+
+    def exported_up_to(self, stream: str) -> int: ...
+
+    def rows_after(self, stream: str, after: int, limit: int) -> list[tuple[int, dict]]: ...
+
+    def record_export(self, stream: str, first: int, last: int, rows: int, path: str, sha256: str) -> None: ...
 
 
 SCHEMA = """
@@ -175,6 +183,21 @@ CREATE TABLE IF NOT EXISTS decision_log (
 );
 CREATE INDEX IF NOT EXISTS decision_log_at ON decision_log (at DESC);
 CREATE INDEX IF NOT EXISTS decision_log_principal_at ON decision_log (principal, at DESC);
+-- The order in which decisions arrived, for the copy to aml-audit: a late upload from OPA's buffer still comes after.
+ALTER TABLE decision_log ADD COLUMN IF NOT EXISTS seq bigserial;
+CREATE UNIQUE INDEX IF NOT EXISTS decision_log_seq ON decision_log (seq);
+-- Each object the console wrote to aml-audit (object lock, 5 years): which rows of which stream, and their hash.
+CREATE TABLE IF NOT EXISTS audit_export (
+    id          bigserial PRIMARY KEY,
+    at          timestamptz NOT NULL DEFAULT now(),
+    stream      text NOT NULL,
+    first_key   bigint NOT NULL,
+    last_key    bigint NOT NULL CHECK (last_key >= first_key),
+    rows        integer NOT NULL CHECK (rows > 0),
+    path        text NOT NULL,
+    sha256      text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_export_stream ON audit_export (stream, last_key DESC);
 CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION '% is append-only: % is refused', TG_TABLE_NAME, TG_OP;
@@ -182,7 +205,7 @@ END $$;
 DO $$
 DECLARE t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['policy_version', 'change_event', 'identity_snapshot'] LOOP
+    FOREACH t IN ARRAY ARRAY['policy_version', 'change_event', 'identity_snapshot', 'audit_export'] LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_append_only', t);
         EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION refuse_change()',
                        t || '_append_only', t);
@@ -309,7 +332,10 @@ class PostgresStore:
         rows = [{"decision_id": d.decision_id, "at": d.at.isoformat(), "principal": d.principal, "privilege": d.privilege,
                  "resource_type": d.resource.get("type", ""), "resource_name": d.resource_name, "resource": d.resource,
                  "allowed": d.allowed, "revision": d.revision} for d in decisions]
-        with self._connect() as conn:
+        with self._connect() as conn, conn.transaction():
+            # One upload at a time, so that seq follows the order of commits: the copy to aml-audit reads seq in order and
+            # must never pass a decision whose transaction had not committed yet.
+            conn.execute("LOCK TABLE decision_log IN SHARE ROW EXCLUSIVE MODE")
             cursor = conn.execute(
                 "INSERT INTO decision_log (decision_id, at, principal, privilege, resource_type, resource_name, resource,"
                 " allowed, revision) SELECT decision_id, at, principal, privilege, resource_type, resource_name, resource,"
@@ -318,9 +344,13 @@ class PostgresStore:
                 " revision text) ON CONFLICT (decision_id) DO NOTHING", (json.dumps(rows),))
             return cursor.rowcount
 
-    def drop_decisions_before(self, cutoff: datetime) -> int:
+    def drop_decisions_before(self, cutoff: datetime, exported_only: bool = False) -> int:
+        """Keeps what is not in aml-audit yet, however old (the archive must not miss a decision): when `exported_only`
+        (the copy is on), and as soon as anything was ever archived, so turning the copy off later does not drop a backlog."""
+        archived = "(SELECT max(last_key) FROM audit_export WHERE stream = 'decisions')"
+        guard = f"seq <= coalesce({archived}, 0)" if exported_only else f"({archived} IS NULL OR seq <= {archived})"
         with self._connect() as conn:
-            return conn.execute("DELETE FROM decision_log WHERE at < %s", (cutoff,)).rowcount
+            return conn.execute(f"DELETE FROM decision_log WHERE at < %s AND {guard}", (cutoff,)).rowcount
 
     def search_decisions(self, query: DecisionQuery) -> list[Decision]:
         where, args = ["at >= %s"], [query.since]
@@ -368,6 +398,39 @@ class PostgresStore:
                                 " ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
         return [Event(i, at, actor, kind, version, d if isinstance(d, dict) else json.loads(d))
                 for i, at, actor, kind, version, d in rows]
+
+    def exported_up_to(self, stream: str) -> int:
+        with self._connect() as conn:
+            return conn.execute("SELECT coalesce(max(last_key), 0) FROM audit_export WHERE stream = %s",
+                                (stream,)).fetchone()[0]
+
+    def rows_after(self, stream: str, after: int, limit: int) -> list[tuple[int, dict]]:
+        """The rows of a stream after the key `after`, in order: (key, the row as it is archived)."""
+        sql = EXPORT_SQL[stream]
+        with self._connect() as conn:
+            rows = conn.execute(sql, (after, limit)).fetchall()
+        return [(key, row if isinstance(row, dict) else json.loads(row)) for key, row in rows]
+
+    def record_export(self, stream: str, first: int, last: int, rows: int, path: str, sha256: str) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT INTO audit_export (stream, first_key, last_key, rows, path, sha256)"
+                         " VALUES (%s, %s, %s, %s, %s, %s)", (stream, first, last, rows, path, sha256))
+
+
+# What each stream of the archive holds, keyed by a number that only grows (audit_export.py).
+EXPORT_SQL = {
+    "decisions": "SELECT seq, jsonb_build_object('decision_id', decision_id, 'at', at, 'principal', principal,"
+                 " 'privilege', privilege, 'resource', resource, 'allowed', allowed, 'revision', revision)"
+                 " FROM decision_log WHERE seq > %s ORDER BY seq LIMIT %s",
+    # Events are written by several paths at once (apply, sync, review), so one with a smaller id may commit later: only
+    # the ids below the first one of the last 5 minutes are taken.
+    "events": "SELECT id, jsonb_build_object('id', id, 'at', at, 'actor', actor, 'kind', kind, 'version', version,"
+              " 'detail', detail) FROM change_event WHERE id > %s AND id < coalesce((SELECT min(id) FROM change_event"
+              " WHERE at >= now() - interval '5 minutes'), 9223372036854775807) ORDER BY id LIMIT %s",
+    "versions": "SELECT version, jsonb_build_object('version', version, 'created_at', created_at, 'created_by', created_by,"
+                " 'reason', reason, 'based_on', based_on, 'content', content, 'content_sha256', content_sha256)"
+                " FROM policy_version WHERE version > %s ORDER BY version LIMIT %s",
+}
 
 
 def _like(text: str) -> str:
