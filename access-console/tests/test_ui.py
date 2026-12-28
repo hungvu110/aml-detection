@@ -352,17 +352,55 @@ def test_the_policies_page_writes_the_users_and_groups_of_an_entry(setup, store)
     assert "user carol · group grp_reporting" in page and "except group grp_reporting" in page
 
 
-@pytest.mark.parametrize("path", ["/ui/draft/apply", "/ui/draft/discard", "/ui/draft/grants", "/ui/policies/save", "/ui/sync"])
-def test_a_form_sent_after_the_session_ended_comes_back_to_a_page(setup, path):
+FORMS = [("/ui/draft/open", "/ui/draft"), ("/ui/draft/restore", "/ui/draft"), ("/ui/draft/discard", "/ui/draft"),
+         ("/ui/draft/apply", "/ui/draft"), ("/ui/draft/grants", "/ui/draft"), ("/ui/policies/save", "/ui/policies"),
+         ("/ui/policies/convert", "/ui/policies"), ("/ui/sync", "/ui/users"), ("/ui/review/sign", "/ui/review")]
+NOT_SENT = "was <b>not</b> carried out"
+
+
+def end_session(monkeypatch, seconds=3600):
+    """The clock of the pages moves on: the session of 15 minutes is over, its cookie is still in the browser."""
+    import time
+    from types import SimpleNamespace
+
+    from aml_access_console.web import ui
+    monkeypatch.setattr(ui, "time", SimpleNamespace(time=lambda: time.time() + seconds))
+
+
+@pytest.mark.parametrize(("path", "page"), FORMS)
+def test_a_form_sent_after_the_session_ended_comes_back_to_its_page(setup, monkeypatch, path, page):
     """The sign-in returns with a GET: sent back to a form's own address it would answer 405 Method Not Allowed."""
     client, kc, *_ = setup
-    refused = client.post(path, data={"csrf": "x"}, follow_redirects=False)
-    assert refused.status_code == 303
-    target = urllib.parse.parse_qs(urllib.parse.urlsplit(refused.headers["location"]).query)["next"][0]
     sign_in(client, kc)
-    page = client.get(target)
-    assert page.status_code == 200, target
-    assert "was <b>not</b> carried out" in page.text and "carried out" not in client.get(target).text   # said once
+    with monkeypatch.context() as later:
+        end_session(later)
+        refused = client.post(path, data={"csrf": "x"}, follow_redirects=False)
+    assert refused.status_code == 303 and refused.headers["location"] == f"/auth/login?next={page}"
+    sign_in(client, kc, page)
+    shown = client.get(page)
+    assert shown.status_code == 200 and NOT_SENT in shown.text
+    assert NOT_SENT not in client.get(page).text   # said once
+
+
+def test_a_form_sent_without_a_session_leaves_no_cookie(setup):
+    """Such as a POST from another site (SameSite=Lax holds the cookie back): a new cookie would replace the live session."""
+    client, *_ = setup
+    refused = client.post("/ui/draft/apply", data={"csrf": "x"}, follow_redirects=False)
+    assert refused.status_code == 303 and "set-cookie" not in refused.headers
+
+
+def test_the_notice_is_not_shown_long_after(setup, monkeypatch):
+    client, kc, *_ = setup
+    sign_in(client, kc)
+    with monkeypatch.context() as earlier:
+        end_session(earlier, 3600)
+        client.post("/ui/draft/apply", data={"csrf": "x"}, follow_redirects=False)
+    with monkeypatch.context() as much_later:     # the sign-in was left aside, and done an hour after
+        end_session(much_later, 7200)
+        kc.claims = {**(getattr(kc, "claims", None) or {}), "exp": 9999999999}
+        sign_in(client, kc)
+        page = client.get("/ui", follow_redirects=False)
+        assert page.status_code == 200 and "<h1>Overview</h1>" in page.text and NOT_SENT not in page.text
 
 
 def test_the_address_of_the_apply_form_opened_as_a_page_shows_the_draft(setup):
