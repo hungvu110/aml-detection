@@ -135,7 +135,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 
 - Mỗi task là một `SparkApplication` do Airflow gửi lên Kubeflow Spark Operator, dùng **một image** chung (Spark 3.5.2) có Delta, connector UC, S3A, jar extension OPA, plugin lineage DataHub, thư viện GX. Phiên bản các jar này phải khớp nhau; đây là chỗ dễ vỡ nhất của cả hệ thống (mục 3.5).
 - **Đã triển khai ngày 13/12/2026** (`deploy/values/airflow/README.md`): Airflow 3.2.2 từ chart chính thức với `KubernetesExecutor`, đăng nhập qua Keycloak, DAG đồng bộ bằng git-sync từ `dags/`. Job Spark được gửi bằng **`SparkKubernetesOperator`** và dựng bởi một hàm duy nhất (`dags/aml_common/spark_app.py`), hàm này tự thêm event log và khoá MinIO của danh tính; chính sách admission `spark-identity` từ chối danh tính job gửi job dưới tài khoản khác. Hiện mới có một DAG thử (SparkPi); các DAG ở mục 3.1 và image dùng chung chưa được xây.
-- Cấu hình mặc định cho laptop: driver 1 core 2 GB, 2 executor 2 core 3 GB. Một Airflow pool `spark` với 1 slot đảm bảo không có hai job Spark lớn cùng chạy. Job nhỏ (đọc Postgres, metadata) chạy dạng pod Python thường, không qua Spark.
+- Cấu hình mặc định cho laptop: driver 1 core 2 GB, 1 executor 2 core 3 GB (trước 28/12/2026 là 2 executor; `EXECUTORS` trong `dags/aml_common/spark_app.py` đặt cho mọi job, mục 10). Một Airflow pool `spark` với 1 slot đảm bảo không có hai job Spark lớn cùng chạy. Job nhỏ (đọc Postgres, metadata) chạy dạng pod Python thường, không qua Spark.
 - Mỗi job theo cùng một khuôn: đọc đầu vào theo cửa sổ → tính → **GX validate** → `replaceWhere` partition D → ghi số đo chạy (số dòng, thời gian) vào `aml_analysis.dq.dq_result`.
 - Danh tính job: mỗi DAG chạy bằng service account k8s riêng, ánh xạ sang danh tính máy (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); khoá MinIO và client secret Keycloak gắn theo danh tính đó. Sáu tài khoản này đã có từ ngày 13/12/2026 (`deploy/values/job-identities/README.md`); mối liên kết giữa tài khoản và khoá MinIO của nó được cưỡng chế bằng một `ValidatingAdmissionPolicy` (`deploy/k8s/admission-policies`): pod chạy bằng `svc-X` chỉ dùng được khoá `X`.
 - Event log: mỗi job còn ghi event log của Spark vào bucket `aml-sparklogs`, nơi Spark History Server đọc (mục 3.6). Cấu hình này nằm trong một template `SparkApplication` gốc duy nhất, nên job không thể quên.
@@ -643,7 +643,20 @@ Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọ
 
 ## 10. Ngân sách tài nguyên
 
-Con số dưới đây là **ước lượng của tôi, chưa đo**, trừ DataHub có dẫn nguồn.
+**Đo ngày 28/12/2026** (Prometheus, 7 tới 12 ngày, node 21,5 GiB), khi chưa có DataHub:
+
+| Phần | Bộ nhớ |
+|---|---|
+| Nền tảng lúc rảnh, sau khi làm nhẹ Grafana, Keycloak và Unity Catalog | 7,5 GiB (trước đó 8,4) |
+| Nền tảng khi một job chạy (MinIO và Airflow tăng lên) | khoảng 10 GiB |
+| Một job: driver 2,0 GiB, mỗi executor 4,0 GiB | 6 GiB với 1 executor, 10 GiB với 2 |
+| DataHub (GMS, frontend, OpenSearch, Postgres riêng, không Kafka) | khoảng 3,6 GiB, là ước lượng cho tới khi chạy thật |
+
+Vì vậy DataHub và một job 2 executor không cùng chạy được. Lựa chọn (28/12/2026): **DataHub bật thường trực và mỗi job có 1 executor**. Khi chạy bù IBM nhiều ngày, một pull request tắt DataHub và đặt `EXECUTORS = 2`; một pull request khác chuyển lại.
+
+Laptop là giới hạn thứ hai: nó có 31,4 GiB, máy ảo được lấy tới 22 GiB và không trả lại. Ngày 28/12/2026, trình duyệt và máy ảo cùng làm đầy bộ nhớ và kernel đã kill máy ảo. Laptop nay có 16 GB swap; hãy giữ trình duyệt nhẹ khi job chạy.
+
+Các con số dưới đây là **ước lượng ban đầu**, giữ lại cho những phần chưa có (Superset, MLflow, Kyuubi).
 
 | Nhóm | RAM ước lượng |
 |---|---|
@@ -655,7 +668,7 @@ Con số dưới đây là **ước lượng của tôi, chưa đo**, trừ Data
 | Giám sát (Prometheus, Grafana) | 1,5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
-| Một job Spark (driver + 2 executor) | 8 GB |
+| Một job Spark (driver + 2 executor; từ 28/12/2026 là 1) | 8 GB |
 | **Tổng** | **khoảng 22–27 GB** |
 
 Về DataHub: trang hỗ trợ của DataHub khuyến nghị tối thiểu 8 GB RAM cho Docker khi chạy bản quickstart, và một người dùng báo bản 0.12.1 dùng hơn 5 GB một chút. Đây là thành phần nặng nhất sau Spark.

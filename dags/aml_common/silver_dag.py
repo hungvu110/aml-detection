@@ -64,7 +64,7 @@ def build_silver_static_dag(*, dag_id: str, description: str, sources: list[str]
                     arguments=static_arguments(source, "{{ dag_run.run_after | ds }}", task_id),
                     # the bronze and silver tables, the labels when the job writes them, and the quality results of the gate
                     catalogs=(f"aml_{source}", *(["aml_labels"] if labels else []), "aml_analysis"),
-                    driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
+                    driver_memory="2g", executor_cores=2, executor_memory="3g",
                 ),
                 random_name_suffix=False,
                 get_logs=True,
@@ -104,7 +104,7 @@ def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, 
                 arguments=transaction_arguments(source, variants),
                 catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # bronze and silver, the labels, and the quality results of the gate
                 spark_conf=FEW_FILES_CONF,
-                driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
+                driver_memory=driver_memory, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,
             get_logs=True,
@@ -148,7 +148,7 @@ def build_daily_account_dag(*, dag_id: str, description: str, source: str, first
                 arguments=daily_arguments(source),
                 catalogs=(f"aml_{source}", "aml_labels", "aml_analysis"),  # silver, the labels, and the quality results of the gate
                 spark_conf=FEW_FILES_CONF,
-                driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
+                driver_memory=driver_memory, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,
             get_logs=True,

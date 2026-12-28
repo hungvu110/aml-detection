@@ -35,7 +35,7 @@ with DAG(
                 main_file="local:///opt/aml/maintain_tables.py",
                 arguments=maintenance.tables_of(catalog),
                 catalogs=(catalog,),
-                driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g",
+                driver_memory="2g", executor_cores=2, executor_memory="3g",
             ),
             random_name_suffix=False,
             get_logs=True,

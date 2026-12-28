@@ -1,11 +1,12 @@
 """The base SparkApplication of the DAGs: run with `python -m unittest discover -s dags/tests` (no Airflow needed)."""
+import re
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aml_common.spark_app import FEW_FILES_CONF, IDENTITIES, spark_application  # noqa: E402
+from aml_common.spark_app import EXECUTORS, FEW_FILES_CONF, IDENTITIES, spark_application  # noqa: E402
 
 
 def build(identity="svc-pipeline", **overrides):
@@ -90,10 +91,20 @@ class SparkApplicationTest(unittest.TestCase):
 
     def test_few_files_conf_keeps_a_day_in_as_many_files_as_the_job_has_cores(self):
         # A persisted DataFrame defeats adaptive execution, so Spark's default of 200 shuffle partitions wrote about 166 files of 1 MB for each IBM day and
-        # 230 files of 8 KB for each AMLGentex day (280 000 small files by 22 Dec 2026). The jobs run on 2 executors of 2 cores: more than 4 only adds files.
+        # 230 files of 8 KB for each AMLGentex day (280 000 small files by 22 Dec 2026). The jobs run on 1 or 2 executors of 2 cores: more than 4 only adds files.
         self.assertEqual(FEW_FILES_CONF, {"spark.sql.shuffle.partitions": "4"})
-        conf = build(spark_conf=FEW_FILES_CONF, executors=2, executor_cores=2)["spec"]["sparkConf"]
+        conf = build(spark_conf=FEW_FILES_CONF)["spec"]["sparkConf"]
         self.assertEqual(conf["spark.sql.shuffle.partitions"], "4")
+
+    def test_one_line_sets_the_executors_of_every_job(self):
+        # 2 executors and DataHub do not fit in the memory of the node together (doc 08 s10): the number changes in one place.
+        self.assertEqual(EXECUTORS, 1)
+        self.assertEqual(build()["spec"]["executor"]["instances"], EXECUTORS)
+        dags = Path(__file__).resolve().parents[1]
+        own = [f"{path.name}:{number}" for path in sorted([*dags.glob("*.py"), *dags.glob("aml_common/*.py")])
+               for number, line in enumerate(path.read_text().splitlines(), 1)
+               if re.search(r"\bexecutors=", line) and path.name != "spark_smoke.py"]     # the smoke jobs are small on purpose
+        self.assertEqual(own, [])
 
     def test_a_job_without_the_few_files_conf_keeps_the_spark_default(self):
         self.assertNotIn("spark.sql.shuffle.partitions", build()["spec"]["sparkConf"])

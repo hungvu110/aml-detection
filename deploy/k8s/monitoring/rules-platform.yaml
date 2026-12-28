@@ -69,7 +69,7 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: "Node memory low: {{ $value | humanizePercentage }} available"
-            description: "A Spark job asks for 11.2 GiB."
+            description: "A Spark job asks for 7.0 GiB with one executor, 11.2 GiB with two."
             action: "Stop a heavy job or free memory."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
         - alert: ContainerOOMKilled
