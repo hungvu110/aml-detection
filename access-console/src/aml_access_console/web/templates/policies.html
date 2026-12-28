@@ -45,6 +45,6 @@
   </tr>
   {% else %}<tr><td colspan="4" class="muted">{{ 'No policy matches.' if q else 'No policy.' }}</td></tr>{% endfor %}
 </table>
-{% if tab == 'catalog' %}<p class="muted">🔒 The fixed denies of doc 06 (labels, bronze, investigator), the bootstrap admin and the console's lookup identity stay in Git and are not listed here; the Resources page shows them on each node.</p>{% endif %}
+{% if tab == 'catalog' %}<p class="muted">🔒 The fixed denies of doc 06 (labels, bronze, customer names, investigator), the bootstrap admin and the console's lookup identity stay in Git and are not listed here; the Resources page shows them on each node.</p>{% endif %}
 {% if user.role != 'admin' %}<p class="muted">You read the live version; only grp_admin edits.</p>{% endif %}
 {% endblock %}

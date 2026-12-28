@@ -20,7 +20,7 @@ Ranger cho admin một màn hình để khai báo ai được làm gì trên res
 | Delegated admin theo resource; security zone | Phase 8, tùy chọn (mục 16.6) |
 | Policy che dữ liệu và lọc dòng | Phase 6: extension Spark hỏi OPA (tài liệu 06, mục 6.6; mục 16.4) |
 | Policy deny và ngoại lệ | Phase 3: deny kèm ngoại lệ, deny luôn thắng allow; các luật cứng của tài liệu 06 là deny cố định trong Git (mục 16.1) |
-| Policy theo tag (Atlas) | Phase 5: policy theo mức phân loại của data contract ODCS, C0 tới C6 (mục 16.3) |
+| Policy theo tag (Atlas) | Phase 5: mức phân loại của data contract ODCS (C0 tới C6), thực thi bằng deny cố định trong Git và một cổng kiểm CI (mục 16.3) |
 | Thời hạn hiệu lực của policy | Phase 3: grant có ngày hết hạn (mục 16.2) |
 
 ## 2. Phạm vi
@@ -283,10 +283,12 @@ Mỗi phase là một hoặc hai pull request, mỗi PR được chủ dự án 
 | 2 | Đồng bộ danh tính và các trang chỉ đọc | Thêm `analyst3` vào `grp_analyst` thì sau ≤ 70 giây user đó SELECT được `silver`; gỡ ra thì mất quyền |
 | 3 | Sửa, kiểm tra, phiên bản, diff, rollback, kiểm tra quyền, guard G1–G5; deny kèm ngoại lệ và deny cố định trong Git (16.1); grant có thời hạn (16.2) | Grant mới có tác dụng trong 10 giây; rollback chạy; mỗi guard có một kiểm thử âm; deny thắng grant khớp với nó; grant hết hạn ngừng tác dụng đúng hạn mà không cần phiên bản mới |
 | 4 | Audit quyết định (4a, đã xây) và rà soát quyền (16.5, 4b, đã xây) | Một truy vấn bị từ chối hiện ra kèm user, quyền, resource và phiên bản trong 15 giây; báo cáo rà soát liệt kê ai đọc được C3, C4, C5 và ghi lại chữ ký của MLRO |
-| 5 | Policy theo phân loại từ data contract ODCS (16.3) | Một bảng mới có cột C5 bị từ chối với `svc-detect` mà không cần viết grant hay deny nào cho nó |
+| 5 (đã xây) | Mức phân loại của data contract ODCS: deny cố định trên tên khách hàng và một cổng kiểm CI (16.3) | Một bảng mới có cột C3 hoặc C5 hỏng ở CI cho tới khi chỉ những người đọc theo tài liệu 06 được cấp quyền đọc nó |
 | 6 | Lọc dòng và che cột: extension Spark hỏi OPA dùng chung (16.4) | Các kiểm thử T20 tới T24 của tài liệu 06 qua; `analyst` thấy `customer_name` đã băm; các dòng holdout bị ẩn với `analyst` |
 | 7 | Cổng truy vấn cho người dùng: Kyuubi khóa cấu hình Spark (tài liệu 06) | Người dùng không tắt được extension (T15) |
 | 8 (tùy chọn) | Delegated admin theo catalog, thuộc tính user từ Keycloak trong row filter, xuất bản sao mỗi đêm (16.6) | Delegated admin chỉ sửa được catalog của mình |
+
+Phase 6 tới 8 chưa có kế hoạch làm: chỉ bắt đầu khi có use case cần tới.
 
 Phase 3 đi bốn pull request. 3a gồm deny, deny cố định và ngày hiệu lực trong Rego. 3b gồm trình sửa, các kiểm tra, Apply, Restore và các guard. 3c gồm danh tính lookup và trang Resource. 3d gồm các màn hình policy kiểu Ranger (phần 15).
 
@@ -327,13 +329,14 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 - Các luật cứng của tài liệu 06 trở thành **deny cố định trong Git**, cạnh `bootstrap_admin`, nên console không gỡ được. Ví dụ: không `svc-*` nào ngoài `svc-pipeline`, `svc-eval` và `svc-mlops` được đọc `aml_labels`, và `svc-detect` không bao giờ được đọc nhãn. Deny trong console dành cho các trường hợp còn lại.
 - Câu hỏi mẫu (G1) vẫn chạy trên mọi bản nháp; một deny làm đổi đáp án nào trong đó bị từ chối giống như grant.
 
-**Đã xây ở phase 3a** (24/12/2026). `uc.rego` chỉ cho phép khi có grant phủ yêu cầu và không có deny nào phủ nó. Admin khởi tạo vẫn đứng trên tất cả. Kiểm thử: `deploy/helm/opa/tests/denies_test.rego` và thêm bốn câu hỏi mẫu. Bốn deny cố định nằm trong `deploy/helm/opa/files/data.json`; chart biến chúng thành `bootstrap.json` cạnh `bootstrap_admin`:
+**Đã xây ở phase 3a** (24/12/2026). `uc.rego` chỉ cho phép khi có grant phủ yêu cầu và không có deny nào phủ nó. Admin khởi tạo vẫn đứng trên tất cả. Kiểm thử: `deploy/helm/opa/tests/denies_test.rego` và thêm bốn câu hỏi mẫu. Các deny cố định nằm trong `deploy/helm/opa/files/data.json`; chart biến chúng thành `bootstrap.json` cạnh `bootstrap_admin`:
 
 | Tên | Từ chối | Với | Ngoại lệ |
 |---|---|---|---|
 | `labels-read` | SELECT trên `aml_labels.*` | mọi người | `svc-pipeline`, `svc-eval`, `svc-mlops`, `analyst`, `validator` (P4) |
 | `labels-write` | MODIFY trên `aml_labels.*` | mọi người | `svc-pipeline` (P4) |
 | `bronze` | SELECT và MODIFY trên `aml_ibm.bronze`, `aml_amlgentex.bronze` | mọi người | `svc-pipeline` (bronze chứa nhãn, mục 2.3) |
+| `customer-names` (thêm ở phase 5, 16.3) | SELECT trên `silver.account_ext` của `aml_ibm` và `aml_amlgentex` | mọi người | `svc-pipeline`, `svc-screen` (mục 4.2 của tài liệu 06) |
 | `investigator` | mọi quyền trên mọi catalog | `investigator` | không (P7) |
 
 `labels-write` lấy đi quyền MODIFY trên `aml_labels` mà phiên bản 1 đã cấp cho `svc-eval`; ma trận của tài liệu 06 (mục 4.2) chỉ cho nó quyền R trên nhãn, và hiện chưa có job nào chạy bằng `svc-eval`. Quyền SELECT nhãn của nó là một grant cần thêm trên console: thay đổi thật đầu tiên làm bằng trình sửa của phase 3b.
@@ -346,13 +349,17 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 
 **Đã xây ở phase 3a:** `valid_from` và `valid_until` trên grant và location grant, theo RFC 3339 có múi giờ, được console kiểm tra và Rego đọc bằng `time.parse_rfc3339_ns`. **Đã xây ở phase 3b:** trang Chính sách và trang Draft liệt kê các grant có thời hạn sắp hết trong 7 ngày và những grant đã hết. Hai gauge `access_console_grants_ending_soon` và `access_console_grants_ended` cấp cho alert `AccessConsoleGrantsEnded`, alert này bắn khi một grant đã hết hạn vẫn còn trong danh sách sau 24 giờ.
 
-### 16.3 Policy theo phân loại (phase 5)
+### 16.3 Policy theo phân loại (phase 5, đã xây 28/12/2026)
 
-Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên bảng mới được bảo vệ ngay khi được gắn tag. Ở đây tag đã có sẵn: data contract ODCS gán cho mỗi cột một mức phân loại của tài liệu 06 (C0 tới C6). Hiện 31 contract đánh dấu 36 cột C5 (nhãn) và 3 cột C3 (PII).
+Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên bảng mới được bảo vệ ngay khi được gắn tag. Ở đây tag đã có sẵn: data contract ODCS gán cho cột mức phân loại của tài liệu 06 (C0 tới C6), và đánh dấu bảng nhãn bằng `kind: label`.
 
-- CI biến các contract thành `classifications` (catalog, schema, bảng, cột → mức), giống cách `governance/ddl.py` tạo `tables.json`. Console phục vụ chúng trong bundle như một root riêng. Đổi phân loại thì đi qua pull request, như contract.
-- Một policy theo tag nói: mức → các role → `allow`, `deny` hoặc một kiểu che. Ví dụ: C3 bị che `HASH` với `analyst` và `svc-detect`; C5 bị deny với mọi role trừ những người được đọc theo tài liệu 06.
-- Ở mức catalog (Unity Catalog, hiện nay), một bảng nhận mức phân loại chặt nhất trong các cột của nó. Che cột cần extension Spark (16.4).
+Kế hoạch ban đầu là đưa các tag vào bundle và viết policy theo tag trong console. Nó được thay bằng cách nhỏ hơn nhưng bảo vệ như nhau, không thêm màn hình và không thêm root nào vào bundle: **deny cố định trong Git, và một cổng kiểm CI gắn chúng với contract**.
+
+- **Deny cố định `customer-names`.** SELECT trên `silver.account_ext` (tên khách hàng và tên thực thể, C3) bị từ chối với mọi người trừ `svc-pipeline` và `svc-screen`. Nhãn và bronze (C5) đã có deny riêng (16.1). Console không gỡ được deny cố định.
+- **File.** Policy MinIO của `svc-detect` chặn `aml-lake/silver/account_ext/`, vì job tự viết giữ khóa riêng và có thể đọc vòng qua Unity Catalog. Các danh tính job khác vốn không có quyền trên những file này, hoặc cần chúng (`svc-screen`).
+- **Cổng kiểm** (`access-console/tests/test_classified_readers.py`). Với mỗi bảng mà contract đánh dấu C3 hoặc C5, nó cấp mọi thứ cho mọi user của realm rồi hỏi binary OPA thật xem ai đọc được bảng: chỉ những người đọc theo tài liệu 06 được phép xuất hiện. Sau đó nó hỏi y như vậy với các policy MinIO, tại vị trí mà contract đặt bảng. Vì vậy một bảng mới chứa tên hoặc nhãn sẽ hỏng ở CI cho tới khi nó được đóng, hoặc cho tới khi người đọc của nó được thêm vào cổng kiểm trong một pull request có review.
+
+Cổng kiểm không thấy được một cột mà contract không phân loại: phân loại cột mới vẫn là một phần của việc review contract. Muốn che một cột thay vì từ chối cả bảng thì cần extension Spark (16.4).
 
 ### 16.4 Lọc dòng và che cột: extension Spark hỏi OPA (phase 6)
 
@@ -367,7 +374,7 @@ Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên b�
   - cấm UPDATE, DELETE, MERGE trên bảng có cột bị che;
   - mỗi bảng chỉ một lần gọi OPA.
 - **OPA chạy ở đâu.** OPA dùng chung như hiện nay; OPA cạnh mỗi driver (sidecar) là lựa chọn sau này, chịu lỗi tốt như cache của Ranger, đổi lại tốn khoảng 30–60 MiB mỗi job.
-- **Dữ liệu.** Thêm hai root vào bundle, `masks` và `row_filters`, sửa trên màn hình Chính sách như grant, với cùng cơ chế phiên bản, kiểm tra và audit. Policy theo tag (16.3) cũng sinh ra mask.
+- **Dữ liệu.** Thêm hai root vào bundle, `masks` và `row_filters`, sửa trên màn hình Chính sách như grant, với cùng cơ chế phiên bản, kiểm tra và audit.
 - **Giới hạn.** Cho tới khi người dùng truy vấn qua Kyuubi (phase 7), extension chỉ chạy trong các job `svc-*`, và một job viết tay tắt được nó. MinIO vẫn là rào quyết định (tài liệu 06, mục 6.4).
 
 ### 16.5 Rà soát quyền (phase 4, đã xây ở 4b)

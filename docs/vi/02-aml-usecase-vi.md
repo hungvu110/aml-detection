@@ -355,6 +355,8 @@ Mỗi use case sinh một hoặc vài bảng gold từ các bảng silver ở tr
 | UC5 Cảnh báo và hồ sơ | alert\_raw, customer\_risk\_daily, transaction | aml\_case, case\_alert, case\_decision | Postgres + giao diện điều tra, có ghi ngược | Ngày |
 | UC6 Đo và tinh chỉnh | alert\_raw, case\_decision, txn\_label, laundering\_pattern | rule\_performance, typology\_coverage, threshold\_experiment | Dashboard | Tuần hoặc tháng, và khi thử ngưỡng |
 
+UC1 không tự đọc `silver.account_ext`: bảng đó chứa tên khách hàng và bị đóng với `svc-detect` (tài liệu 06, mục 4.2). Vì vậy job tạo `features` (`svc-pipeline`) phải chép sang đó các cột UC1 cần (tuổi, lương, số dư ban đầu, thành phố); bảng này được viết cùng lúc với UC1.
+
 ### Thứ tự chạy mỗi ngày nghiệp vụ
 
 1. Nạp file giao dịch của ngày vào bronze, chuẩn hoá vào silver transaction, cập nhật account và account\_edge\_daily.

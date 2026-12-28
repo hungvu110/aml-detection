@@ -31,6 +31,7 @@ schema:
     physicalType: string
     required: true
     description: 'Entity name as it appears in the file, e.g. Corporation #82502'
+    classification: C3
   - name: entity_type
     logicalType: string
     physicalType: string

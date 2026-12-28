@@ -89,6 +89,42 @@
    "why": "the silver job writes silver"
   },
   {
+   "principal": "svc-detect@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_amlgentex",
+   "schema": "silver",
+   "table": "account_ext",
+   "allow": false,
+   "why": "fixed deny customer-names: the detection jobs never read a customer name"
+  },
+  {
+   "principal": "analyst1@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "silver",
+   "table": "account_ext",
+   "allow": false,
+   "why": "fixed deny customer-names: an analyst reads silver without the names"
+  },
+  {
+   "principal": "svc-case@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_ibm",
+   "schema": "silver",
+   "table": "account_ext",
+   "allow": false,
+   "why": "fixed deny customer-names: grouping cases needs no name"
+  },
+  {
+   "principal": "svc-screen@aml.local",
+   "privilege": "SELECT",
+   "catalog": "aml_amlgentex",
+   "schema": "silver",
+   "table": "account_ext",
+   "allow": true,
+   "why": "screening compares the customer names with the watchlists"
+  },
+  {
    "principal": "svc-pipeline@aml.local",
    "privilege": "MODIFY",
    "catalog": "aml_amlgentex",

@@ -51,6 +51,7 @@ schema:
     physicalType: string
     required: false
     description: The generated name, used by UC2
+    classification: C3
   - name: source_system
     logicalType: string
     physicalType: string

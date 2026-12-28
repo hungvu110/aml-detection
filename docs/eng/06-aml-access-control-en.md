@@ -56,7 +56,7 @@ Eight identities, each matching a different data boundary. `svc-mlops` and `svc-
 | Identity | Work it runs | Reads | Writes |
 |---|---|---|---|
 | `svc-pipeline` | Source ingestion, label separation, bronze → silver → features | landing, `bronze`, `reference`, `config` | `bronze`, `silver` (including PII columns), `features`, `aml_labels` |
-| `svc-detect` | UC1, UC3, UC4 | `silver` (PII columns masked), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
+| `svc-detect` | UC1, UC3, UC4 | `silver` (not `account_ext`, the table with the names), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
 | `svc-screen` | UC2 screening | `silver` (PII columns unmasked), `reference`, `config` | `gold.screening_hit` |
 | `svc-case` | UC5 case grouping and ranking; the only identity that connects to Postgres for the Case API | `gold` (detection block), `silver.transaction`, `champion` model | `gold.aml_case`, `case_alert`, Postgres |
 | `svc-eval` | UC6 effectiveness measurement; cross-domain evaluation of M1–M4; investigator simulation (lab only) | `gold`, `features`, `aml_labels`, `config`, MLflow (read models) | `gold` (measurement block), `aml_analysis`; decisions with `decision_source = 'SIMULATOR'` through the Case API |
@@ -129,14 +129,14 @@ Notes:
 - "(dev)" means only on the dev environment with sample data; prod is run by machine identities.
 - `admin` deliberately does not read prod data, including PII and labels. The person who builds the pipeline does not need to see the data to build it: use sample or synthetic data. This mirrors how MinIO separates the `infraAdmin` and `iamAdmin` roles from data rights.
 - `investigator` has no column in the lakehouse: all investigation happens in Postgres through the Case API.
-- PII column: `—` means the clear value is not visible. Because D2 keeps the table as is, this is column masking by the Spark extension following OPA's decision, not file blocking.
+- PII column: `—` means the clear value is not visible. Since 28 Dec 2026 this is a refusal of the whole table `silver.account_ext` (fixed deny `customer-names`, section 4.2); the column masking by the Spark extension can replace it later, so that `analyst` reads the other columns.
 
 ### 4.2 Machines
 
 | Identity | Landing | Bronze | Silver | PII | Features | Gold: detection | Gold: case | Gold: measures | Labels | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
-| `svc-detect` | — | — | R | **— (masked)** | RW | W | — | — | **— (masked)** | R | — | — |
+| `svc-detect` | — | — | R (not `account_ext`) | **—** | RW | W | — | — | **— (masked)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | via API | READ |
@@ -148,7 +148,11 @@ Notes:
 
 The AML Access Console has a Unity Catalog identity of its own, `access-console@aml.local` (the service account of its Keycloak client), which is not a role and has no cell either: `uc.rego` lets it BROWSE the names of catalogs, schemas and tables, for the console's Resources page, and nothing else. It is set in Git (`data.console_lookup`, next to `bootstrap_admin`), so the console cannot widen it (document 14, section 9).
 
-The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. The two conditions are not equally hard. Labels are blocked at MinIO (403, no way around it). The name column is masked by the Spark extension following OPA's decision, and since `svc-detect`'s job is hand-written Spark code, this layer is a soft barrier: the job's Spark session can disable the extension itself (see 6.4). To make it as hard as labels the table would have to be split into `account_pii`; you chose to keep the table (D2), so this is an accepted risk. An automated test must check both on every run.
+The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. Both are hard barriers. Labels are blocked at MinIO (403, no way around it). The names are blocked in the same two places since 28 Dec 2026: the fixed deny `customer-names` in Git refuses SELECT on `silver.account_ext` to everyone but `svc-pipeline` and `svc-screen`, whatever the console grants, and the MinIO policy of `svc-detect` denies the files of that table. The table is not split (D2): it is closed whole, because Unity Catalog decides on tables and the Spark extension that would mask the column does not exist yet (and a hand-written job could turn it off, see 6.4).
+
+What the closed table costs: `account_ext` of AMLGentex also holds age, salary, opening balance and city, which UC1 needs, and that of IBM holds the entity type. These columns are not names (C2), so `svc-pipeline` is to copy the ones a use case needs into `features`, where `svc-detect` reads them. No feature table holds them yet: it comes with UC1.
+
+CI checks both conditions on every change of the contracts, the OPA data or the MinIO policies (`access-console/tests/test_classified_readers.py`, document 14, section 16.3).
 
 ### 4.3 Separation-of-duties and four-eyes rules
 
@@ -280,7 +284,7 @@ Row filters and column masks are features of Databricks Unity Catalog; UC OSS do
 
 | Need | Local | Databricks |
 |---|---|---|
-| Mask customer names for `svc-detect` and `analyst` | OPA returns the `HASH` mask for `customer_name`, `entity_name` of `silver.account_ext`; the extension applies it; one table kept (D2) | Column mask attached through governed tags |
+| Mask customer names for `analyst` (`svc-detect` is refused the table, section 4.2) | Today the whole table is refused. With the extension: OPA returns the `HASH` mask for `customer_name`, `entity_name` of `silver.account_ext`; the extension applies it; one table kept (D2) | Column mask attached through governed tags |
 | Filter rows by user group or attribute inside the lakehouse | OPA returns a list of `(column, operator, value)` conditions that the extension adds to the plan | Row filter |
 | The 8-week holdout is read only by `validator` (document 07) | `analyst`: OPA returns `business_date < holdout_start` on label tables partitioned by date; users go through Kyuubi, so they cannot turn it off (T15). `svc-mlops`: a MinIO Deny on the partition prefixes inside the holdout window, generated from `holdout_start` in `policy.yaml` (a hard barrier, since a hand-written job can turn the extension off). `svc-mlops` may not read label tables that are not partitioned by date (`laundering_pattern`, `screening_truth`), since prefixes cannot block them. `svc-eval` is not filtered because UC6 needs the whole timeline; it only outputs C6 aggregates. Each label table must be reviewed again when writing the Rego | Row filter by group |
 | Investigator sees only assigned cases | RLS on Postgres | Row filter on the case table |
@@ -315,7 +319,7 @@ The snippets below are samples for building the test suite; table and column nam
 
 ### 7.1 Policy as code (the single source)
 
-Since 24 Dec 2026 OPA's data (roles, grants, location grants) no longer comes from this file. It lives in the AML Access Console (document 14), as immutable versions with an author and a reason, served to OPA as a signed bundle; the Rego and `bootstrap_admin` stay in Git. The file below still describes the other layers.
+Since 24 Dec 2026 OPA's data (roles, grants, location grants) no longer comes from this file. It lives in the AML Access Console (document 14), as immutable versions with an author and a reason, served to OPA as a signed bundle; the Rego and `bootstrap_admin` stay in Git. The file below still describes the other layers. The samples of this section that mask the names for `svc-detect` (here and in the OPA data) predate the fixed deny `customer-names`: `svc-detect` is refused the whole table `silver.account_ext` (section 4.2).
 
 ```yaml
 # access/policy.yaml — source of truth; all other configuration is generated from it
@@ -410,6 +414,12 @@ The generator reads this file and emits five things: the MinIO policy (machine i
         "arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*",
         "arn:aws:s3:::aml-lake/gold/customer_risk_daily/*"
       ]
+    },
+    {
+      "Sid": "NoCustomerNames",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::aml-lake/silver/account_ext", "arn:aws:s3:::aml-lake/silver/account_ext/*"]
     },
     {
       "Sid": "WriteOwnSparkEventLog",
@@ -813,7 +823,7 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T1 | `svc-detect` | Read `aml-labels` over S3 (bypassing Spark and UC) | 403 |
 | T2 | `svc-detect` | `SELECT` on `aml_labels.*` through Spark SQL | Denied (OPA) |
 | T3 | `svc-detect` | Read `aml-bronze` | 403 |
-| T4 | `svc-detect` | Read `customer_name` in `silver.account_ext` through SQL | Value masked |
+| T4 | `svc-detect` | Read `silver.account_ext` (`customer_name`) through SQL, and its files over S3 | Denied (OPA); 403 (MinIO) |
 | T5 | `investigator` | Read another person's case | 0 rows |
 | T6 | `investigator` | Directly `UPDATE` a case status | Denied |
 | T7 | `investigator` | Review a case they handled themselves | `transition` error |
@@ -827,12 +837,12 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T15 | Ordinary user | Set `spark.sql.optimizer.excludedRules` or other configuration keys (including the short form without prefix) to disable the OPA extension or to enable direct path reads | Rejected |
 | T16 | Ordinary user | Read an S3 path directly or use a MinIO access key | No key; path rejected |
 | T17 | Configuration check | The bundle revision active in OPA is the console's live version (document 14); Keycloak, MinIO and Postgres match `policy.yaml` | No drift |
-| T18 | `analyst` | Read `customer_name` in silver through Kyuubi | Value masked |
+| T18 | `analyst` | Read `customer_name` in silver through Kyuubi | Denied (OPA) until the extension exists, then value masked |
 | T19 | A user with rights only on `aml_ibm.silver` | Read `aml_amlgentex.silver` | Denied (OPA distinguishes catalogs) |
 | T20 | Any user | Turn OPA off or make it time out, then read a table through Spark and through UC | Spark rejects; UC returns 503; no path fails open |
 | T21 | `analyst` | `WHERE customer_name = '<real name>'` on a masked table | 0 rows |
 | T22 | A user with a mask on the table | `UPDATE`, `DELETE`, `MERGE` into that table | Denied |
-| T23 | `svc-detect` | Read a masked column through a CTE, subquery, join, view, DataFrame, streaming and an old version | Always masked |
+| T23 | `analyst` | Read a masked column through a CTE, subquery, join, view, DataFrame, streaming and an old version | Always masked |
 | T24 | Performance check | Number of OPA calls for a query that reads N tables | Equals N (one call per table) |
 | T25 | A job pod of identity X | Reference the key of another identity, the whole Secret `minio-users`, or `minio-root` | Refused by admission; the pod is not created |
 
@@ -886,7 +896,7 @@ Two conditions make the logs worth having: the logs are **not writable by the pe
 | # | Question | Decision | Consequence for the design |
 |---|---|---|---|
 | D1 | User identity | Keycloak | Realm `aml`: 9 users, groups by role; Airflow and MLflow take rights from groups; the generator puts the user list per role into the OPA data. Realm `platform` (added 13 Dec 2026): the operators of the platform, for Argo CD and other platform tools, kept apart so that another project can have its own realm |
-| D2 | Split PII out of `silver.account_ext` | Keep as is (no table split) | No `account_pii` and no `aml-pii` bucket; the customer-name column is masked by the Spark extension following OPA's decision. Consequence: for hand-written machine jobs this layer is a soft barrier (section 4.2). To make it hard, go back to the table-split option |
+| D2 | Split PII out of `silver.account_ext` | Keep as is (no table split) | No `account_pii` and no `aml-pii` bucket; the table is closed whole to everyone but `svc-pipeline` and `svc-screen` (since 28 Dec 2026, section 4.2), a hard barrier. Consequence: its other columns reach the use cases through `features`. Masking the name column only needs the Spark extension |
 | D3 | Bronze contains labels | Option a: treat `svc-pipeline` as trusted, verified by T13 | `svc-pipeline` can still read the labels mixed into bronze; separating labels at ingestion is left for a later hardening step |
 | D4 | Enable `server.authorization` in UC OSS | Enable, with an extra third-party tool | The tool is OPA: UC 0.8 asks OPA through `decision-url` for catalog rights and temporary credentials; Ranger was dropped (does not distinguish catalogs, adds three heavy services) |
 | D5 | Investigation UI | Option a: Postgres and Case API (RLS) | Hard barrier and four eyes; investigators have no path into the lakehouse |

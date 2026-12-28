@@ -20,7 +20,7 @@ Ranger gives an admin one screen to say who may do what on which resource, takes
 | Delegated admin per resource; security zones | Phase 8, optional (section 16.6) |
 | Masking and row-filter policies | Phase 6: the Spark extension asking OPA (document 06, section 6.6; section 16.4) |
 | Deny and exception policies | Phase 3: denies with exceptions, a deny beats any allow; the hard rules of document 06 are fixed denies in Git (section 16.1) |
-| Tag-based policies (Atlas) | Phase 5: policies by the classification of the ODCS contracts, C0 to C6 (section 16.3) |
+| Tag-based policies (Atlas) | Phase 5: the classification of the ODCS contracts (C0 to C6), enforced by fixed denies in Git and a CI gate (section 16.3) |
 | Policy validity period | Phase 3: grants with an end date (section 16.2) |
 
 ## 2. Scope
@@ -283,10 +283,12 @@ Each phase is one or two pull requests, each approved by the owner before merge.
 | 2 | Identity sync and the read-only pages | Adding `analyst3` to `grp_analyst` lets them SELECT `silver` within 70 s; removing them takes it away |
 | 3 | Editing, checks, versions, diff, rollback, access check, guards G1–G5; denies with exceptions and fixed denies in Git (16.1); grants with an end date (16.2) | A new grant works within 10 s; rollback works; each guard has a negative test; a deny beats a matching grant; an expired grant stops at its end date without a new version |
 | 4 | Decision audit (4a, built) and access review (16.5, 4b, built) | A refused query shows up with user, privilege, resource and version within 15 s; the review lists who can read C3, C4 and C5 and records the MLRO's sign-off |
-| 5 | Policies by classification from the ODCS contracts (16.3) | A new table with a C5 column is refused to `svc-detect` without any grant or deny written for it |
+| 5 (built) | The classification of the ODCS contracts: a fixed deny on the customer names and a CI gate (16.3) | A new table with a C3 or C5 column fails in CI until only its readers of document 06 can be granted it |
 | 6 | Row filters and column masks: the Spark extension asking the shared OPA (16.4) | Tests T20 to T24 of document 06 pass; `analyst` sees `customer_name` hashed; the holdout rows are hidden from `analyst` |
 | 7 | The query gateway for people: Kyuubi with the Spark settings locked (document 06) | A user cannot turn the extension off (T15) |
 | 8 (optional) | Delegated admin per catalog, user attributes from Keycloak in row filters, a nightly export (16.6) | A delegated admin can edit only their catalog |
+
+Phases 6 to 8 are not planned: they start only when a use case needs them.
 
 Phase 3 goes in four pull requests. 3a holds the denies, the fixed denies and the dates in the Rego. 3b holds the editor, the checks, Apply, Restore and the guards. 3c holds the lookup identity and the Resources page. 3d holds the Ranger-like policy screens (section 15).
 
@@ -327,13 +329,14 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 - The hard rules of document 06 become **fixed denies in Git**, next to `bootstrap_admin`, so the console cannot remove them. For example: no `svc-*` but `svc-pipeline`, `svc-eval` and `svc-mlops` reads `aml_labels`, and `svc-detect` never reads labels. The denies in the console are for everything else.
 - The golden questions (G1) still run on every draft; a deny that changes one of their answers is refused like a grant.
 
-**Built in phase 3a** (24 Dec 2026). `uc.rego` allows only when a grant covers the request and no deny does. The bootstrap admin stays above everything. Tests: `deploy/helm/opa/tests/denies_test.rego` and four more golden questions. The four fixed denies are in `deploy/helm/opa/files/data.json`, which the chart turns into `bootstrap.json` next to `bootstrap_admin`:
+**Built in phase 3a** (24 Dec 2026). `uc.rego` allows only when a grant covers the request and no deny does. The bootstrap admin stays above everything. Tests: `deploy/helm/opa/tests/denies_test.rego` and four more golden questions. The fixed denies are in `deploy/helm/opa/files/data.json`, which the chart turns into `bootstrap.json` next to `bootstrap_admin`:
 
 | Name | Refuses | To | Except |
 |---|---|---|---|
 | `labels-read` | SELECT on `aml_labels.*` | everyone | `svc-pipeline`, `svc-eval`, `svc-mlops`, `analyst`, `validator` (P4) |
 | `labels-write` | MODIFY on `aml_labels.*` | everyone | `svc-pipeline` (P4) |
 | `bronze` | SELECT and MODIFY on `aml_ibm.bronze`, `aml_amlgentex.bronze` | everyone | `svc-pipeline` (bronze holds labels, s2.3) |
+| `customer-names` (added in phase 5, 16.3) | SELECT on `silver.account_ext` of `aml_ibm` and `aml_amlgentex` | everyone | `svc-pipeline`, `svc-screen` (section 4.2 of document 06) |
 | `investigator` | every privilege on every catalog | `investigator` | none (P7) |
 
 `labels-write` takes away the MODIFY on `aml_labels` that version 1 gave `svc-eval`; the matrix of document 06 (s4.2) gives it only R on the labels, and no job runs as `svc-eval` yet. Its SELECT on the labels is a grant to add in the console: the first real change made with the editor of phase 3b.
@@ -346,13 +349,17 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 
 **Built in phase 3a:** `valid_from` and `valid_until` on grants and location grants, RFC 3339 with a time zone, checked by the console and read by the Rego with `time.parse_rfc3339_ns`. **Built in phase 3b:** Policies and the Draft page list the dated grants that end within 7 days and those that have ended. The gauges `access_console_grants_ending_soon` and `access_console_grants_ended` feed the alert `AccessConsoleGrantsEnded`, which fires when an ended grant is still listed after 24 h.
 
-### 16.3 Policies by classification (phase 5)
+### 16.3 Policies by classification (phase 5, built 28 Dec 2026)
 
-Ranger's tag-based policies name a tag, not a table, so that a new table is covered as soon as it is tagged. Here the tags already exist: the ODCS contracts give each column a classification of document 06 (C0 to C6). Today 31 contracts mark 36 columns C5 (labels) and 3 columns C3 (PII).
+Ranger's tag-based policies name a tag, not a table, so that a new table is covered as soon as it is tagged. Here the tags already exist: the ODCS contracts give a column its classification of document 06 (C0 to C6), and mark a label table with `kind: label`.
 
-- CI turns the contracts into `classifications` (catalog, schema, table, column → class), the same way `governance/ddl.py` makes `tables.json`. The console serves them in the bundle as a root of their own. A classification changes through a pull request, like the contract.
-- A tag policy says: class → roles → `allow`, `deny` or a mask kind. Example: C3 is masked `HASH` for `analyst` and `svc-detect`; C5 is denied to every role but the readers of document 06.
-- At the catalog level (Unity Catalog, today), a table takes the strictest class of its columns. Masks need the Spark extension (16.4).
+The first plan was to serve the tags in the bundle and to write tag policies in the console. It was replaced by something smaller that gives the same protection, with no new screen and no new bundle root: **fixed denies in Git, and a CI gate that ties them to the contracts**.
+
+- **The fixed deny `customer-names`.** SELECT on `silver.account_ext` (customer and entity names, C3) is refused to everyone but `svc-pipeline` and `svc-screen`. The labels and bronze (C5) already had theirs (16.1). The console cannot remove a fixed deny.
+- **The files.** The MinIO policy of `svc-detect` denies `aml-lake/silver/account_ext/`, because a hand-written job holds its own key and could read past Unity Catalog. The other job identities had no right on these files, or need them (`svc-screen`).
+- **The gate** (`access-console/tests/test_classified_readers.py`). For every table a contract marks C3 or C5, it grants everything to every user of the realm and asks the real OPA binary who can read the table: only the readers of document 06 may come out. It then asks the same of the MinIO policies, at the location the contract gives the table. A new table with names or labels therefore fails in CI until it is closed, or until its readers are added to the gate in a reviewed pull request.
+
+A column that nobody classifies in its contract is not seen by the gate: the classification of a new column stays part of the review of its contract. Masking a column instead of refusing its table needs the Spark extension (16.4).
 
 ### 16.4 Row filters and column masks: the Spark extension asking OPA (phase 6)
 
@@ -367,7 +374,7 @@ The enforcement point is the Spark extension designed in document 06, section 6.
   - no UPDATE, DELETE or MERGE on a table with a mask;
   - one OPA call per table.
 - **Where OPA runs.** The shared OPA of today; an OPA next to each driver (sidecar) is a later option, as resilient as Ranger's cache, at a cost of about 30–60 MiB per job.
-- **The data.** Two more bundle roots, `masks` and `row_filters`, edited on the Policies screen like grants, with the same versions, checks and audit. Tag policies (16.3) produce masks too.
+- **The data.** Two more bundle roots, `masks` and `row_filters`, edited on the Policies screen like grants, with the same versions, checks and audit.
 - **The limit.** Until people query through Kyuubi (phase 7), the extension runs in the `svc-*` jobs only, and a hand-written job can turn it off. MinIO stays the barrier that counts (document 06, section 6.4).
 
 ### 16.5 Access review (phase 4, built in 4b)

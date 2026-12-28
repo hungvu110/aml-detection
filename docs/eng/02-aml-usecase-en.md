@@ -353,6 +353,8 @@ Each use case produces one or a few gold tables from the silver tables above, an
 | UC5 Alerts and cases | alert_raw, customer_risk_daily, transaction | aml_case, case_alert, case_decision | Postgres plus an investigation interface, written back | Daily |
 | UC6 Measure and tune | alert_raw, case_decision, txn_label, laundering_pattern | rule_performance, typology_coverage, threshold_experiment | Dashboard | Weekly or monthly, and whenever a threshold is tried |
 
+UC1 does not read `silver.account_ext` itself: that table holds the customer names and is closed to `svc-detect` (document 06, section 4.2). The job that builds `features` (`svc-pipeline`) must therefore copy the columns UC1 needs (age, salary, opening balance, city) there; that table is written together with UC1.
+
 ### The order each business day
 
 1. Load the day's transaction file into bronze, normalise into silver `transaction`, update `account` and `account_edge_daily`.

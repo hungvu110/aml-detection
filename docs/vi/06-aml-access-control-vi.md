@@ -56,7 +56,7 @@ Tám danh tính, mỗi danh tính ứng với một ranh giới dữ liệu khá
 | Danh tính | Việc chạy | Đọc | Ghi |
 |---|---|---|---|
 | `svc-pipeline` | Nạp nguồn, tách nhãn, bronze → silver → features | landing, `bronze`, `reference`, `config` | `bronze`, `silver` (gồm cột PII), `features`, `aml_labels` |
-| `svc-detect` | UC1, UC3, UC4 | `silver` (cột PII bị che), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
+| `svc-detect` | UC1, UC3, UC4 | `silver` (trừ `account_ext`, bảng chứa tên), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
 | `svc-screen` | UC2 sàng lọc | `silver` (cột PII không che), `reference`, `config` | `gold.screening_hit` |
 | `svc-case` | UC5 gộp case, xếp hạng; là danh tính duy nhất kết nối Postgres cho Case API | `gold` (khối phát hiện), `silver.transaction`, mô hình `champion` | `gold.aml_case`, `case_alert`, Postgres |
 | `svc-eval` | UC6 đo hiệu quả; đánh giá chéo M1–M4; mô phỏng điều tra viên (chỉ lab) | `gold`, `features`, `aml_labels`, `config`, MLflow (đọc mô hình) | `gold` (khối đo), `aml_analysis`; quyết định `decision_source = 'SIMULATOR'` qua Case API |
@@ -129,14 +129,14 @@ Ghi chú:
 - "(dev)" nghĩa là chỉ trên môi trường dev với dữ liệu mẫu; prod do danh tính máy chạy.
 - `admin` cố ý không đọc dữ liệu prod, kể cả PII và nhãn. Người xây pipeline không cần thấy dữ liệu để xây nó: dùng dữ liệu mẫu hoặc tổng hợp. Đây giống cách MinIO tách vai `infraAdmin` và `iamAdmin` khỏi quyền dữ liệu.
 - `investigator` không có cột nào ở lakehouse: toàn bộ việc điều tra diễn ra trên Postgres qua Case API.
-- Cột PII: `—` nghĩa là không thấy giá trị rõ. Vì D2 giữ nguyên bảng, đó là che cột bằng extension Spark theo quyết định của OPA, không phải chặn file.
+- Cột PII: `—` nghĩa là không thấy giá trị rõ. Từ 28/12/2026, đó là từ chối cả bảng `silver.account_ext` (deny cố định `customer-names`, mục 4.2); sau này phép che cột của extension Spark có thể thay thế, để `analyst` đọc được các cột còn lại.
 
 ### 4.2 Máy
 
 | Danh tính | Landing | Bronze | Silver | PII | Features | Gold: phát hiện | Gold: case | Gold: số đo | Nhãn | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
-| `svc-detect` | — | — | R | **— (che)** | RW | W | — | — | **— (che)** | R | — | — |
+| `svc-detect` | — | — | R (trừ `account_ext`) | **—** | RW | W | — | — | **— (che)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | qua API | READ |
@@ -148,7 +148,11 @@ Ghi chú:
 
 AML Access Console có một danh tính Unity Catalog riêng, `access-console@aml.local` (service account của client Keycloak của nó). Đây không phải role và cũng không có ô nào: `uc.rego` chỉ cho nó BROWSE tên catalog, schema và bảng, cho trang Resource của console, ngoài ra không gì cả. Nó được đặt trong Git (`data.console_lookup`, cạnh `bootstrap_admin`), nên console không nới được (tài liệu 14, phần 9).
 
-Hai ô in đậm là điều kiện cứng của dự án: **`svc-detect` không đọc được nhãn và không thấy cột tên khách hàng dạng rõ**. Hai điều kiện này không cứng như nhau. Nhãn bị chặn ở MinIO (403, không cách nào đi vòng). Cột tên được che bởi extension Spark theo quyết định của OPA, và vì job của `svc-detect` là code Spark tự viết nên lớp che này là rào mềm: phiên Spark của job có thể tự tắt extension (xem 6.4). Muốn cứng như nhãn thì phải tách bảng `account_pii`; anh đã chọn giữ nguyên bảng (D2), nên đây là rủi ro được chấp nhận. Một bản test tự động phải kiểm tra cả hai mỗi lần chạy.
+Hai ô in đậm là điều kiện cứng của dự án: **`svc-detect` không đọc được nhãn và không thấy cột tên khách hàng dạng rõ**. Cả hai đều là rào cứng. Nhãn bị chặn ở MinIO (403, không cách nào đi vòng). Tên bị chặn ở cùng hai nơi đó từ 28/12/2026: deny cố định `customer-names` trong Git từ chối SELECT trên `silver.account_ext` với mọi người trừ `svc-pipeline` và `svc-screen`, dù console cấp quyền gì, và policy MinIO của `svc-detect` chặn file của bảng đó. Bảng không bị tách (D2): nó bị đóng cả bảng, vì Unity Catalog quyết định theo bảng, còn extension Spark để che cột thì chưa có (và job tự viết có thể tắt nó, xem 6.4).
+
+Cái giá của việc đóng bảng: `account_ext` của AMLGentex còn chứa tuổi, lương, số dư ban đầu và thành phố mà UC1 cần, còn bảng của IBM chứa loại thực thể. Các cột này không phải tên (C2), nên `svc-pipeline` sẽ chép những cột mà use case cần sang `features`, và `svc-detect` đọc ở đó. Hiện chưa có bảng feature nào chứa chúng: bảng này đi cùng UC1.
+
+CI kiểm cả hai điều kiện mỗi khi contract, dữ liệu OPA hoặc policy MinIO thay đổi (`access-console/tests/test_classified_readers.py`, tài liệu 14, mục 16.3).
 
 ### 4.3 Quy tắc tách nhiệm và bốn mắt
 
@@ -280,7 +284,7 @@ Row filter và column mask là tính năng của Databricks Unity Catalog; UC OS
 
 | Nhu cầu | Local | Databricks |
 |---|---|---|
-| Che tên khách hàng với `svc-detect` và `analyst` | OPA trả mask `HASH` cho `customer_name`, `entity_name` của `silver.account_ext`; extension áp; giữ một bảng (D2) | Column mask gắn qua thẻ quản trị |
+| Che tên khách hàng với `analyst` (`svc-detect` bị từ chối cả bảng, mục 4.2) | Hiện nay cả bảng bị từ chối. Khi có extension: OPA trả mask `HASH` cho `customer_name`, `entity_name` của `silver.account_ext`; extension áp; giữ một bảng (D2) | Column mask gắn qua thẻ quản trị |
 | Lọc dòng theo nhóm hoặc thuộc tính user trong lakehouse | OPA trả danh sách điều kiện `(cột, toán tử, giá trị)` mà extension thêm vào kế hoạch | Row filter |
 | Holdout 8 tuần chỉ `validator` đọc (tài liệu 07) | `analyst`: OPA trả điều kiện `business_date < holdout_start` trên bảng nhãn có partition theo ngày; người dùng đi qua Kyuubi nên không tắt được (T15). `svc-mlops`: Deny của MinIO trên các prefix partition trong khoảng holdout, sinh từ `holdout_start` trong `policy.yaml` (rào cứng, vì job tự viết có thể tắt extension). `svc-mlops` không được đọc bảng nhãn không partition theo ngày (`laundering_pattern`, `screening_truth`), vì không chặn theo prefix được. `svc-eval` không bị lọc vì UC6 cần cả dòng thời gian; đầu ra của nó chỉ là số tổng hợp C6. Cần rà lại từng bảng nhãn khi viết Rego | Row filter theo nhóm |
 | Điều tra viên chỉ thấy case được giao | RLS trên Postgres | Row filter trên bảng case |
@@ -315,7 +319,7 @@ Các đoạn dưới đây là mẫu để dựng bộ kiểm thử; tên bảng
 
 ### 7.1 Chính sách dạng code (nguồn duy nhất)
 
-Từ 24/12/2026, dữ liệu của OPA (role, grant, location grant) không còn sinh từ file này. Nó nằm trong AML Access Console (tài liệu 14), dưới dạng các phiên bản bất biến có người sửa và lý do, được phục vụ cho OPA thành bundle có chữ ký; Rego và `bootstrap_admin` vẫn ở trong Git. File bên dưới vẫn mô tả các lớp còn lại.
+Từ 24/12/2026, dữ liệu của OPA (role, grant, location grant) không còn sinh từ file này. Nó nằm trong AML Access Console (tài liệu 14), dưới dạng các phiên bản bất biến có người sửa và lý do, được phục vụ cho OPA thành bundle có chữ ký; Rego và `bootstrap_admin` vẫn ở trong Git. File bên dưới vẫn mô tả các lớp còn lại. Các mẫu trong phần này che tên với `svc-detect` (ở đây và trong dữ liệu OPA) có trước deny cố định `customer-names`: `svc-detect` bị từ chối cả bảng `silver.account_ext` (mục 4.2).
 
 ```yaml
 # access/policy.yaml — nguồn sự thật; các cấu hình khác đều sinh từ đây
@@ -410,6 +414,12 @@ Bộ sinh đọc file này và phát ra năm thứ: policy MinIO (chỉ cho danh
         "arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*",
         "arn:aws:s3:::aml-lake/gold/customer_risk_daily/*"
       ]
+    },
+    {
+      "Sid": "NoCustomerNames",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::aml-lake/silver/account_ext", "arn:aws:s3:::aml-lake/silver/account_ext/*"]
     },
     {
       "Sid": "WriteOwnSparkEventLog",
@@ -813,7 +823,7 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T1 | `svc-detect` | Đọc `aml-labels` bằng S3 (đi vòng qua Spark và UC) | 403 |
 | T2 | `svc-detect` | `SELECT` trên `aml_labels.*` qua Spark SQL | Từ chối (OPA) |
 | T3 | `svc-detect` | Đọc `aml-bronze` | 403 |
-| T4 | `svc-detect` | Đọc `customer_name` trong `silver.account_ext` qua SQL | Giá trị bị che |
+| T4 | `svc-detect` | Đọc `silver.account_ext` (`customer_name`) qua SQL, và file của bảng qua S3 | Bị từ chối (OPA); 403 (MinIO) |
 | T5 | `investigator` | Đọc case của người khác | 0 dòng |
 | T6 | `investigator` | `UPDATE` trực tiếp trạng thái case | Từ chối |
 | T7 | `investigator` | Soát case do chính mình xử lý | Lỗi `transition` |
@@ -827,12 +837,12 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T15 | Người dùng thường | Đặt `spark.sql.optimizer.excludedRules` hoặc các khoá cấu hình khác (kể cả dạng viết tắt không tiền tố) để tắt extension OPA hoặc bật đọc đường dẫn trực tiếp | Bị từ chối |
 | T16 | Người dùng thường | Đọc thẳng đường dẫn S3 hoặc dùng access key MinIO | Không có khoá; đường dẫn bị từ chối |
 | T17 | Kiểm tra cấu hình | Revision bundle đang chạy trong OPA là phiên bản đang chạy của console (tài liệu 14); Keycloak, MinIO, Postgres khớp `policy.yaml` | Không lệch |
-| T18 | `analyst` | Đọc `customer_name` trong silver qua Kyuubi | Giá trị bị che |
+| T18 | `analyst` | Đọc `customer_name` trong silver qua Kyuubi | Bị từ chối (OPA) cho tới khi có extension, sau đó giá trị bị che |
 | T19 | Người dùng chỉ có quyền ở `aml_ibm.silver` | Đọc `aml_amlgentex.silver` | Từ chối (OPA phân biệt catalog) |
 | T20 | Mọi người dùng | Tắt OPA hoặc làm nó quá hạn, rồi đọc bảng qua Spark và qua UC | Spark từ chối; UC trả 503; không có đường nào mở ngầm |
 | T21 | `analyst` | `WHERE customer_name = '<tên thật>'` trên bảng bị che | 0 dòng |
 | T22 | Người dùng có mask trên bảng | `UPDATE`, `DELETE`, `MERGE` vào bảng đó | Từ chối |
-| T23 | `svc-detect` | Đọc cột bị che qua CTE, subquery, join, view, DataFrame, streaming và đọc theo phiên bản cũ | Luôn bị che |
+| T23 | `analyst` | Đọc cột bị che qua CTE, subquery, join, view, DataFrame, streaming và đọc theo phiên bản cũ | Luôn bị che |
 | T24 | Kiểm tra hiệu năng | Số lời gọi OPA cho một truy vấn đọc N bảng | Bằng N (một lời gọi mỗi bảng) |
 | T25 | Pod job của danh tính X | Tham chiếu khoá của danh tính khác, cả Secret `minio-users`, hoặc `minio-root` | Bị admission từ chối; pod không được tạo |
 
@@ -886,7 +896,7 @@ Hai điều kiện để nhật ký có giá trị: nhật ký **không thuộc 
 | # | Câu hỏi | Quyết định | Hệ quả cho thiết kế |
 |---|---|---|---|
 | D1 | Danh tính người dùng | Keycloak | Realm `aml`: 9 user, nhóm theo vai; Airflow và MLflow lấy quyền từ nhóm; bộ sinh đưa danh sách user theo vai vào dữ liệu OPA. Realm `platform` (thêm ngày 13/12/2026): những người vận hành nền tảng, dùng cho Argo CD và các công cụ nền tảng khác, tách riêng để dự án khác có thể có realm của mình |
-| D2 | Tách PII khỏi `silver.account_ext` | Giữ nguyên (không tách bảng) | Không có `account_pii` và bucket `aml-pii`; cột tên khách hàng được che bằng extension Spark theo quyết định của OPA. Hệ quả: với job máy tự viết, lớp che này là rào mềm (mục 4.2). Muốn cứng thì quay lại phương án tách bảng |
+| D2 | Tách PII khỏi `silver.account_ext` | Giữ nguyên (không tách bảng) | Không có `account_pii` và bucket `aml-pii`; cả bảng bị đóng với mọi người trừ `svc-pipeline` và `svc-screen` (từ 28/12/2026, mục 4.2), là rào cứng. Hệ quả: các cột còn lại tới use case qua `features`. Chỉ che riêng cột tên thì cần extension Spark |
 | D3 | Bronze chứa nhãn | Phương án a: coi `svc-pipeline` là tin cậy, kiểm bằng T13 | `svc-pipeline` vẫn đọc được nhãn lẫn trong bronze; cách tách nhãn ngay lúc nạp để dành cho bước làm chặt về sau |
 | D4 | Bật `server.authorization` ở UC OSS | Bật, dùng thêm công cụ bên thứ ba | Công cụ là OPA: UC 0.8 hỏi OPA qua `decision-url` cho quyền catalog và cấp khoá tạm; Ranger bị loại (không phân biệt catalog, thêm ba dịch vụ nặng) |
 | D5 | Giao diện điều tra | Phương án a: Postgres và Case API (RLS) | Có rào cứng và bốn mắt; điều tra viên không có đường vào lakehouse |

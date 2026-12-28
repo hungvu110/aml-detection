@@ -158,27 +158,29 @@ def test_the_real_opa_finds_a_reader_who_needs_two_groups(classification, repo_s
 
 def test_the_real_opa_finds_a_reader_through_a_group_grant_and_spares_one_through_a_deny(classification, live, real_rego):
     data = live.content.to_data()
-    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "silver", "privileges": ["SELECT"]})
+    data["grants"].append({"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
     data["denies"] = [{"name": "no-carol-amlgentex", "users": ["carol"], "catalogs": ["aml_amlgentex"], "schema": "*",
                        "privileges": ["*"]}]
     by_group = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
     snapshot = Snapshot(7, NOW, dict(by_group.content.roles), [], MAPS)
     report = review.build(classification, by_group, snapshot, None, review.OpaReview(*real_rego))
     readers = {item.name: {r.role for r in rs} for item, rs, _ in report.rows}
-    assert "carol" in readers["aml_ibm.silver.account_ext"]
-    assert "carol" not in readers["aml_amlgentex.silver.account_ext"]
-    carol = next(r for item, rs, _ in report.rows if item.name == "aml_ibm.silver.account_ext" for r in rs if r.role == "carol")
-    assert carol.source == "groups grp_reporting" and carol.grants == ["group grp_reporting: SELECT on aml_ibm · silver"]
+    assert "carol" in readers["aml_ibm.gold.screening_hit"]
+    assert "carol" not in readers["aml_amlgentex.gold.screening_hit"]
+    carol = next(r for item, rs, _ in report.rows if item.name == "aml_ibm.gold.screening_hit" for r in rs if r.role == "carol")
+    assert carol.source == "groups grp_reporting" and carol.grants == ["group grp_reporting: SELECT on aml_ibm · gold"]
 
 
-def test_the_real_opa_lets_only_svc_pipeline_read_bronze_and_no_admin_read_anything(classification, repo_seed, identities,
-                                                                                     real_rego):
+def test_the_real_opa_keeps_bronze_and_the_names_to_their_readers_and_no_admin_reads_anything(
+        classification, repo_seed, identities, real_rego):
     today = Version(1, NOW, "seed", "seed", None, policy.from_seed(repo_seed))
     report = review.build(classification, today, Snapshot(1, NOW, {}, [], identities), None, review.OpaReview(*real_rego))
     assert report.error == ""
     readers = {item.name: {m for r in rs for m in r.members} for item, rs, _ in report.rows}
     bronze = {name: people for name, people in readers.items() if ".bronze." in name}
     assert bronze and all(people == {"svc-pipeline@aml.local"} for people in bronze.values())   # doc 06 s2.3
+    for catalog in ("aml_ibm", "aml_amlgentex"):            # doc 06 s4.2: no name for svc-detect nor for an analyst
+        assert readers[f"{catalog}.silver.account_ext"] == {"svc-pipeline@aml.local", "svc-screen@aml.local"}
     assert not any(p.startswith("admin") for people in readers.values() for p in people)
     assert "svc-detect@aml.local" not in readers["aml_labels.<any schema>.<any table>"]        # T2
 
@@ -242,17 +244,17 @@ def test_a_reader_is_credited_only_with_what_opa_gives_them(classification, live
 
 def test_the_real_opa_counts_a_table_grant_and_not_a_grant_limited_to_columns(classification, live, real_rego):
     data = live.content.to_data()
-    data["grants"] += [{"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "silver", "tables": ["account_ext"],
+    data["grants"] += [{"users": ["carol"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["screening_hit"],
                         "privileges": ["SELECT"]},
-                       {"users": ["dave"], "catalogs": ["aml_ibm"], "schema": "silver", "tables": ["account_ext"],
-                        "columns": ["account_key"], "privileges": ["SELECT"]}]
+                       {"users": ["dave"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["screening_hit"],
+                        "columns": ["hit_id"], "privileges": ["SELECT"]}]
     tabled = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
     maps = {"users": {"carol": "carol@aml.local", "dave": "dave@aml.local"}, "groups": {}}
     report = review.build(classification, tabled, Snapshot(7, NOW, dict(tabled.content.roles), [], maps), None,
                           review.OpaReview(*real_rego))
     readers = {item.name: {r.role for r in rs} for item, rs, _ in report.rows}
-    assert "carol" in readers["aml_ibm.silver.account_ext"] and "dave" not in readers["aml_ibm.silver.account_ext"]
-    assert "carol" not in readers["aml_amlgentex.silver.account_ext"]
+    assert "carol" in readers["aml_ibm.gold.screening_hit"] and "dave" not in readers["aml_ibm.gold.screening_hit"]
+    assert "carol" not in readers["aml_amlgentex.gold.screening_hit"]
 
 
 def test_the_way_in_names_the_tables_of_the_grant(classification, live):
