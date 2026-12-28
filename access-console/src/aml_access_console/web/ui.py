@@ -46,6 +46,7 @@ TEMPLATES.env.filters["excepts"] = excepts
 TEMPLATES.env.filters["resource"] = where   # catalog · schema · tables · columns (doc 14 s16.8)
 
 SESSION_HOURS = 8   # at most: the session also ends with the ID token (15 min in the realm aml), so a group change counts soon
+NOTICE_SECONDS = 600   # "your form was not carried out" is said within this time of the form, not hours later
 # Where each form lives: where to go back when the session ended before it was sent.
 FORM_PAGES = (("/ui/draft", "/ui/draft"), ("/ui/policies", "/ui/policies"), ("/ui/review", "/ui/review"),
               ("/ui/sync", "/ui/users"))
@@ -93,9 +94,10 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             # From OPA's status report: the revision it runs. A gap with the one served lasts one pull at most.
             "opa_runs": metrics.opa.active_revision if time.time() - metrics.opa.received_at < 300 else "",
         }
+        not_sent = time.time() - request.session.pop("form_not_sent", 0) < NOTICE_SECONDS and name != "denied.html"
         return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name,
                                                           "draft_bar": draft_bar(user),
-                                                          "form_not_sent": request.session.pop("form_not_sent", False),
+                                                          "form_not_sent": not_sent,
                                                           **context}, status_code=status_code)
 
     def draft_bar(user: dict | None) -> dict | None:
@@ -112,6 +114,7 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                 "stale": draft.based_on != live.version}
 
     def signed_in(request: Request) -> dict | Response:
+        had_session = bool(request.session)   # empty: no cookie came, as in a POST from another site
         user = request.session.get("user")
         if not user or user.get("expires", 0) < time.time():
             request.session.pop("user", None)
@@ -120,7 +123,8 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                 # The sign-in comes back with a GET, which a form's own address refuses (405): go back to the page of the
                 # form, and say there that nothing was sent.
                 path = next((page for prefix, page in FORM_PAGES if path.startswith(prefix)), "/ui")
-                request.session["form_not_sent"] = True
+                if had_session:   # else a new cookie would replace the live session that SameSite=Lax held back
+                    request.session["form_not_sent"] = time.time()
             return RedirectResponse(f"/auth/login?next={path}", status_code=303)
         if user.get("role") is None or (user["role"] == "mlro" and not request.url.path.startswith(MLRO_PAGES)):
             return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
