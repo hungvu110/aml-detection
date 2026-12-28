@@ -350,3 +350,23 @@ def test_the_policies_page_writes_the_users_and_groups_of_an_entry(setup, store)
     sign_in(client, kc)
     page = client.get("/ui/policies?q=grp_reporting").text
     assert "user carol · group grp_reporting" in page and "except group grp_reporting" in page
+
+
+@pytest.mark.parametrize("path", ["/ui/draft/apply", "/ui/draft/discard", "/ui/draft/grants", "/ui/policies/save", "/ui/sync"])
+def test_a_form_sent_after_the_session_ended_comes_back_to_a_page(setup, path):
+    """The sign-in returns with a GET: sent back to a form's own address it would answer 405 Method Not Allowed."""
+    client, kc, *_ = setup
+    refused = client.post(path, data={"csrf": "x"}, follow_redirects=False)
+    assert refused.status_code == 303
+    target = urllib.parse.parse_qs(urllib.parse.urlsplit(refused.headers["location"]).query)["next"][0]
+    sign_in(client, kc)
+    page = client.get(target)
+    assert page.status_code == 200, target
+    assert "was <b>not</b> carried out" in page.text and "carried out" not in client.get(target).text   # said once
+
+
+def test_the_address_of_the_apply_form_opened_as_a_page_shows_the_draft(setup):
+    client, kc, *_ = setup
+    sign_in(client, kc)
+    opened = client.get("/ui/draft/apply", follow_redirects=False)
+    assert opened.status_code == 303 and opened.headers["location"] == "/ui/draft"
