@@ -58,6 +58,7 @@ spec:
             - { name: KC_PROXY_HEADERS, value: xforwarded }
             - { name: KC_HEALTH_ENABLED, value: "true" }
             - { name: JAVA_OPTS_KC_HEAP, value: {{ .Values.heap | quote }} }
+            - { name: MALLOC_ARENA_MAX, value: {{ .Values.mallocArenaMax | quote }} }
           # Health is served on the management port. The first start imports the realm and builds the server.
           startupProbe:
             httpGet: { path: /health/started, port: management }
