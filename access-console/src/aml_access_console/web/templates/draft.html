@@ -92,7 +92,7 @@
   </form>
 
   <h2 id="form-denies">Denies</h2>
-  <p class="muted">A deny beats every grant. The fixed denies of doc 06 (labels, bronze, investigator) stay in Git and are not listed here.</p>
+  <p class="muted">A deny beats every grant. The fixed denies of doc 06 (labels, bronze, customer names, investigator) stay in Git and are not listed here.</p>
   <table><tr><th>Name</th><th>Who</th><th>Except</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th></th></tr>
     {% for d in rows.denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d | who }}</td><td>{{ d | excepts }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}{% if d.tables %} · {{ d.tables | join(', ') }}{% endif %}{% if d.columns %} · columns {{ d.columns | join(', ') }}{% endif %}</td><td class="mono">{{ d.privileges | join(', ') }}</td><td>{{ buttons('denies', d) }}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}

@@ -4,12 +4,14 @@ name: access-console
 # checks: phase 1 (a real OPA fed by the console's signed bundle answers every golden question as OPA fed by data.json does)
 # and phases 2-3b (the members come from a real Keycloak: equal to data.json, and a group change reaches OPA within 90 s; an
 # admin signs in, edits a draft, the golden questions run with the real opa binary, and Apply reaches OPA).
+# It runs for the data contracts too: a table with names or labels must be closed to everyone but its readers of doc 06
+# (access-console/tests/test_classified_readers.py, doc 14 s16.3).
 on:
   pull_request:
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "contracts/**", "dags/aml_common/generated/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
   push:
     branches: [main]
-    paths: ["access-console/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
+    paths: ["access-console/**", "contracts/**", "dags/aml_common/generated/**", "deploy/helm/opa/**", "deploy/helm/postgres/**", "deploy/helm/keycloak/**", "deploy/values/keycloak/**", "deploy/helm/platform-secrets/**", "deploy/values/minio/**", ".github/workflows/access-console.yml"]
 permissions:
   contents: read
 jobs:

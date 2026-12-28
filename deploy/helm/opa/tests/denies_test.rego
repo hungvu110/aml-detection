@@ -40,6 +40,26 @@ test_only_svc_pipeline_writes_the_labels_even_with_a_grant if {
 	uc.allow with input as input_for("svc-pipeline@aml.local", "MODIFY", labels)
 }
 
+names := table("aml_amlgentex", "silver", "account_ext")
+
+test_a_fixed_deny_beats_a_grant_that_names_the_customer_names if {
+	not uc.allow with input as input_for("svc-detect@aml.local", "SELECT", names)
+		with data.grants as extra_user("service-account-svc-detect", ["aml_amlgentex"], "silver", ["SELECT"])
+	not uc.allow with input as input_for("analyst1@aml.local", "SELECT", names)
+		with data.grants as extra("grp_analyst", ["aml_amlgentex"], "silver", ["SELECT"])
+}
+
+test_the_customer_names_stay_open_to_screening_and_the_pipeline_only if {
+	uc.allow with input as input_for("svc-screen@aml.local", "SELECT", names)
+	uc.allow with input as input_for("svc-pipeline@aml.local", "SELECT", names)
+	uc.allow with input as input_for("svc-pipeline@aml.local", "MODIFY", names)
+}
+
+test_the_deny_on_the_customer_names_leaves_the_rest_of_silver if {
+	uc.allow with input as input_for("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "silver", "transaction_ext"))
+	uc.allow with input as input_for("analyst1@aml.local", "SELECT", table("aml_ibm", "silver", "account"))
+}
+
 test_the_exceptions_keep_their_grants if {
 	uc.allow with input as input_for("validator1@aml.local", "SELECT", labels)
 	uc.allow with input as input_for("svc-mlops@aml.local", "SELECT", labels)

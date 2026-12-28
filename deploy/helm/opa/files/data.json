@@ -584,6 +584,28 @@
    ]
   },
   {
+   "users": [
+    "*"
+   ],
+   "name": "customer-names",
+   "why": "doc 06 s4.2: account_ext holds the customer and entity names (C3), only screening and the pipeline read them",
+   "except_users": [
+    "service-account-svc-pipeline",
+    "service-account-svc-screen"
+   ],
+   "catalogs": [
+    "aml_ibm",
+    "aml_amlgentex"
+   ],
+   "schema": "silver",
+   "tables": [
+    "account_ext"
+   ],
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
    "groups": [
     "grp_investigator"
    ],

@@ -1,5 +1,5 @@
 {
-  "_comment": "The classified data of doc 06 s3 (C3, C4, C5) and s2.3 (labels in bronze), for the access review (doc 14 s16.5, phase 4b). columns [] means the whole table. A test checks that every column a data contract marks C3 or C5 is here (access-console/tests/test_review.py). Phase 5 will tag them from the contracts.",
+  "_comment": "The classified data of doc 06 s3 (C3, C4, C5) and s2.3 (labels in bronze), for the access review (doc 14 s16.5, phase 4b). columns [] means the whole table. A test checks that every column a data contract marks C3 or C5 is here (access-console/tests/test_review.py). Another one checks that only the readers of doc 06 can be granted a table with C3 or C5 (test_classified_readers.py).",
   "levels": {
     "C3": "PII: customer and entity names",
     "C4": "AML-sensitive: alerts, cases, decisions",
