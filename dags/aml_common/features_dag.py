@@ -56,7 +56,7 @@ def build_features_daily_dag(*, dag_id: str, description: str, source: str, firs
                 arguments=features_arguments(source),
                 catalogs=features_catalogs(source),
                 spark_conf=FEW_FILES_CONF,
-                driver_memory=driver_memory, executors=2, executor_cores=2, executor_memory=executor_memory,
+                driver_memory=driver_memory, executor_cores=2, executor_memory=executor_memory,
             ),
             random_name_suffix=False,
             get_logs=True,

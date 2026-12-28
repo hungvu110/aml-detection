@@ -53,7 +53,7 @@ laptop (host)                      Docker Desktop VM  /  Kubernetes node (14 CPU
 
 ## 4. Resource budget
 
-The node has 23.4 GiB. A Spark job requests about 11.2 GiB, the platform about 6.7 GiB, so about 5.7 GiB is free while a job runs (document 08 section 10 and the notes of 20 Dec). The stack must fit in about 1.5 GiB and **must not raise the slots of the pool `spark`**.
+The node has 23.4 GiB. (Written when a Spark job had 2 executors; with 1, since 28 Dec 2026, it requests 7.0 GiB: document 08, section 10.) A Spark job requests about 11.2 GiB, the platform about 6.7 GiB, so about 5.7 GiB is free while a job runs (document 08 section 10 and the notes of 20 Dec). The stack must fit in about 1.5 GiB and **must not raise the slots of the pool `spark`**.
 
 | Pod | Request / limit (memory) | Note |
 |---|---|---|
@@ -131,7 +131,7 @@ The order is the order in which they are worth building. A metric is **P1** if i
 | Metric | Meaning |
 |---|---|
 | `predict_linear` of the VM and laptop free space | Time to the eviction line |
-| Node memory available, container memory by pod | Room for a Spark job (11.2 GiB) beside the platform |
+| Node memory available, container memory by pod | Room for a Spark job (7.0 GiB) beside the platform |
 | `kube_pod_container_status_restarts_total` | A service that restarts quietly |
 | Spark driver run time (`time() - kube_pod_start_time`) | A day that takes much longer than 3 to 4 minutes |
 | MinIO: drives and nodes offline, free capacity, growth per bucket per day | Storage health and the daily cost of IBM silver (about 1.15 GB a day on disk) |
@@ -189,7 +189,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | W03 | HostDiskWarn | laptop `/` free below 40 GB | 15m | Also `DockerRawSlack` (warning, 1h): `Docker.raw` holds more than 30 GB that the VM no longer uses: compact it (R1); and `HostMetricMissing` (warning, 15m): node_exporter on the host is not installed or not running |
 | W04 | SparkJobSlow | a driver running longer than 15 minutes (`time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"} > 900`) | 0m | A day is normally 2.5 to 4 minutes; the big IBM days are untested |
 | W05 | PodRestarting | `increase(kube_pod_container_status_restarts_total{namespace=~"aml\|platform"}[30m]) > 3` | 0m | |
-| W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | A Spark job asks for 11.2 GiB |
+| W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | A Spark job asks for 7.0 GiB |
 | W07 | ContainerOOMKilled | `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1` | 0m | Raise `driver_memory` or `executor_memory` of that DAG |
 | W08 | ArgoAppUnhealthy | `argocd_app_info{health_status!="Healthy"} == 1` or `sync_status="OutOfSync"` | 15m | |
 | W09 | MinIOCapacityLow | usable free capacity below 20% | 15m | |

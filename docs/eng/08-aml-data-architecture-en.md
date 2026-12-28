@@ -135,7 +135,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 
 - Each task is a `SparkApplication` that Airflow submits to the Kubeflow Spark Operator, using **one shared image** (Spark 3.5.2) with Delta, the UC connector, S3A, the OPA extension jar, the DataHub lineage plugin and the GX library. The versions of these jars must fit together; this is the most fragile spot in the whole system (section 3.5).
 - **Deployed on 13 Dec 2026** (`deploy/values/airflow/README.md`): Airflow 3.2.2 from the official chart with `KubernetesExecutor`, sign-in through Keycloak, DAGs by git-sync from `dags/`. Spark jobs are submitted with **`SparkKubernetesOperator`** and built by one function (`dags/aml_common/spark_app.py`), which adds the event log and the MinIO key of the identity; the admission policy `spark-identity` refuses a job identity that submits a job under another account. Only a smoke DAG (SparkPi) exists; the DAGs of section 3.1 and the shared image are not built.
-- Default sizing for the laptop: driver 1 core 2 GB, 2 executors with 2 cores and 3 GB each. An Airflow pool `spark` with 1 slot guarantees that no two large Spark jobs run at once. Small jobs (reading Postgres, metadata) run as plain Python pods, without Spark.
+- Default sizing for the laptop: driver 1 core 2 GB, 1 executor with 2 cores and 3 GB (2 executors until 28 Dec 2026; `EXECUTORS` in `dags/aml_common/spark_app.py` sets it for every job, section 10). An Airflow pool `spark` with 1 slot guarantees that no two large Spark jobs run at once. Small jobs (reading Postgres, metadata) run as plain Python pods, without Spark.
 - Every job follows the same shape: read inputs for its window → compute → **GX validate** → `replaceWhere` partition D → record run measures (row counts, duration) in `aml_analysis.dq.dq_result`.
 - Job identity: each DAG runs under its own k8s service account, mapped to a machine identity (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`); MinIO keys and Keycloak client secrets are bound to that identity. The six accounts exist since 13 Dec 2026 (`deploy/values/job-identities/README.md`); the link between an account and its MinIO key is enforced by a `ValidatingAdmissionPolicy` (`deploy/k8s/admission-policies`): a pod under `svc-X` can use only the key `X`.
 - Event logs: every job also writes its Spark event log to the bucket `aml-sparklogs`, which the Spark History Server reads (section 3.6). The setting lives in the one base `SparkApplication` template, so a job cannot forget it.
@@ -643,7 +643,20 @@ On putting the contracts themselves into DataHub: DataHub has an `odcs` source t
 
 ## 10. Resource budget
 
-The figures below are **my own estimates, not measured**, except DataHub, which is sourced.
+**Measured on 28 Dec 2026** (Prometheus, 7 to 12 days, node of 21.5 GiB), before DataHub:
+
+| What | Memory |
+|---|---|
+| The platform, idle, after Grafana, Keycloak and Unity Catalog were made lighter | 7.5 GiB (8.4 before) |
+| The platform while a job runs (MinIO and Airflow grow) | about 10 GiB |
+| One job: driver 2.0 GiB, each executor 4.0 GiB | 6 GiB with 1 executor, 10 GiB with 2 |
+| DataHub (GMS, frontend, OpenSearch, its own Postgres, no Kafka) | about 3.6 GiB, an estimate until it runs |
+
+So DataHub and a job with 2 executors do not fit together. The choice (28 Dec 2026): **DataHub stays on and every job has 1 executor**. For a long IBM backfill, one pull request switches DataHub off and sets `EXECUTORS = 2`; another one switches back.
+
+The laptop is a second limit: it has 31.4 GiB, the VM may take 22 of them and does not give memory back. On 28 Dec 2026 the browser and the VM together filled it and the kernel killed the VM. The laptop now has 16 GB of swap; keep the browser small while jobs run.
+
+The figures below are the **first estimates**, kept for the parts that do not exist yet (Superset, MLflow, Kyuubi).
 
 | Group | Estimated RAM |
 |---|---|
@@ -655,7 +668,7 @@ The figures below are **my own estimates, not measured**, except DataHub, which 
 | Monitoring (Prometheus, Grafana) | 1.5–2 GB |
 | Superset | 1 GB |
 | DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
-| One Spark job (driver + 2 executors) | 8 GB |
+| One Spark job (driver + 2 executors; 1 since 28 Dec 2026) | 8 GB |
 | **Total** | **about 22–27 GB** |
 
 On DataHub: DataHub's support page recommends at least 8 GB of RAM for Docker when running the quickstart, and one user reported version 0.12.1 using a little over 5 GB. It is the heaviest component after Spark.

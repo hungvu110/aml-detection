@@ -53,7 +53,7 @@ laptop (host)                      Docker Desktop VM  /  Kubernetes node (14 CPU
 
 ## 4. Ngân sách tài nguyên
 
-Node có 23,4 GiB. Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng khoảng 6,7 GiB, nên còn khoảng 5,7 GiB trống khi một job chạy (tài liệu 08 mục 10 và ghi chú ngày 20/12). Stack phải vừa trong khoảng 1,5 GiB và **không được tăng số slot của pool `spark`**.
+Node có 23,4 GiB. (Viết khi một job Spark có 2 executor; với 1 executor, từ 28/12/2026, nó xin 7,0 GiB: tài liệu 08, mục 10.) Một job Spark yêu cầu khoảng 11,2 GiB, nền tảng khoảng 6,7 GiB, nên còn khoảng 5,7 GiB trống khi một job chạy (tài liệu 08 mục 10 và ghi chú ngày 20/12). Stack phải vừa trong khoảng 1,5 GiB và **không được tăng số slot của pool `spark`**.
 
 | Pod | Request / limit (bộ nhớ) | Ghi chú |
 |---|---|---|
@@ -131,7 +131,7 @@ Thứ tự này là thứ tự đáng xây. Metric là **P1** nếu mất nó t�
 | Metric | Ý nghĩa |
 |---|---|
 | `predict_linear` của chỗ trống ở máy ảo và máy tính | Thời gian còn lại đến ngưỡng đuổi pod |
-| Bộ nhớ còn trống của node, bộ nhớ container theo pod | Còn chỗ cho một job Spark (11,2 GiB) bên cạnh nền tảng |
+| Bộ nhớ còn trống của node, bộ nhớ container theo pod | Còn chỗ cho một job Spark (7,0 GiB) bên cạnh nền tảng |
 | `kube_pod_container_status_restarts_total` | Một dịch vụ khởi động lại lặng lẽ |
 | Thời gian chạy của driver Spark (`time() - kube_pod_start_time`) | Một ngày lâu hơn hẳn 3 đến 4 phút |
 | MinIO: ổ và node ngoại tuyến, dung lượng trống, mức tăng mỗi bucket mỗi ngày | Sức khoẻ lưu trữ và chi phí mỗi ngày của silver IBM (khoảng 1,15 GB một ngày trên đĩa) |
@@ -189,7 +189,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | W03 | HostDiskWarn | đĩa `/` máy chủ trống dưới 40 GB | 15m | Còn `DockerRawSlack` (warning, 1h): `Docker.raw` giữ hơn 30 GB mà VM không còn dùng: thu gọn (R1); và `HostMetricMissing` (warning, 15m): node_exporter trên máy chủ chưa cài hoặc không chạy |
 | W04 | SparkJobSlow | một driver chạy quá 15 phút (`time() - kube_pod_start_time{namespace="aml",pod=~".+-driver"} > 900`) | 0m | Một ngày thường mất 2,5 đến 4 phút; các ngày IBM lớn chưa được thử |
 | W05 | PodRestarting | `increase(kube_pod_container_status_restarts_total{namespace=~"aml\|platform"}[30m]) > 3` | 0m | |
-| W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | Một job Spark xin 11,2 GiB |
+| W06 | NodeMemoryLow | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10` | 10m | Một job Spark xin 7,0 GiB |
 | W07 | ContainerOOMKilled | `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1` | 0m | Tăng `driver_memory` hoặc `executor_memory` của DAG đó |
 | W08 | ArgoAppUnhealthy | `argocd_app_info{health_status!="Healthy"} == 1` hoặc `sync_status="OutOfSync"` | 15m | |
 | W09 | MinIOCapacityLow | dung lượng trống khả dụng dưới 20% | 15m | |

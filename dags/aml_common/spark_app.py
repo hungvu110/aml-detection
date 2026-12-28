@@ -42,9 +42,14 @@ BASE_CONF = {
 # its own file. Adaptive execution normally merges the small partitions, but not for a DataFrame that was persisted, and the silver jobs persist their
 # base once and read it for several tables. Measured with a local Spark on 22 Dec 2026: the same data gave 196 files with 200 partitions and 4 files with
 # 4. In the cluster the default of 200 gave about 166 files of 1 MB for each IBM day and 230 files of 8 KB for each AMLGentex day: 280 000 small files.
-# The jobs run on 2 executors of 2 cores, so more than 4 partitions only adds files. It is a setting of the job, not of the base template: a job that
+# The jobs run on 1 or 2 executors of 2 cores, so more than 4 partitions only adds files. It is a setting of the job, not of the base template: a job that
 # shuffles a lot of data may need more.
 FEW_FILES_CONF = {"spark.sql.shuffle.partitions": "4"}
+
+
+# How many executors a job gets, for every job. One leaves room for DataHub: with it on, a job of 2 (11.2 GiB) does not fit in the node,
+# a job of 1 (7.0 GiB) does (doc 08 s10). For a long backfill of IBM: switch DataHub off and set 2, in one pull request; then back.
+EXECUTORS = 1
 
 
 def _java_options(name: str, identity: str, role: str, extra: str) -> str:
@@ -75,7 +80,7 @@ def spark_application(
     spark_conf: dict[str, str] | None = None,
     driver_cores: int = 1,
     driver_memory: str = "2g",
-    executors: int = 2,
+    executors: int = EXECUTORS,
     executor_cores: int = 2,
     executor_memory: str = "3g",
     java_options: str = "",
