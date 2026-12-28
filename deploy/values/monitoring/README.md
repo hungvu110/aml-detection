@@ -41,6 +41,8 @@ kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9
 | Operator webhook and TLS off | One operator on one node; no certificate job to fail under Argo CD |
 | Prometheus: 7 days, 2 GB, 3 GiB volume, memory limit 1 Gi | The disk of the VM is the scarce resource (doc 12, section 4) |
 | Grafana without a volume, with `testFramework` off | The dashboards are in Git; the chart's test Pod is a Helm `test` hook, which Argo CD does not run |
+| Grafana: only the Prometheus and Alertmanager data sources, its own alerting off, no plugin download, no calls to grafana.com | Grafana starts one process for each data source plugin, 15 of them; without the unused ones it needs half the memory (28 Dec 2026, to make room for DataHub). To use another data source, take its plugin out of `disable_plugins` |
+| The data sources are read once, by an init container (`initDatasources`, `watchMethod: LIST`) | The sidecar that watched them used 80 MiB for two entries that never change. After a change of the data sources, restart Grafana |
 
 ## First sync: what to check (doc 12, section 13)
 

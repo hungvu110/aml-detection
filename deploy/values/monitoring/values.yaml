@@ -188,6 +188,19 @@ grafana:
     server:
       domain: grafana.platform.localhost
       root_url: https://grafana.platform.localhost
+    # Memory (28 Dec 2026): Grafana starts one process for every data source plugin it has, 15 of them, and only Prometheus and
+    # Alertmanager are used here. Without the others, the alerting of Grafana (ours is Alertmanager) and the plugins it downloads
+    # at each start, the container went from 334 to about 165 MiB (measured outside the cluster, with the same dashboards).
+    plugins:
+      preinstall_disabled: true
+      disable_plugins: >-
+        cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,grafana-pyroscope-datasource,graphite,influxdb,jaeger,loki,mssql,mysql,opentsdb,parca,stackdriver,tempo,zipkin
+    unified_alerting:
+      enabled: false
+    analytics:                           # no version checks nor usage statistics sent to grafana.com
+      check_for_updates: false
+      check_for_plugin_updates: false
+      reporting_enabled: false
   testFramework:
     enabled: false                       # the chart's test Pod is a Helm `test` hook, which Argo CD does not run
   admin:
@@ -196,16 +209,23 @@ grafana:
     passwordKey: admin-password
   persistence:
     enabled: false
-  resources:                         # 256 Mi was OOMKilled on the second sync (21 Dec 2026): Grafana provisions the 28 dashboards of the chart
-    requests: {cpu: 50m, memory: 192Mi}
-    limits: {memory: 512Mi}
+  resources:                         # 256 Mi was OOMKilled on 21 Dec 2026, with every plugin and the chart's dashboards; the chart sets GOMEMLIMIT to 90%
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 384Mi}
   sidecar:
     dashboards:
       folderAnnotation: grafana_folder   # a ConfigMap says its folder in this annotation: System, Pipeline, Services, Monitoring
       provider:
         foldersFromFilesStructure: true
-    resources:                       # two sidecars (dashboards, datasources); 64 Mi was OOMKilled on the first sync (21 Dec 2026)
-      requests: {cpu: 10m, memory: 64Mi}
+    # The data sources are read once at the start, by an init container, instead of by a sidecar of 80 MiB that waits for changes:
+    # after a change of the data sources, restart Grafana. LIST makes it exit when it is done; with the default WATCH it would never
+    # end and Grafana would not start. Grafana does not run yet at that point, so there is nothing to reload.
+    datasources:
+      initDatasources: true
+      watchMethod: LIST
+      skipReload: true
+    resources:                       # the dashboards sidecar (it uses 80 MiB) and the init container; 64 Mi was OOMKilled on the first sync (21 Dec 2026)
+      requests: {cpu: 10m, memory: 96Mi}
       limits: {memory: 192Mi}
 
 kube-state-metrics:
