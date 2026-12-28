@@ -103,11 +103,11 @@ def test_the_form_gives_rows_in_order_and_skips_the_empty_ones():
 
 
 @pytest.fixture
-def app(store, seed, keypair):
+def app(store, seed, keypair, identities):
     content = policy.from_seed(seed)
     store.add_version(content, "seed", "version 1", None)
     store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "sources", 1)
-    store.add_snapshot(content.roles, [], {})
+    store.add_snapshot(content.roles, [], {}, identities)
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = _test_ui.FakeKeycloak(keypair[0])
@@ -157,7 +157,7 @@ def test_an_admin_edits_a_policy_into_a_draft_then_reviews_and_applies_it(app, s
     fields = [("csrf", csrf), ("kind", "catalog"), ("key", key), ("catalogs", "aml_labels"), ("schema", "*")]
     for i, a in enumerate(p["allows"]):
         fields += [(f"allow-{i}-role", a["role"])] + [(f"allow-{i}-privileges", pr) for pr in a["privileges"]]
-    fields += [(f"allow-{len(p['allows'])}-role", "svc-eval"), (f"allow-{len(p['allows'])}-privileges", "SELECT")]
+    fields += [(f"allow-{len(p['allows'])}-users", "service-account-svc-eval"), (f"allow-{len(p['allows'])}-privileges", "SELECT")]
     saved = client.post("/ui/policies/save", data=as_form(fields), follow_redirects=False)
     assert saved.status_code == 303 and rows == len(p["allows"]) + policies.EMPTY_ROWS
     draft = store.get_draft(ADMIN)
@@ -168,7 +168,7 @@ def test_an_admin_edits_a_policy_into_a_draft_then_reviews_and_applies_it(app, s
 
     review = client.get("/ui/draft").text
     assert 'href="#apply"' in review and 'id="apply"' in review      # on this page the bar leads to the form, not to itself
-    assert "svc-eval gain SELECT on aml_labels" in review
+    assert "user service-account-svc-eval (1 account(s)) gain SELECT on aml_labels" in review
     sha = re.search(r'name="draft_sha" value="([0-9a-f]+)"', review).group(1)
     applied = client.post("/ui/draft/apply", data={"csrf": csrf, "reason": "doc 06 P4: svc-eval reads the labels",
                                                    "confirm_labels": "true", "draft_sha": sha}, follow_redirects=False)
@@ -264,7 +264,7 @@ def test_a_deny_on_some_tables_does_not_strike_the_privileges_of_another_resourc
 
 
 IDENTITIES = __import__("json").loads((Path(__file__).resolve().parents[2] / "deploy" / "helm" / "opa" / "tests" /
-                                       "golden_identities.json").read_text())["golden_identities"]
+                                       "golden_identities.json").read_text())
 
 
 def test_a_policy_with_groups_users_tables_and_columns_is_saved_through_the_form_and_kept(app, store):

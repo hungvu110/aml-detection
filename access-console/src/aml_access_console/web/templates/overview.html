@@ -5,6 +5,7 @@
   <div class="card"><h2>Live version</h2>
     {% if live %}<p><b>v{{ live.version }}</b> by {{ live.created_by }}, {{ live.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</p>
     <p class="muted">{{ live.reason }}</p><p class="mono">{{ live.content_sha256[:16] }}</p>
+    {% if role_entries %}<p class="no">{{ role_entries }} entries still name a role, which OPA no longer reads: they give nothing (a deny with roles refuses everyone it covers). Move them to users and groups on Policies.</p>{% endif %}
     {% else %}<p class="no">No version yet.</p>{% endif %}</div>
   <div class="card"><h2>Bundle served to OPA</h2>
     <p><b>{{ banner.revision }}</b></p><p>OPA last pulled it {{ banner.opa_age }}.</p>

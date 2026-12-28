@@ -21,9 +21,10 @@ from pydantic import (BaseModel, ConfigDict, Field, SerializerFunctionWrapHandle
                       model_serializer, model_validator)
 
 # Keys of data.json that the bundle owns: OPA's bundle roots.
-ROOTS = ("roles", "grants", "location_grants", "denies", "users", "groups")
+# Since step C of doc 14 s16.7 the bundle has no roles: uc.rego reads users and groups only.
+ROOTS = ("grants", "location_grants", "denies", "users", "groups")
 MAPS = ("users", "groups")              # roots filled by the Keycloak sync, never written in a version
-WRITTEN = tuple(r for r in ROOTS if r not in MAPS)
+WRITTEN = ("roles", "grants", "location_grants", "denies")   # what a version holds (roles: older versions only)
 BOOTSTRAP_ADMIN = "bootstrap_admin"
 CONSOLE_LOOKUP = "console_lookup"   # the console's own UC identity: BROWSE only (uc.rego), so it is not the console's to give
 FIXED_DENIES = "fixed_denies"
@@ -362,7 +363,7 @@ class Deny(_Strict, _Subjects, _Resource):
 class PolicyContent(_Strict):
     """One version of the policy data: exactly what goes into the bundle."""
 
-    roles: dict[str, list[str]]
+    roles: dict[str, list[str]] = Field(default_factory=dict)   # older versions only (doc 14 s16.7, step C)
     grants: list[Grant]
     location_grants: list[LocationGrant]
     denies: list[Deny] = Field(default_factory=list)
@@ -407,9 +408,8 @@ class PolicyContent(_Strict):
         """data.json of the bundle: exactly ROOTS. `roles` replaces the members written in the version, and `users` and
         `groups` are the Keycloak maps of the last snapshot (the sync); without a snapshot they are empty, and a deny that
         names users or groups then applies to everyone it could mean (uc.rego fails closed)."""
-        data = self.to_data()
-        return {"roles": roles if roles is not None else data["roles"], "grants": data["grants"],
-                "location_grants": data["location_grants"], "denies": data.get("denies", []),
+        data = self.to_data()   # `roles` is ignored: OPA has no roles since step C (an entry with one gives nothing)
+        return {"grants": data["grants"], "location_grants": data["location_grants"], "denies": data.get("denies", []),
                 "users": users or {}, "groups": groups or {}}
 
     def with_role_sources(self, sources: dict[str, RoleSource]) -> PolicyContent:

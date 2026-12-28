@@ -1,59 +1,11 @@
 {
  "bootstrap_admin": "admin",
  "console_lookup": "access-console@aml.local",
- "roles": {
-  "investigator": [
-   "investigator1@aml.local",
-   "investigator2@aml.local"
-  ],
-  "analyst": [
-   "analyst1@aml.local",
-   "analyst2@aml.local"
-  ],
-  "admin": [
-   "admin1@aml.local",
-   "admin2@aml.local"
-  ],
-  "mlro": [
-   "mlro1@aml.local"
-  ],
-  "auditor": [
-   "auditor1@aml.local"
-  ],
-  "validator": [
-   "validator1@aml.local"
-  ],
-  "svc-pipeline": [
-   "svc-pipeline@aml.local"
-  ],
-  "svc-detect": [
-   "svc-detect@aml.local"
-  ],
-  "svc-screen": [
-   "svc-screen@aml.local"
-  ],
-  "svc-case": [
-   "svc-case@aml.local"
-  ],
-  "svc-eval": [
-   "svc-eval@aml.local"
-  ],
-  "svc-mlops": [
-   "svc-mlops@aml.local"
-  ],
-  "svc-metadata": [
-   "svc-metadata@aml.local"
-  ],
-  "svc-history": [
-   "svc-history@aml.local"
-  ],
-  "svc-schema": [
-   "svc-schema@aml.local"
-  ]
- },
  "grants": [
   {
-   "role": "analyst",
+   "groups": [
+    "grp_analyst"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -64,7 +16,9 @@
    ]
   },
   {
-   "role": "analyst",
+   "groups": [
+    "grp_analyst"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -76,7 +30,9 @@
    ]
   },
   {
-   "role": "analyst",
+   "groups": [
+    "grp_analyst"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -88,7 +44,9 @@
    ]
   },
   {
-   "role": "analyst",
+   "groups": [
+    "grp_analyst"
+   ],
    "catalogs": [
     "aml_labels",
     "aml_shared",
@@ -100,7 +58,9 @@
    ]
   },
   {
-   "role": "mlro",
+   "groups": [
+    "grp_mlro"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -111,7 +71,9 @@
    ]
   },
   {
-   "role": "mlro",
+   "groups": [
+    "grp_mlro"
+   ],
    "catalogs": [
     "aml_shared",
     "aml_analysis"
@@ -122,7 +84,9 @@
    ]
   },
   {
-   "role": "validator",
+   "groups": [
+    "grp_validator"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -133,7 +97,9 @@
    ]
   },
   {
-   "role": "validator",
+   "groups": [
+    "grp_validator"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -144,7 +110,9 @@
    ]
   },
   {
-   "role": "validator",
+   "groups": [
+    "grp_validator"
+   ],
    "catalogs": [
     "aml_labels",
     "aml_shared",
@@ -156,7 +124,9 @@
    ]
   },
   {
-   "role": "auditor",
+   "groups": [
+    "grp_auditor"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -167,7 +137,9 @@
    ]
   },
   {
-   "role": "auditor",
+   "groups": [
+    "grp_auditor"
+   ],
    "catalogs": [
     "aml_shared",
     "aml_analysis"
@@ -178,7 +150,9 @@
    ]
   },
   {
-   "role": "admin",
+   "groups": [
+    "grp_admin"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm",
@@ -192,7 +166,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -204,7 +180,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -216,7 +194,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -228,7 +208,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_labels"
    ],
@@ -239,7 +221,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -249,7 +233,9 @@
    ]
   },
   {
-   "role": "svc-pipeline",
+   "users": [
+    "service-account-svc-pipeline"
+   ],
    "catalogs": [
     "aml_analysis"
    ],
@@ -260,7 +246,9 @@
    ]
   },
   {
-   "role": "svc-detect",
+   "users": [
+    "service-account-svc-detect"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -271,7 +259,9 @@
    ]
   },
   {
-   "role": "svc-detect",
+   "users": [
+    "service-account-svc-detect"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -283,7 +273,9 @@
    ]
   },
   {
-   "role": "svc-detect",
+   "users": [
+    "service-account-svc-detect"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -294,7 +286,9 @@
    ]
   },
   {
-   "role": "svc-detect",
+   "users": [
+    "service-account-svc-detect"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -304,7 +298,9 @@
    ]
   },
   {
-   "role": "svc-screen",
+   "users": [
+    "service-account-svc-screen"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -315,7 +311,9 @@
    ]
   },
   {
-   "role": "svc-screen",
+   "users": [
+    "service-account-svc-screen"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -326,7 +324,9 @@
    ]
   },
   {
-   "role": "svc-screen",
+   "users": [
+    "service-account-svc-screen"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -336,7 +336,9 @@
    ]
   },
   {
-   "role": "svc-case",
+   "users": [
+    "service-account-svc-case"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -347,7 +349,9 @@
    ]
   },
   {
-   "role": "svc-case",
+   "users": [
+    "service-account-svc-case"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -359,7 +363,9 @@
    ]
   },
   {
-   "role": "svc-case",
+   "users": [
+    "service-account-svc-case"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -369,7 +375,9 @@
    ]
   },
   {
-   "role": "svc-eval",
+   "users": [
+    "service-account-svc-eval"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -380,7 +388,9 @@
    ]
   },
   {
-   "role": "svc-eval",
+   "users": [
+    "service-account-svc-eval"
+   ],
    "catalogs": [
     "aml_labels"
    ],
@@ -390,7 +400,9 @@
    ]
   },
   {
-   "role": "svc-eval",
+   "users": [
+    "service-account-svc-eval"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -400,7 +412,9 @@
    ]
   },
   {
-   "role": "svc-mlops",
+   "users": [
+    "service-account-svc-mlops"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -411,7 +425,9 @@
    ]
   },
   {
-   "role": "svc-mlops",
+   "users": [
+    "service-account-svc-mlops"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
@@ -422,7 +438,9 @@
    ]
   },
   {
-   "role": "svc-mlops",
+   "users": [
+    "service-account-svc-mlops"
+   ],
    "catalogs": [
     "aml_labels"
    ],
@@ -432,7 +450,9 @@
    ]
   },
   {
-   "role": "svc-mlops",
+   "users": [
+    "service-account-svc-mlops"
+   ],
    "catalogs": [
     "aml_shared"
    ],
@@ -442,7 +462,9 @@
    ]
   },
   {
-   "role": "svc-metadata",
+   "users": [
+    "service-account-svc-metadata"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm",
@@ -456,7 +478,9 @@
    ]
   },
   {
-   "role": "svc-metadata",
+   "users": [
+    "service-account-svc-metadata"
+   ],
    "catalogs": [
     "aml_analysis"
    ],
@@ -466,7 +490,9 @@
    ]
   },
   {
-   "role": "svc-schema",
+   "users": [
+    "service-account-svc-schema"
+   ],
    "catalogs": [
     "aml_amlgentex",
     "aml_ibm",
@@ -483,7 +509,9 @@
  ],
  "location_grants": [
   {
-   "role": "svc-schema",
+   "users": [
+    "service-account-svc-schema"
+   ],
    "locations": [
     "aml-bronze",
     "aml-lake",
@@ -497,17 +525,19 @@
  ],
  "fixed_denies": [
   {
-   "name": "labels-read",
-   "why": "doc 06 P4: only these read the labels",
-   "roles": [
+   "users": [
     "*"
    ],
-   "except_roles": [
-    "svc-pipeline",
-    "svc-eval",
-    "svc-mlops",
-    "analyst",
-    "validator"
+   "name": "labels-read",
+   "why": "doc 06 P4: only these read the labels",
+   "except_users": [
+    "service-account-svc-eval",
+    "service-account-svc-mlops",
+    "service-account-svc-pipeline"
+   ],
+   "except_groups": [
+    "grp_analyst",
+    "grp_validator"
    ],
    "catalogs": [
     "aml_labels"
@@ -518,13 +548,13 @@
    ]
   },
   {
-   "name": "labels-write",
-   "why": "doc 06 P4: only svc-pipeline writes the labels",
-   "roles": [
+   "users": [
     "*"
    ],
-   "except_roles": [
-    "svc-pipeline"
+   "name": "labels-write",
+   "why": "doc 06 P4: only svc-pipeline writes the labels",
+   "except_users": [
+    "service-account-svc-pipeline"
    ],
    "catalogs": [
     "aml_labels"
@@ -535,13 +565,13 @@
    ]
   },
   {
-   "name": "bronze",
-   "why": "doc 06 s2.3: bronze holds labels, only svc-pipeline reads or writes it",
-   "roles": [
+   "users": [
     "*"
    ],
-   "except_roles": [
-    "svc-pipeline"
+   "name": "bronze",
+   "why": "doc 06 s2.3: bronze holds labels, only svc-pipeline reads or writes it",
+   "except_users": [
+    "service-account-svc-pipeline"
    ],
    "catalogs": [
     "aml_ibm",
@@ -554,12 +584,11 @@
    ]
   },
   {
+   "groups": [
+    "grp_investigator"
+   ],
    "name": "investigator",
    "why": "doc 06 P7: investigators stay out of the lakehouse",
-   "roles": [
-    "investigator"
-   ],
-   "except_roles": [],
    "catalogs": [
     "*"
    ],

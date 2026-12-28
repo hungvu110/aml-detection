@@ -55,7 +55,7 @@ test_a_grant_limited_to_columns_gives_nothing_through_unity_catalog if {
 }
 
 test_a_table_deny_refuses_that_table_only if {
-	deny := {"name": "d", "roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"], "privileges": ["*"]}
+	deny := {"name": "d", "groups": ["grp_analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"], "privileges": ["*"]}
 	not uc.allow with input as ask("analyst1@aml.local", "SELECT", table("aml_ibm", "gold", "alert")) with data.denies as [deny]
 	uc.allow with input as ask("analyst1@aml.local", "SELECT", table("aml_ibm", "gold", "aml_case")) with data.denies as [deny]
 	uc.allow with input as ask("analyst1@aml.local", "USE_SCHEMA", schema("aml_ibm", "gold")) with data.denies as [deny]
@@ -63,7 +63,7 @@ test_a_table_deny_refuses_that_table_only if {
 
 test_a_deny_limited_to_columns_refuses_the_whole_table if {
 	deny := {
-		"name": "d", "roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
+		"name": "d", "groups": ["grp_analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": ["alert"],
 		"columns": ["score"], "privileges": ["SELECT"],
 	}
 	not uc.allow with input as ask("analyst1@aml.local", "SELECT", table("aml_ibm", "gold", "alert")) with data.denies as [deny]
@@ -81,7 +81,7 @@ test_a_table_list_that_is_not_a_list_gives_nothing_and_denies_everything if {
 	broken := object.union(on_alert, {"tables": "alert"})
 	not uc.allow with input as ask("carol@aml.local", "SELECT", table("aml_ibm", "gold", "alert"))
 		with data.grants as with_grant(broken) with data.users as users
-	deny := {"name": "d", "roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": "alert", "privileges": ["*"]}
+	deny := {"name": "d", "groups": ["grp_analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": "alert", "privileges": ["*"]}
 	not uc.allow with input as ask("analyst1@aml.local", "SELECT", table("aml_ibm", "gold", "aml_case")) with data.denies as [deny]
 }
 
@@ -110,6 +110,6 @@ test_tables_or_columns_that_are_not_lists_give_not_even_the_way_in if {
 }
 
 test_a_deny_with_an_empty_table_list_refuses_every_table_it_covers if {
-	deny := {"name": "d", "roles": ["analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": [], "privileges": ["*"]}
+	deny := {"name": "d", "groups": ["grp_analyst"], "catalogs": ["aml_ibm"], "schema": "gold", "tables": [], "privileges": ["*"]}
 	not uc.allow with input as ask("analyst1@aml.local", "SELECT", table("aml_ibm", "gold", "aml_case")) with data.denies as [deny]
 }

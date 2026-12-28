@@ -26,7 +26,7 @@ def test_the_bundle_holds_the_data_the_manifest_and_one_signature(seed, keypair)
     files = _files(bundle.build(content, 7, keypair[0]).body)
     assert set(files) == {"/data.json", "/.manifest", "/.signatures.json"}
     assert json.loads(files["/data.json"]) == content.bundle_data()
-    assert json.loads(files["/.manifest"]) == {"revision": "v7", "roots": ["roles", "grants", "location_grants", "denies",
+    assert json.loads(files["/.manifest"]) == {"revision": "v7", "roots": ["grants", "location_grants", "denies",
                                                                            "users", "groups"]}
 
 
@@ -59,10 +59,11 @@ def test_a_new_version_gets_a_new_etag(seed, keypair):
     assert bundle.build(content, 3, keypair[0]).etag != bundle.build(content, 4, keypair[0]).etag
 
 
-def test_the_members_of_a_snapshot_replace_those_of_the_version_and_name_the_revision(seed, keypair):
+def test_the_users_and_groups_of_a_snapshot_are_served_and_name_the_revision(seed, keypair):
     content = policy.from_seed(seed)
-    roles = {**content.roles, "analyst": ["analyst3@aml.local"]}
-    built = bundle.build(content, 2, keypair[0], roles=roles, snapshot=7)
+    built = bundle.build(content, 2, keypair[0], snapshot=7, users={"analyst3": "analyst3@aml.local"},
+                         groups={"grp_analyst": ["analyst3"]})
     files = _files(built.body)
-    assert json.loads(files["/data.json"])["roles"]["analyst"] == ["analyst3@aml.local"]
+    data = json.loads(files["/data.json"])
+    assert data["groups"] == {"grp_analyst": ["analyst3"]} and "roles" not in data
     assert json.loads(files["/.manifest"])["revision"] == "v2.m7" and built.etag.startswith('"v2.m7-')

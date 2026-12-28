@@ -1,8 +1,8 @@
-"""Members of each role, read from Keycloak (doc 14 s7, phase 2).
+"""What Keycloak holds, read for the policies (doc 14 s7, s16.7).
 
-Every SYNC_SECONDS the console reads, for each role of `role_sources`, the members of its group or the service account of
-its client, and writes a new identity_snapshot when the result differs from the last one. The bundle then serves these
-members as data.roles (revision v<version>.m<snapshot>). Guards, so that a mistake in Keycloak or a failed read cannot take
+Every SYNC_SECONDS the console reads every user and group of the realm, and for an older version the members of each role of
+`role_sources`, and writes a new identity_snapshot when the result differs from the last one. The bundle then serves the
+users and groups as data.users and data.groups (revision v<version>.m<snapshot>); since step C OPA reads no role. Guards, so that a mistake in Keycloak or a failed read cannot take
 rights away by itself:
 
   - Keycloak cannot be read: nothing is written; the last snapshot stays (the alert fires after 30 minutes).
@@ -147,16 +147,24 @@ def directory_diff(old: dict | None, new: dict) -> dict[str, dict[str, list[str]
     return changes
 
 
-def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapshot | None:
-    """One read of Keycloak. Returns the new snapshot, or None when nothing changed or there is no role_sources yet."""
+def _deny_groups(content, fixed_denies: list[dict]) -> set[str]:
+    """The groups a deny names, the console's and the fixed ones of Git: they keep their last members when Keycloak loses
+    them, or the deny would quietly reach no one."""
+    entries = [*content.to_data().get("denies", []), *fixed_denies]
+    return {g for e in entries for key in ("groups", "except_groups") for g in e.get(key, []) if g != "*"}
+
+
+def sync_once(store: Store, directory: Directory, status: SyncStatus, fixed_denies: list[dict] | None = None) -> Snapshot | None:
+    """One read of Keycloak. Returns the new snapshot, or None when nothing changed or there is no version yet."""
     status.last_attempt = time.time()
     live = store.live()
-    if live is None or live.content.role_sources is None:
+    if live is None:
         return None
     last = store.latest_snapshot()
-    before = last.membership if last else {role: live.content.roles[role] for role in live.content.role_sources}
-    membership, flags = resolve(directory, live.content.role_sources, before)
-    groups = [role for role, source in live.content.role_sources.items() if source.group is not None]
+    sources = live.content.role_sources or {}   # older versions only: since step C roles are not served
+    before = last.membership if last else {role: live.content.roles.get(role, []) for role in sources}
+    membership, flags = resolve(directory, sources, before)
+    groups = [role for role, source in sources.items() if source.group is not None]
     if any(before.get(role) for role in groups) and not any(membership.get(role) for role in groups):
         raise SyncRefused("every role taken from a group came back empty; the last members are kept")
     try:
@@ -167,13 +175,20 @@ def sync_once(store: Store, directory: Directory, status: SyncStatus) -> Snapsho
         flags = flags + [f"Keycloak users and groups could not be read ({error}); the last ones are kept"]
     else:
         humans = [u for u in maps["users"] if not u.startswith("service-account-")]
-        had = [u for u in (last.directory or {}).get("users", {}) if not u.startswith("service-account-")] if last else []
+        old = (last.directory or {}) if last else {}
+        had = [u for u in old.get("users", {}) if not u.startswith("service-account-")]
         if had and not humans:
             raise SyncRefused("Keycloak answered with no user at all; the last users and groups are kept")
-        named = _groups_named(live.content)
-        flags = flags + [f"group {g} is named by the live version but not found in Keycloak: it reaches no one, and a deny"
-                         " on it applies to no one" for g in sorted(named - set(maps["groups"]))]
-    mapped = {source.group for source in live.content.role_sources.values() if source.group}
+        if any(old.get("groups", {}).values()) and not any(maps["groups"].values()):
+            raise SyncRefused("every group came back empty; the last users and groups are kept")
+        kept = _deny_groups(live.content, fixed_denies or []) - set(maps["groups"])
+        for group in sorted(kept & set(old.get("groups", {}))):
+            maps["groups"][group] = old["groups"][group]
+            flags = flags + [f"group {group} is named by a deny but not found in Keycloak: it keeps its last members"]
+        named = _groups_named(live.content) | _deny_groups(live.content, fixed_denies or [])
+        flags = flags + [f"group {g} is named by the policy but not found in Keycloak: it reaches no one"
+                         for g in sorted(named - set(maps["groups"]))]
+    mapped = {source.group for source in sources.values() if source.group}
     status.unmapped_groups = sorted(set((maps or {}).get("groups", {})) - mapped)
     status.flags, status.left_out = flags, left_out
     if last is not None and last.membership == membership and last.directory == maps:
@@ -191,12 +206,13 @@ def _failed(status: SyncStatus, error: Exception) -> None:
     status.errors_total, status.last_error, status.last_failure = status.errors_total + 1, str(error), time.time()
 
 
-def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.Event, every: float = 60) -> None:
+def run(store: Store, directory: Directory, status: SyncStatus, stop: threading.Event, every: float = 60,
+        fixed_denies: list[dict] | None = None) -> None:
     """sync_once every `every` seconds (or at once when `status.wake` is set: "Sync now") until `stop` is set; an error is
     counted and the next round tries again."""
     while not stop.is_set():
         try:
-            sync_once(store, directory, status)
+            sync_once(store, directory, status, fixed_denies)
         except (KeycloakError, SyncRefused) as error:
             _failed(status, error)
             log.warning("Keycloak sync: %s", error)

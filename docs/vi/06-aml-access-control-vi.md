@@ -777,7 +777,7 @@ Một lời gọi mẫu:
 
 Ghi chú:
 - `catalog` nằm trong input nên `aml_ibm` và `aml_amlgentex` có thể có quyền khác nhau; đây là chỗ khác với bản dùng Ranger (T19 giờ kiểm tra thật).
-- Phía UC dùng một gói Rego khác (`aml.uc`) cho `decision-url`. Gói đã viết và triển khai từ 13/12/2026 (`deploy/helm/opa/files/uc.rego`, với role và grant của mục 4 ở mức schema trong `data.json`, 24 test); bản thân API của OPA chỉ nhận đúng câu hỏi đó (`authz.rego`).
+- Phía UC dùng một gói Rego khác (`aml.uc`) cho `decision-url`. Gói đã viết và triển khai từ 13/12/2026 (`deploy/helm/opa/files/uc.rego`, với các grant của mục 4 trong `data.json`, theo group và user Keycloak từ doc 14 mục 16.7 (bước C), tới mức bảng, 24 test); bản thân API của OPA chỉ nhận đúng câu hỏi đó (`authz.rego`).
 - Tên `analyst1`, `analyst2` là giữ chỗ.
 
 ### 7.5 Grant ở Unity Catalog

@@ -125,7 +125,8 @@ def _policy_dir(path: Path, seed: dict) -> Path:
     """What the chart mounts at /policy: uc.rego and bootstrap.json (the parts of data.json that stay in Git)."""
     path.mkdir(exist_ok=True)
     shutil.copyfile(OPA_CHART / "files" / "uc.rego", path / "uc.rego")
-    (path / "bootstrap.json").write_text(json.dumps({k: seed[k] for k in policy.GIT_ONLY}))
+    git = json.loads((OPA_CHART / "files" / "data.json").read_text())   # the fixed denies of Git today, by user and group
+    (path / "bootstrap.json").write_text(json.dumps({k: git[k] for k in policy.GIT_ONLY}))
     return path
 
 
@@ -142,12 +143,12 @@ MAPS = {"users": {"carol": "carol@aml.local", "admin1": "admin1@aml.local",
         "groups": {"grp_reporting": ["carol"], "grp_admin": ["admin1"]}}
 
 
-def test_the_real_rego_says_who_may_do_what_on_the_labels(matrix, seed):
-    data = policy.from_seed(seed).bundle_data()
-    result = resources.effective(matrix, data, seed["roles"], {}, "table", "aml_labels", "ibm", "txn_label")
+def test_the_real_rego_says_who_may_do_what_on_the_labels(matrix, repo_seed, identities):
+    data = policy.from_seed(repo_seed).bundle_data(None, identities["users"], identities["groups"])
+    result = resources.effective(matrix, data, {}, identities, "table", "aml_labels", "ibm", "txn_label")
     rights = {r["role"]: {p for p, ok in r["allowed"].items() if ok} for r in result.roles}
-    assert rights["svc-pipeline@aml.local"] == {"SELECT", "MODIFY"} and rights["svc-detect@aml.local"] == set()
-    assert rights["admin1@aml.local"] == {"BROWSE"} and rights["analyst1@aml.local"] == {"SELECT"}
+    assert rights["service-account-svc-pipeline"] == {"SELECT", "MODIFY"} and rights["service-account-svc-detect"] == set()
+    assert rights["admin1"] == {"BROWSE"} and rights["analyst1"] == {"SELECT"}
     assert any(result.roles[0]["allowed"].values()) and not any(result.roles[-1]["allowed"].values())
 
 
@@ -162,12 +163,12 @@ def test_each_row_is_a_person_with_the_rights_of_their_group_grants(matrix, seed
     assert rows["service-account-svc-pipeline"]["members"] == ["roles svc-pipeline"]
 
 
-def test_a_schema_node_shows_what_its_tables_allow(matrix, seed):
-    data = policy.from_seed(seed).bundle_data()
+def test_a_schema_node_shows_what_its_tables_allow(matrix, repo_seed, identities):
+    data = policy.from_seed(repo_seed).bundle_data(None, identities["users"], identities["groups"])
     rights = {r["role"]: r["allowed"] for r in
-              resources.effective(matrix, data, seed["roles"], {}, "schema", "aml_ibm", "bronze").roles}
-    assert rights["svc-pipeline@aml.local"]["SELECT"] and rights["svc-pipeline@aml.local"]["MODIFY"]
-    assert not rights["analyst1@aml.local"]["SELECT"]  # the fixed deny bronze
+              resources.effective(matrix, data, {}, identities, "schema", "aml_ibm", "bronze").roles}
+    assert rights["service-account-svc-pipeline"]["SELECT"] and rights["service-account-svc-pipeline"]["MODIFY"]
+    assert not rights["analyst1"]["SELECT"]  # the fixed deny bronze
 
 
 def test_without_opa_the_rights_say_so():
@@ -176,9 +177,10 @@ def test_without_opa_the_rights_say_so():
 
 
 @pytest.fixture
-def page(store, seed, keypair, tmp_path):
+def page(store, seed, keypair, tmp_path, identities):
     content = policy.from_seed(seed)
     store.add_version(content, "seed", "version 1", None)
+    store.add_snapshot({}, [], {}, identities)
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = _test_ui.FakeKeycloak(keypair[0])
@@ -205,7 +207,7 @@ def test_an_auditor_sees_the_tree_and_who_may_do_what_on_a_table(page):
     assert home.status_code == 200 and "aml_ibm" in home.text and "3 catalogs" in home.text
     node = client.get("/ui/resources?catalog=aml_labels&schema=ibm&table=txn_label")
     assert node.status_code == 200 and asked == [("table", "aml_labels", "ibm", "txn_label")]
-    assert re.search(r"svc-pipeline@aml.local</b>.*?✓.*?✓", node.text, re.S)
+    assert re.search(r"service-account-svc-pipeline</b>.*?✓.*?✓", node.text, re.S)
     assert "Add a policy on this" not in node.text and "/ui/policies/edit" not in node.text  # an auditor reads only
 
 

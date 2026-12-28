@@ -48,7 +48,7 @@ import sys
 import threading
 from pathlib import Path
 
-from aml_access_console import policy
+from aml_access_console import subjects, policy
 from aml_access_console.store import Conflict, PostgresStore, Store
 
 DEFAULT_KEY = "/var/run/secrets/access-console/signing/private_key.pem"
@@ -76,7 +76,7 @@ def bootstrap_once(store: Store, seed_file: Path | None, with_sources: bool = Fa
         except Conflict:
             log.info("a version appeared meanwhile; the seed is not imported")
     live = store.live()
-    if with_sources and live is not None and live.content.role_sources is None:
+    if with_sources and live is not None and live.content.role_sources is None and live.content.roles:
         content = live.content.with_role_sources(policy.default_role_sources(live.content.roles))
         try:
             number = store.add_version(content, SEED_ACTOR, SOURCES_REASON, based_on=live.version).version
@@ -198,8 +198,12 @@ def _serve(store: Store) -> None:
         status = sync.SyncStatus()
         every = float(os.environ.get("ACCESS_CONSOLE_SYNC_SECONDS", "60"))
 
+        from aml_access_console.web.resources import read_fixed_denies
+        fixed = read_fixed_denies(Path(os.environ.get("ACCESS_CONSOLE_POLICY_DIR", "/policy")))   # the denies of Git
+
         def start_sync() -> None:
-            threading.Thread(target=sync.run, args=(store, directory, status, threading.Event(), every), daemon=True).start()
+            threading.Thread(target=sync.run, args=(store, directory, status, threading.Event(), every, fixed),
+                             daemon=True).start()
 
     archive, start_archive = _archive(store)
 
@@ -227,8 +231,12 @@ def _print_live(store: Store, command: str) -> int:
             "version": live.version, "created_at": live.created_at.isoformat(), "created_by": live.created_by,
             "reason": live.reason, "based_on": live.based_on, "content_sha256": live.content_sha256,
             "role_sources": live.content.role_sources is not None,
+            # Step C of doc 14 s16.7: OPA reads users and groups only; this must be 0 and the maps must be there.
+            "role_entries": subjects.role_entries(live.content),
             "identity_snapshot": None if snapshot is None else {
-                "seq": snapshot.seq, "at": snapshot.at.isoformat(), "flags": snapshot.flags},
+                "seq": snapshot.seq, "at": snapshot.at.isoformat(), "flags": snapshot.flags,
+                "users": len((snapshot.directory or {}).get("users", {})),
+                "groups": len((snapshot.directory or {}).get("groups", {}))},
         }
         print(json.dumps(summary, indent=2))
     else:

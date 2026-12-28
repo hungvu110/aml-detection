@@ -21,7 +21,7 @@ _spec.loader.exec_module(_test_ui)
 CONFIG, FakeKeycloak, sign_in = _test_ui.CONFIG, _test_ui.FakeKeycloak, _test_ui.sign_in
 
 ADMIN = "admin1@aml.local"
-LABELS_GRANT = {"role": "svc-eval", "catalogs": "aml_labels", "schema": "*", "privileges": "SELECT"}
+LABELS_GRANT = {"users": "service-account-svc-eval", "catalogs": "aml_labels", "schema": "*", "privileges": "SELECT"}
 
 
 @pytest.fixture
@@ -35,11 +35,11 @@ def golden():
 
 
 @pytest.fixture
-def app(store, seed, keypair, golden):
+def app(store, seed, keypair, golden, identities):
     content = policy.from_seed(seed)
     store.add_version(content, "seed", "version 1", None)
     store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "sources", 1)
-    store.add_snapshot(content.roles, [], {})
+    store.add_snapshot(content.roles, [], {}, identities)
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = FakeKeycloak(keypair[0])
@@ -88,7 +88,7 @@ def test_the_first_real_change_goes_from_draft_to_a_version_that_opa_gets(app, s
     post(client, "/ui/draft/open", csrf)
     assert post(client, "/ui/draft/grants", csrf, **LABELS_GRANT).status_code == 303
     page = client.get("/ui/draft").text
-    assert "svc-eval gain SELECT on aml_labels" in page and "G5" in page and "38/38 keep their answer" in page
+    assert "user service-account-svc-eval (1 account(s)) gain SELECT on aml_labels" in page and "G5" in page and "38/38 keep their answer" in page
     assert store.live().version == 2  # nothing applied yet: OPA still has v2
 
     refused = post(client, "/ui/draft/apply", csrf, reason="short")
@@ -100,7 +100,7 @@ def test_the_first_real_change_goes_from_draft_to_a_version_that_opa_gets(app, s
     assert applied.status_code == 303 and applied.headers["location"] == "/ui/history?applied=3"
     live = store.live()
     assert live.version == 3 and live.created_by == ADMIN and live.based_on == 2
-    assert {"role": "svc-eval", "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]} in \
+    assert {"users": ["service-account-svc-eval"], "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]} in \
         live.content.to_data()["grants"]
     assert store.get_draft(ADMIN) is None
     event = store.events[-1]
@@ -249,3 +249,13 @@ def test_the_metrics_count_dated_grants_that_end_soon_or_have_ended(store, seed,
     text = client.get("/metrics").text
     assert "access_console_grants_ending_soon 1" in text and "access_console_grants_ended 1" in text
     assert bundle.revision(1) == "v1"
+
+
+def test_the_advanced_form_keeps_group_names_with_spaces_and_drops_an_older_role_once_people_are_named():
+    from aml_access_console.web.editor import entry_from_form
+    entry = entry_from_form("grants", {"groups": "AML analysts, grp_x", "users": "carol", "role": "analyst",
+                                       "catalogs": "aml_ibm", "schema": "gold", "privileges": ["SELECT"]})
+    assert entry["groups"] == ["AML analysts", "grp_x"] and entry["users"] == ["carol"] and "role" not in entry
+    deny = entry_from_form("denies", {"name": "d", "groups": "AML analysts", "roles": ["analyst"], "catalogs": "aml_ibm",
+                                      "schema": "gold", "tables": "alert", "columns": "score", "privileges": ["SELECT"]})
+    assert deny["groups"] == ["AML analysts"] and "roles" not in deny and deny["columns"] == ["score"]

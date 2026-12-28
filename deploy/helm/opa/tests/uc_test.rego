@@ -160,6 +160,6 @@ test_the_console_lookup_reads_and_uses_nothing if {
 
 test_the_console_lookup_is_not_hidden_by_a_deny_for_everyone if {
 	ask("access-console@aml.local", "BROWSE", catalog("aml_ibm")) with data.denies as [
-		{"name": "all", "roles": ["*"], "catalogs": ["*"], "schema": "*", "privileges": ["*"]},
+		{"name": "all", "users": ["*"], "catalogs": ["*"], "schema": "*", "privileges": ["*"]},
 	]
 }

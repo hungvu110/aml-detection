@@ -1,7 +1,8 @@
 # Rights on the catalog (doc 06 s3, s7.5). Unity Catalog OSS 0.8 asks one question for each privilege it needs and takes
 # `result.allow`; it does not send groups. A grant or a deny names its subjects: Keycloak users by username and Keycloak groups
 # (`users`, `groups`; doc 14 s16.7), which the console's bundle resolves (data.users: username -> e-mail, data.groups: group ->
-# usernames), or a role of data.roles (`role`, `roles`), the older form that the console replaces.
+# usernames). Roles are gone (step C): a grant that still names one gives nothing, a deny that still names one refuses
+# everyone it covers.
 #
 # The question (https://github.com/unitycatalog/unitycatalog/blob/v0.8.0/docs/server/auth.md):
 #   input.principal = {id, email}          the UC user; `email` is what data.json lists
@@ -35,8 +36,8 @@ allow if {
 	scope.catalog
 }
 
-# Everyone else needs a grant, and no deny (doc 14 s16.1, Ranger's order): a deny that covers the request refuses it unless one
-# of the principal's roles is among its except_roles, whatever the grants say.
+# Everyone else needs a grant, and no deny (doc 14 s16.1, Ranger's order): a deny that covers the request refuses it unless
+# the principal is among its exceptions (except_users, except_groups), whatever the grants say.
 allow if {
 	granted
 	not denied
@@ -77,11 +78,6 @@ granted if {
 }
 
 # --- helpers
-
-roles contains role if {
-	some role, members in data.roles
-	input.principal.email in members
-}
 
 grants contains grant if {
 	some grant in data.grants
@@ -136,8 +132,6 @@ any_member_of contains group if {
 	name in members
 }
 
-names_principal(entry) if entry.role in roles
-
 names_principal(entry) if username in object.get(entry, "users", [])
 
 names_principal(entry) if {
@@ -158,8 +152,8 @@ started(grant) if time.parse_rfc3339_ns(grant.valid_from) <= time.now_ns()
 ended(grant) if time.now_ns() >= time.parse_rfc3339_ns(grant.valid_until)
 
 # --- denies: the fixed ones of Git (data.fixed_denies, next to bootstrap_admin: the console cannot remove them) and those of the
-# console (data.denies, a root of its bundle). A deny names roles, users or groups; "*" in any of them means everyone, and
-# privileges may be "*" too. Its exceptions (except_roles, except_users, except_groups) spare one account, like a grant.
+# console (data.denies, a root of its bundle). A deny names users or groups; "*" in either means everyone, and privileges
+# may be "*" too. Its exceptions (except_users, except_groups) spare one account, like a grant.
 
 default fixed_denies := []
 
@@ -178,14 +172,12 @@ denied if {
 }
 
 deny_names_principal(deny) if {
-	some kind in ["roles", "users", "groups"]
+	some kind in ["users", "groups"]
 	"*" in object.get(deny, kind, [])
 }
 
-deny_names_principal(deny) if {
-	some role in roles
-	role in object.get(deny, "roles", [])
-}
+# A deny that still names roles (left over from before step C) refuses everyone it covers: fail closed.
+deny_names_principal(deny) if count(object.get(deny, "roles", [])) > 0
 
 deny_names_principal(deny) if {
 	some name in usernames
@@ -214,11 +206,6 @@ deny_names_principal(deny) if {
 	some kind in ["roles", "users", "groups"]
 	kind in object.keys(deny)
 	not is_array(deny[kind])
-}
-
-excepted(deny) if {
-	some role in roles
-	role in object.get(deny, "except_roles", [])
 }
 
 excepted(deny) if username in object.get(deny, "except_users", [])

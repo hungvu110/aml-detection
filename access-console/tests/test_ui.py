@@ -37,12 +37,12 @@ class FakeKeycloak:
 
 
 @pytest.fixture
-def setup(store, seed, keypair):
+def setup(store, seed, keypair, identities):
     content = policy.from_seed(seed)
     store.add_version(content, "seed", "version 1", None)
     store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "sources", 1)
     store.add_snapshot({**content.roles, "analyst": ["analyst1@aml.local", "analyst3@aml.local"]}, [],
-                       {"analyst": {"added": ["analyst3@aml.local"], "removed": []}})
+                       {"analyst": {"added": ["analyst3@aml.local"], "removed": []}}, identities)
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = FakeKeycloak(keypair[0])
@@ -89,7 +89,7 @@ def test_an_admin_sees_every_page(setup):
     overview = client.get("/ui")
     assert overview.status_code == 200 and "v2.m1" in overview.text and "admin1 (admin)" in overview.text
     users = client.get("/ui/users").text
-    assert "grp_analyst" in users and "analyst3@aml.local" in users and "Sync now" in users
+    assert "grp_analyst" in users and "analyst1@aml.local" in users and "Sync now" in users   # the Keycloak maps
     policies = client.get("/ui/policies?q=svc-detect").text
     assert "<b>svc-detect</b>" in policies and "of " in policies and "<b>investigator</b>" not in policies
     history = client.get("/ui/history?a=1&b=2").text
@@ -105,7 +105,8 @@ def test_an_old_failed_read_of_keycloak_is_not_shown_as_a_current_failure(setup)
     status.errors_total, status.last_error = 1, "POST http://keycloak/token: connection refused"
     status.last_failure, status.last_success = time.time() - 120, time.time() - 5
     page = client.get("/ui").text
-    assert "read fine since" in page and '<p class="no">' not in page
+    assert "read fine since" in page and '<p class="no">1 failed read' not in page
+    assert "entries still name a role" in page        # this setup serves a role-era version: step C flags it in red
     status.last_failure = time.time()            # failing now: the error is shown as such
     page = client.get("/ui").text
     assert '<p class="no">1 failed read(s). Last: POST http://keycloak/token: connection refused</p>' in page
@@ -217,10 +218,11 @@ def test_the_decision_audit_is_closed_to_others(setup):
 
 
 @pytest.fixture
-def reviewing(store, seed, keypair):
+def reviewing(store, repo_seed, keypair, identities):
     """The pages with an access review whose readers come from a fake (the real Rego is tested in test_review.py)."""
-    content = policy.from_seed(seed)
-    store.add_version(content.with_role_sources(policy.default_role_sources(content.roles)), "seed", "sources", None)
+    content = policy.from_seed(repo_seed)
+    store.add_version(content, "seed", "version 1", None)
+    store.add_snapshot({}, [], {}, identities)
     from cryptography.hazmat.primitives import serialization
     public = serialization.load_pem_public_key(keypair[1])
     kc = FakeKeycloak(keypair[0])
@@ -258,7 +260,7 @@ def test_the_mlro_lands_on_the_access_review_and_sees_no_other_page(reviewing):
     landed = as_mlro(client, kc)
     assert landed.headers["location"] == "/ui/review"
     page = client.get("/ui/review").text
-    assert "aml_ibm.silver.account_ext" in page and "roles analyst" in page and "sign" in page
+    assert "aml_ibm.silver.account_ext" in page and "groups grp_analyst" in page and "sign" in page
     for other in ("/ui", "/ui/policies", "/ui/audit", "/ui/history", "/ui/draft", "/ui/check"):
         assert client.get(other).status_code == 403, other
 
@@ -278,7 +280,7 @@ def test_the_mlro_signs_what_was_shown_and_it_is_kept_as_a_review_event(reviewin
     assert signed.status_code == 303
     [event] = store.list_reviews()
     assert (event.actor, event.kind, event.version) == ("mlro1@aml.local", "review", 1)
-    assert event.detail["report_sha256"] == sha and event.detail["summary"]["C3"]["via"] == ["role analyst"]
+    assert event.detail["report_sha256"] == sha and event.detail["summary"]["C3"]["via"] == ["group grp_analyst"]
     assert any(row[1] == "aml_ibm.silver.account_ext" for row in event.detail["rows"])   # what was certified
     page = client.get(signed.headers["location"]).text
     assert "up to date" in page and "Signed: report" in page

@@ -1,7 +1,8 @@
 """HTTP side of the console (doc 14): the signed bundle that OPA pulls, the probes and the metrics.
 
 GET /bundles/aml-policy.tar.gz   OPA only (bearer token). 200 with the live version, 304 when OPA already has it (ETag).
-                                 With the Keycloak sync, data.roles comes from the last identity snapshot (revision vN.mS).
+                                 With the Keycloak sync, data.users and data.groups come from the last identity snapshot
+                                 (revision vN.mS); since step C of doc 14 s16.7 there is no data.roles.
                                  When Postgres cannot be reached, the last bundle built is served again (doc 14 s11).
 POST /logs                       OPA only (bearer token): its decision logs, gzip JSON (decisions.py); stored in decision_log
 POST /status                     OPA only (bearer token): its status report, the bundle revision it runs (shown in the pages)
@@ -46,7 +47,7 @@ class BundleCache:
         try:
             live = self._store.live()
             snapshot = (self._store.latest_snapshot()
-                        if self._use_snapshots and live is not None and live.content.role_sources else None)
+                        if self._use_snapshots and live is not None else None)
         except Exception:  # noqa: BLE001 - any database error: keep serving what OPA already trusts
             log.exception("cannot read the live version; serving the last bundle built")
             return self.current
@@ -55,11 +56,8 @@ class BundleCache:
         key = (live.version, snapshot.seq if snapshot else None)
         with self._lock:
             if self.current is None or (self.current.version, self.current.snapshot) != key:
-                roles, maps = None, {}
-                if snapshot is not None:
-                    roles = {role: snapshot.membership.get(role, members) for role, members in live.content.roles.items()}
-                    maps = snapshot.directory or {}
-                self.current = bundle.build(live.content, live.version, self._key, roles=roles, snapshot=key[1],
+                maps = (snapshot.directory or {}) if snapshot is not None else {}
+                self.current = bundle.build(live.content, live.version, self._key, snapshot=key[1],
                                             users=maps.get("users"), groups=maps.get("groups"))
                 self.content = live.content
                 log.info("bundle %s built (content sha256 %s)", self.current.revision, live.content_sha256[:12])
@@ -89,6 +87,10 @@ class Metrics:
                [("", current.version if current else 0)])
         metric("access_console_identity_snapshot", "gauge", "Identity snapshot in the bundle served now (0: none).",
                [("", (current.snapshot or 0) if current else 0)])
+        from aml_access_console.subjects import role_entries
+        metric("access_console_live_role_entries", "gauge",
+               "Entries of the version served now that still name a role: OPA gives them nothing since step C (doc 14 s16.7).",
+               [("", role_entries(content) if content is not None else 0)])
         metric("access_console_bundle_requests_total", "counter", "Bundle requests, by HTTP code.",
                [(f'{{code="{code}"}}', n) for code, n in sorted(self.requests.items())] or [('{code="200"}', 0)])
         metric("access_console_last_bundle_request_timestamp_seconds", "gauge",

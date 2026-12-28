@@ -1,10 +1,13 @@
 """End-to-end check of phase 1 (doc 14 s14): a real OPA fed by the console answers every golden question as before.
 
   1. start `aml-access-console serve` with the seed data.json, as the chart does: it creates the tables and imports version 1
-  2. OPA "before": uc.rego, authz.rego and the full data.json, as the cluster runs today
+  2. OPA "before": uc.rego, authz.rego, the full data.json and the users and groups of the realm file (golden_identities.json),
+     as OPA would hold them without the console
   3. OPA "after":  uc.rego, authz.rego, only bootstrap_admin, and files/bundle.yaml (the chart's config) pulling the bundle
   4. OPA "wrong key": the same, with a public key that did not sign the bundle: it must never activate it
-  5. every question of tests/golden.json gets its expected answer from "before" and from "after"
+  5. every question of tests/golden.json gets its expected answer from "before" and from "after". The console has no Keycloak
+     here: its last snapshot holds the users and groups of the realm file, as if read before Keycloak went away (the sync
+     then keeps it), and the bundle serves them (doc 14 s16.7)
   6. phase 4a: "after" sends its decisions to the console; a refused question is in decision_log, with its user, privilege,
      resource and bundle revision, within 15 s; and its status report reaches the console
 
@@ -107,6 +110,8 @@ def prepare(tmp: Path, seed: dict, public: bytes, token: str) -> None:
         for rego in ("uc.rego", "authz.rego"):
             (work / rego).write_text((CHART / "files" / rego).read_text())
     (tmp / "before" / "data.json").write_text(json.dumps(seed))
+    known = json.loads((CHART / "tests" / "golden_identities.json").read_text())
+    (tmp / "before" / "identities.json").write_text(json.dumps({"users": known["users"], "groups": known["groups"]}))
     for name, key in (("after", public), ("wrong-key", keypair()[1])):
         # what the chart's bootstrap.json holds: the parts of data.json that stay in Git
         (tmp / name / "boot.json").write_text(json.dumps({k: seed[k] for k in ("bootstrap_admin", "console_lookup", "fixed_denies")}))
@@ -170,7 +175,15 @@ def main() -> int:
 
     env = {**os.environ, "ACCESS_CONSOLE_SIGNING_KEY_FILE": str(tmp / "private_key.pem"),
            "ACCESS_CONSOLE_OPA_TOKEN_FILE": str(tmp / "token"), "ACCESS_CONSOLE_PORT": str(CONSOLE_PORT),
-           "ACCESS_CONSOLE_SEED_FILE": str(CHART / "files" / "data.json")}
+           "ACCESS_CONSOLE_SEED_FILE": str(CHART / "files" / "data.json"),
+           # A Keycloak that does not answer: the sync keeps the last snapshot, which this test writes (doc 14 s7, s16.7).
+           "ACCESS_CONSOLE_KEYCLOAK_URL": "http://127.0.0.1:9", "ACCESS_CONSOLE_KEYCLOAK_SECRET_FILE": str(tmp / "token"),
+           "ACCESS_CONSOLE_SYNC_SECONDS": "5"}
+    # The snapshot is written before the console starts, so its sync (which cannot reach Keycloak) never writes one first.
+    from aml_access_console.store import PostgresStore
+    known = json.loads((CHART / "tests" / "golden_identities.json").read_text())
+    PostgresStore().migrate()
+    PostgresStore().add_snapshot({}, [], {}, {"users": known["users"], "groups": known["groups"]})
     console = subprocess.Popen(["aml-access-console", "serve"], env=env)
     bundle_args = [
         "--config-file=/w/bundle.yaml", "--set-file=keys.console.key=/w/public_key.pem",
@@ -180,8 +193,10 @@ def main() -> int:
     ]
     try:
         wait("the console to import the seed", lambda: http(f"http://127.0.0.1:{CONSOLE_PORT}/readyz")[0] == 200)
+        wait("the bundle to serve the snapshot", lambda: ".m" in http(f"http://127.0.0.1:{CONSOLE_PORT}/readyz")[1]
+             .get("revision", ""))
         print(run("aml-access-console", "live", env=env).stdout.strip())
-        start_opa("before", tmp / "before", ["uc.rego", "authz.rego", "data.json"], [])
+        start_opa("before", tmp / "before", ["uc.rego", "authz.rego", "data.json", "identities.json"], [])
         start_opa("after", tmp / "after", ["uc.rego", "authz.rego", "boot.json"], bundle_args)
         start_opa("wrong-key", tmp / "wrong-key", ["uc.rego", "authz.rego", "boot.json"], bundle_args)
         wait("OPA before", lambda: http(f"http://127.0.0.1:{OPA_PORTS['before']}/health")[0] == 200)

@@ -67,7 +67,7 @@ class OpaGolden:
     def identities(self) -> dict:
         """The test principals as Keycloak names them (golden_identities.json, from the realm file, doc 14 s16.7)."""
         try:
-            return json.loads((self.golden_dir / "golden_identities.json").read_text())["golden_identities"]
+            return json.loads((self.golden_dir / "golden_identities.json").read_text())
         except (OSError, ValueError, KeyError) as error:
             # Without them a "may not" question would pass for nothing against a user or group grant.
             raise GoldenUnavailable(f"cannot read golden_identities.json: {error}") from error
@@ -133,6 +133,25 @@ def check_draft(live_content: PolicyContent, draft: PolicyContent, editor: str, 
                         if names_users_or_groups(e)]
     changed_subjects += [d for d in diff["denies"]["added"] + diff["denies"]["removed"] + diff["denies"]["changed"]
                          if names_users_or_groups(d)]
+    if maps["users"] or maps["groups"]:
+        # A name Keycloak does not have reaches no one: a typo in a deny would quietly lift it, one in a grant gives nothing.
+        unknown = sorted({f"user {u}" for e in changed_subjects if e not in diff["denies"]["removed"]
+                          for kind in ("users", "except_users") for u in e.get(kind, []) if u != "*" and u not in maps["users"]} |
+                         {f"group {g}" for e in changed_subjects if e not in diff["denies"]["removed"]
+                          for kind in ("groups", "except_groups") for g in e.get(kind, []) if g != "*" and g not in maps["groups"]})
+        added_now = [e for kind in ("grants", "location_grants") for e in diff[kind]["added"]] + \
+            diff["denies"]["added"] + diff["denies"]["changed"]
+        unknown = [n for n in unknown if any(n.split(" ", 1)[1] in e.get(k, []) for e in added_now
+                                             for k in ("users", "groups", "except_users", "except_groups"))]
+        if unknown:
+            checks.blocked.append(f"users and groups: {', '.join(unknown)} not in Keycloak (the last sync); fix the name or"
+                                  " Keycloak first")
+    roles_added = [e for kind in ("grants", "location_grants") for e in diff[kind]["added"] if e.get("role")]
+    roles_added += [d for d in diff["denies"]["added"] + diff["denies"]["changed"] if d.get("roles") or d.get("except_roles")]
+    if roles_added:
+        # uc.rego has no roles since step C (doc 14 s16.7): such an entry would give nothing, or refuse everyone.
+        checks.blocked.append("roles: this draft adds an entry that names a role, which OPA no longer reads; name Keycloak"
+                              " users or groups instead")
     if changed_subjects and not my_names:
         # G3 cannot run: an admin unknown to the maps (no snapshot yet, or the users could not be read) could add their own
         # username or group. Fail closed.
