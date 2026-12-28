@@ -35,6 +35,11 @@ spec:
             - name: http
               containerPort: 18080
           env:
+            # RocksDB unpacks its native library (13 MB a copy) at each start. By default each copy has a new name in
+            # /tmp, and a container that is killed leaves it there: after some restarts the volume was full and the pod
+            # evicted. In this folder the name is fixed, so a start overwrites the copy of the last one.
+            - name: ROCKSDB_SHAREDLIB_DIR
+              value: /tmp
             - name: SPARK_DAEMON_MEMORY
               value: {{ .Values.daemonMemory | quote }}
             # Listen on the loopback only (doc 08 s3.6): nothing but the login proxy in this pod may reach the UI.
@@ -147,4 +152,4 @@ spec:
         - name: store
           emptyDir: { sizeLimit: 2Gi }
         - name: tmp
-          emptyDir: { sizeLimit: 256Mi }
+          emptyDir: { sizeLimit: 1Gi }
