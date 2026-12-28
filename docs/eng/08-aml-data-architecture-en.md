@@ -649,7 +649,8 @@ On putting the contracts themselves into DataHub: DataHub has an `odcs` source t
 |---|---|
 | The platform, idle, after Grafana, Keycloak and Unity Catalog were made lighter | 7.5 GiB (8.4 before) |
 | The platform while a job runs (MinIO and Airflow grow) | about 10 GiB |
-| One job: driver 2.0 GiB, each executor 4.0 GiB | 6 GiB with 1 executor, 10 GiB with 2 |
+| One job, used: driver 2.0 GiB, each executor 4.0 GiB | 6 GiB with 1 executor, 10 GiB with 2 |
+| One job, requested (what the scheduler reserves): driver 2.8 GiB, each executor 4.2 GiB | 7.0 GiB with 1 executor, 11.2 GiB with 2 |
 | DataHub (GMS, frontend, OpenSearch, its own Postgres, no Kafka) | about 3.6 GiB, an estimate until it runs |
 
 So DataHub and a job with 2 executors do not fit together. The choice (28 Dec 2026): **DataHub stays on and every job has 1 executor**. For a long IBM backfill, one pull request switches DataHub off and sets `EXECUTORS = 2`; another one switches back.

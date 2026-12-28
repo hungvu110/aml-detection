@@ -508,7 +508,7 @@ data:
               ]
             }
           },
-          "description": "A job requests about 11.2 GiB in total."
+          "description": "A job requests 7.0 GiB in total with one executor, 11.2 GiB with two."
         },
         {
           "id": 11,

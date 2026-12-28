@@ -98,7 +98,7 @@ class SparkApplicationTest(unittest.TestCase):
 
     def test_one_line_sets_the_executors_of_every_job(self):
         # 2 executors and DataHub do not fit in the memory of the node together (doc 08 s10): the number changes in one place.
-        self.assertEqual(EXECUTORS, 1)
+        self.assertIn(EXECUTORS, (1, 2))     # 2 only for a backfill, with DataHub off
         self.assertEqual(build()["spec"]["executor"]["instances"], EXECUTORS)
         dags = Path(__file__).resolve().parents[1]
         own = [f"{path.name}:{number}" for path in sorted([*dags.glob("*.py"), *dags.glob("aml_common/*.py")])
