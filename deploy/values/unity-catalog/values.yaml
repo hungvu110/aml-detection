@@ -65,7 +65,8 @@ server:
         repository: nginx
         tag: "1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de"
     # NOT applied: the template of chart 0.8.0 ignores this value (found on 28 Dec 2026; fixed upstream, in no release yet), so the pod
-    # has no limit and the JVM below is what bounds its memory. At the next chart version check that the pod gets these numbers.
+    # has no request and no limit; the JVM below caps its heap, not all of its memory. At the next chart version check that the pod
+    # gets these numbers.
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { cpu: "1", memory: 1Gi }
@@ -82,7 +83,6 @@ server:
         cp "$JAVA_HOME/lib/security/cacerts" /tmp/truststore.jks
         keytool -importcert -noprompt -alias aml-local-ca -file /trust/ca.crt -keystore /tmp/truststore.jks -storepass changeit
         export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/tmp/truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Xms64m -Xmx512m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
-        export MALLOC_ARENA_MAX=2
         exec ./bin/start-uc-server "$@"
       - unity-catalog
     extraVolumes:
