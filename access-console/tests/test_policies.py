@@ -167,6 +167,7 @@ def test_an_admin_edits_a_policy_into_a_draft_then_reviews_and_applies_it(app, s
     assert "1 change," in client.get("/ui").text  # the bar is on every page
 
     review = client.get("/ui/draft").text
+    assert 'href="#apply"' in review and 'id="apply"' in review      # on this page the bar leads to the form, not to itself
     assert "svc-eval gain SELECT on aml_labels" in review
     sha = re.search(r'name="draft_sha" value="([0-9a-f]+)"', review).group(1)
     applied = client.post("/ui/draft/apply", data={"csrf": csrf, "reason": "doc 06 P4: svc-eval reads the labels",

@@ -45,7 +45,10 @@ TEMPLATES.env.filters["who"] = who          # the subjects of a grant or deny: a
 TEMPLATES.env.filters["excepts"] = excepts
 TEMPLATES.env.filters["resource"] = where   # catalog · schema · tables · columns (doc 14 s16.8)
 
-SESSION_HOURS = 8
+SESSION_HOURS = 8   # at most: the session also ends with the ID token (15 min in the realm aml), so a group change counts soon
+# Where each form lives: where to go back when the session ended before it was sent.
+FORM_PAGES = (("/ui/draft", "/ui/draft"), ("/ui/policies", "/ui/policies"), ("/ui/review", "/ui/review"),
+              ("/ui/sync", "/ui/users"))
 MLRO_PAGES = "/ui/review"        # all that grp_mlro reaches: the access review, its CSV and its sign-off
 PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_METADATA", "CREATE_TABLE",
               "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
@@ -91,7 +94,9 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             "opa_runs": metrics.opa.active_revision if time.time() - metrics.opa.received_at < 300 else "",
         }
         return TEMPLATES.TemplateResponse(request, name, {"user": user, "banner": banner, "page": name,
-                                                          "draft_bar": draft_bar(user), **context}, status_code=status_code)
+                                                          "draft_bar": draft_bar(user),
+                                                          "form_not_sent": request.session.pop("form_not_sent", False),
+                                                          **context}, status_code=status_code)
 
     def draft_bar(user: dict | None) -> dict | None:
         """The bar of an admin who has a draft, on every page: "Draft based on v3: 2 changes · Review & Apply"."""
@@ -110,10 +115,21 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         user = request.session.get("user")
         if not user or user.get("expires", 0) < time.time():
             request.session.pop("user", None)
-            return RedirectResponse(f"/auth/login?next={request.url.path}", status_code=303)
+            path = request.url.path
+            if request.method != "GET":
+                # The sign-in comes back with a GET, which a form's own address refuses (405): go back to the page of the
+                # form, and say there that nothing was sent.
+                path = next((page for prefix, page in FORM_PAGES if path.startswith(prefix)), "/ui")
+                request.session["form_not_sent"] = True
+            return RedirectResponse(f"/auth/login?next={path}", status_code=303)
         if user.get("role") is None or (user["role"] == "mlro" and not request.url.path.startswith(MLRO_PAGES)):
             return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
         return user
+
+    @app.get("/ui/draft/{kind}", include_in_schema=False)
+    def draft_form_address(kind: str) -> Response:
+        """The address of a form of the draft (it takes a POST), opened or reloaded as a page."""
+        return RedirectResponse("/ui/draft", status_code=303)
 
     @app.get("/", include_in_schema=False)
     def root() -> Response:

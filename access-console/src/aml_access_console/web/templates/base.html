@@ -84,7 +84,8 @@
   {% endif %}
   <main>
     {% if draft_bar %}<div class="bar {{ 'warn' if draft_bar.stale }}">✎ <b>Draft</b> based on v{{ draft_bar.based_on }}: {{ draft_bar.changes }} change{{ '' if draft_bar.changes == 1 else 's' }}, not served to OPA yet{% if draft_bar.stale %} · a newer version was applied since: discard and start again{% endif %}
-      <a class="go" href="/ui/draft">Review &amp; Apply ›</a></div>{% endif %}
+      {% if page == 'draft.html' %}<a class="go" href="#apply">Go to Apply ↓</a>{% else %}<a class="go" href="/ui/draft">Review &amp; Apply ›</a>{% endif %}</div>{% endif %}
+    {% if form_not_sent %}<div class="flag">Your session had ended, so the form you sent was <b>not</b> carried out. You are signed in again: fill it in and send it once more.</div>{% endif %}
     {% block body %}{% endblock %}
   </main>
 </div>
