@@ -649,7 +649,8 @@ Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọ
 |---|---|
 | Nền tảng lúc rảnh, sau khi làm nhẹ Grafana, Keycloak và Unity Catalog | 7,5 GiB (trước đó 8,4) |
 | Nền tảng khi một job chạy (MinIO và Airflow tăng lên) | khoảng 10 GiB |
-| Một job: driver 2,0 GiB, mỗi executor 4,0 GiB | 6 GiB với 1 executor, 10 GiB với 2 |
+| Một job, dùng thật: driver 2,0 GiB, mỗi executor 4,0 GiB | 6 GiB với 1 executor, 10 GiB với 2 |
+| Một job, xin cấp (phần scheduler giữ chỗ): driver 2,8 GiB, mỗi executor 4,2 GiB | 7,0 GiB với 1 executor, 11,2 GiB với 2 |
 | DataHub (GMS, frontend, OpenSearch, Postgres riêng, không Kafka) | khoảng 3,6 GiB, là ước lượng cho tới khi chạy thật |
 
 Vì vậy DataHub và một job 2 executor không cùng chạy được. Lựa chọn (28/12/2026): **DataHub bật thường trực và mỗi job có 1 executor**. Khi chạy bù IBM nhiều ngày, một pull request tắt DataHub và đặt `EXECUTORS = 2`; một pull request khác chuyển lại.

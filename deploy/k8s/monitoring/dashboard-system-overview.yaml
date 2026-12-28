@@ -335,7 +335,7 @@ data:
               ]
             }
           },
-          "description": "A Spark job asks for 11.2 GiB."
+          "description": "A Spark job asks for 7.0 GiB with one executor, 11.2 GiB with two."
         },
         {
           "id": 7,

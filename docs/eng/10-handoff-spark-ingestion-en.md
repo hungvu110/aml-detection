@@ -55,7 +55,7 @@ No GX, no OPA extension, no DataHub plugin, no pytest.
 ```python
 spark_application(name="bronze-trans-{{ ds_nodash }}", identity="svc-pipeline",
                   main_file="local:///opt/aml/landing_to_bronze.py", arguments=["ibm", "trans", "{{ ds }}"],
-                  catalogs=("aml_ibm",), driver_memory="2g", executors=2, executor_cores=2, executor_memory="3g")
+                  catalogs=("aml_ibm",), driver_memory="2g", executor_cores=2, executor_memory="3g")
 ```
 
 It adds the event log, Delta, the S3A settings and the identity's MinIO key to driver and executors; with `catalogs` it also lets the driver sign in to UC. No token or secret is written in the job.
