@@ -36,8 +36,12 @@ provisionClients: []
 provisioner:
   pythonImage: python:3.12-alpine
 
-heap: "-Xms256m -Xmx768m"      # JVM heap; the pod limit leaves room for metaspace and the rest
+# The JVM options (28 Dec 2026, to make room for DataHub). The live heap is about 100 MiB here, so it starts small and grows if it must;
+# the serial collector needs no memory of its own beside the heap, and suits one small server. G1 is the default of the image, so it is
+# switched off by name. Measured outside the cluster with this realm, after 400 tokens: 626 MiB before, 508 after, at the same speed.
+heap: "-Xms64m -Xmx512m -XX:-UseG1GC -XX:+UseSerialGC"
+mallocArenaMax: 2              # glibc otherwise keeps up to 8 memory pools for each core, and gives little back
 
 resources:
-  requests: { cpu: 300m, memory: 768Mi }
+  requests: { cpu: 300m, memory: 640Mi }
   limits: { cpu: "2", memory: 1280Mi }
