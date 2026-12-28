@@ -50,17 +50,23 @@
   {% endmacro %}
   {% set e = editing or {} %}
 
+  <datalist id="kc-groups">{% for x in groups %}<option value="{{ x }}">{% endfor %}</datalist>
+  <datalist id="kc-users">{% for x in users %}<option value="{{ x }}">{% endfor %}</datalist>
   <h2 id="form-grants">Grants</h2>
-  <table><tr><th>Role</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th>Dates</th><th></th></tr>
+  <table><tr><th>Who</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th>Dates</th><th></th></tr>
     {% for g in rows.grants %}<tr><td>{{ g | who }}</td><td class="mono">{{ g.catalogs | join(', ') }}</td><td class="mono">{{ g.schema }}{% if g.tables %} · {{ g.tables | join(', ') }}{% endif %}{% if g.columns %} · columns {{ g.columns | join(', ') }}{% endif %}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('grants', g) }}</td></tr>{% endfor %}
   </table>
   {% set g = e if e.kind == 'grants' else {} %}
   <form method="post" action="/ui/draft/grants" class="inline card">
     <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="save">
     {% if g %}<input type="hidden" name="replace" value="{{ g.id }}"><b>Editing a grant</b>{% else %}<b>Add a grant</b>{% endif %}
-    <label>Role<select name="role">{% for r in roles %}<option {{ 'selected' if r == g.role }}>{{ r }}</option>{% endfor %}</select></label>
+<label>Groups<input name="groups" list="kc-groups" value="{{ (g.groups or []) | join(', ') }}" placeholder="grp_analyst"></label>
+    <label>Users<input name="users" list="kc-users" value="{{ (g.users or []) | join(', ') }}" placeholder="service-account-svc-eval"></label>
+    {% if g.role %}<input type="hidden" name="role" value="{{ g.role }}"><span class="flag">an older entry with the role {{ g.role }}: OPA no longer reads roles</span>{% endif %}
     <label>Catalogs<input name="catalogs" value="{{ (g.catalogs or []) | join(', ') }}" placeholder="aml_ibm, aml_amlgentex" required></label>
     <label>Schema<input name="schema" value="{{ g.schema or '*' }}" size="10"></label>
+    <label>Tables<input name="tables" value="{{ (g.tables or []) | join(', ') }}" placeholder="every table" size="14"></label>
+    <label>Columns<input name="columns" value="{{ (g.columns or []) | join(', ') }}" placeholder="every column" size="14"></label>
     <label>Privileges{{ privilege_boxes(g.privileges or []) }}</label>
     <label>Valid from<input name="valid_from" value="{{ g.valid_from or '' }}" placeholder="2027-01-01"></label>
     <label>Valid until<input name="valid_until" value="{{ g.valid_until or '' }}" placeholder="2027-01-31"></label>
@@ -68,14 +74,16 @@
   </form>
 
   <h2 id="form-location_grants">Location grants</h2>
-  <table><tr><th>Role</th><th>Locations</th><th>Privileges</th><th>Dates</th><th></th></tr>
+  <table><tr><th>Who</th><th>Locations</th><th>Privileges</th><th>Dates</th><th></th></tr>
     {% for g in rows.location_grants %}<tr><td>{{ g | who }}</td><td class="mono">{{ g.locations | join(', ') }}</td><td class="mono">{{ g.privileges | join(', ') }}</td><td class="mono">{{ dates(g) }}</td><td>{{ buttons('location_grants', g) }}</td></tr>{% endfor %}
   </table>
   {% set g = e if e.kind == 'location_grants' else {} %}
   <form method="post" action="/ui/draft/location_grants" class="inline card">
     <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="action" value="save">
     {% if g %}<input type="hidden" name="replace" value="{{ g.id }}"><b>Editing a location grant</b>{% else %}<b>Add a location grant</b>{% endif %}
-    <label>Role<select name="role">{% for r in roles %}<option {{ 'selected' if r == g.role }}>{{ r }}</option>{% endfor %}</select></label>
+<label>Groups<input name="groups" list="kc-groups" value="{{ (g.groups or []) | join(', ') }}" placeholder="grp_analyst"></label>
+    <label>Users<input name="users" list="kc-users" value="{{ (g.users or []) | join(', ') }}" placeholder="service-account-svc-eval"></label>
+    {% if g.role %}<input type="hidden" name="role" value="{{ g.role }}"><span class="flag">an older entry with the role {{ g.role }}: OPA no longer reads roles</span>{% endif %}
     <label>Locations (buckets)<input name="locations" value="{{ (g.locations or []) | join(', ') }}" placeholder="aml-ibm" required></label>
     <label>Privileges{{ privilege_boxes(g.privileges or []) }}</label>
     <label>Valid from<input name="valid_from" value="{{ g.valid_from or '' }}" placeholder="2027-01-01"></label>
@@ -85,7 +93,7 @@
 
   <h2 id="form-denies">Denies</h2>
   <p class="muted">A deny beats every grant. The fixed denies of doc 06 (labels, bronze, investigator) stay in Git and are not listed here.</p>
-  <table><tr><th>Name</th><th>Roles</th><th>Except</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th></th></tr>
+  <table><tr><th>Name</th><th>Who</th><th>Except</th><th>Catalogs</th><th>Schema · tables · columns</th><th>Privileges</th><th></th></tr>
     {% for d in rows.denies %}<tr><td><b>{{ d.name }}</b><div class="muted">{{ d.why }}</div></td><td>{{ d | who }}</td><td>{{ d | excepts }}</td><td class="mono">{{ d.catalogs | join(', ') }}</td><td class="mono">{{ d.schema }}{% if d.tables %} · {{ d.tables | join(', ') }}{% endif %}{% if d.columns %} · columns {{ d.columns | join(', ') }}{% endif %}</td><td class="mono">{{ d.privileges | join(', ') }}</td><td>{{ buttons('denies', d) }}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">No deny besides the fixed ones.</td></tr>{% endfor %}
   </table>
@@ -95,10 +103,15 @@
     {% if d %}<input type="hidden" name="replace" value="{{ d.id }}"><b>Editing a deny</b>{% else %}<b>Add a deny</b>{% endif %}
     <label>Name<input name="name" value="{{ d.name or '' }}" placeholder="no-gold-for-interns" required></label>
     <label>Why<input name="why" value="{{ d.why or '' }}" size="30"></label>
-    <label>Roles<select name="roles" multiple size="5"><option value="*" {{ 'selected' if '*' in (d.roles or []) }}>* (everyone)</option>{% for r in roles %}<option {{ 'selected' if r in (d.roles or []) }}>{{ r }}</option>{% endfor %}</select></label>
-    <label>Except roles<select name="except_roles" multiple size="5">{% for r in roles %}<option {{ 'selected' if r in (d.except_roles or []) }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Groups<input name="groups" list="kc-groups" value="{{ (d.groups or []) | join(', ') }}" placeholder="* for everyone"></label>
+    <label>Users<input name="users" list="kc-users" value="{{ (d.users or []) | join(', ') }}" placeholder="* for everyone"></label>
+    <label>Except groups<input name="except_groups" list="kc-groups" value="{{ (d.except_groups or []) | join(', ') }}"></label>
+    <label>Except users<input name="except_users" list="kc-users" value="{{ (d.except_users or []) | join(', ') }}"></label>
     <label>Catalogs<input name="catalogs" value="{{ (d.catalogs or []) | join(', ') }}" placeholder="aml_ibm" required></label>
     <label>Schema<input name="schema" value="{{ d.schema or '*' }}" size="10"></label>
+    <label>Tables<input name="tables" value="{{ (d.tables or []) | join(', ') }}" placeholder="every table" size="14"></label>
+    <label>Columns<input name="columns" value="{{ (d.columns or []) | join(', ') }}" placeholder="every column" size="14"></label>
+    {% for r in d.roles or [] %}<input type="hidden" name="roles" value="{{ r }}">{% endfor %}{% for r in d.except_roles or [] %}<input type="hidden" name="except_roles" value="{{ r }}">{% endfor %}
     <label>Privileges{{ privilege_boxes(d.privileges or [], star=true) }}</label>
     <button>{{ 'Save' if d else 'Add' }}</button>{% if d %} <a href="/ui/draft">cancel</a>{% endif %}
   </form>

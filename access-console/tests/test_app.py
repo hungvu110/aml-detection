@@ -86,7 +86,7 @@ def test_with_the_sync_the_bundle_serves_the_members_of_the_last_snapshot(store,
     assert response.headers["etag"].startswith('"v1.m1-')
     with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.content))) as tar:
         data = json.loads(tar.extractfile("/data.json").read())
-    assert data["roles"]["analyst"] == ["analyst3@aml.local"] and "role_sources" not in data
+    assert "roles" not in data and "role_sources" not in data   # since step C OPA has no roles (doc 14 s16.7)
     assert data["users"] == {} and data["groups"] == {}   # a snapshot written before the maps: empty, uc.rego fails closed
 
 
@@ -120,3 +120,13 @@ def test_metrics_show_the_served_revision_and_the_requests_of_opa(client, store,
     assert 'access_console_bundle_requests_total{code="401"} 1' in text
     # Counts and times only: no role, catalog or member of the policy.
     assert "aml_" not in text.replace("access_console_", "") and "@aml.local" not in text and "svc-" not in text
+
+
+def test_metrics_count_the_role_entries_that_opa_no_longer_reads(client, store, seed, repo_seed):
+    store.add_version(policy.from_seed(seed), "seed", "v1", None)        # a role-era version
+    client.get(BUNDLE_PATH, headers=AUTH)
+    text = client.get("/metrics").text
+    assert "access_console_live_role_entries 39" in text
+    store.add_version(policy.from_seed(repo_seed), "seed", "v2", 1)
+    client.get(BUNDLE_PATH, headers=AUTH)
+    assert "access_console_live_role_entries 0" in client.get("/metrics").text

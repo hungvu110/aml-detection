@@ -777,7 +777,7 @@ should return:
 
 Notes:
 - `catalog` is in the input, so `aml_ibm` and `aml_amlgentex` can have different rights; this is where it differs from the Ranger-based version (T19 now tests it for real).
-- The UC side uses a different Rego package (`aml.uc`) for `decision-url`. It is written and deployed since 13 Dec 2026 (`deploy/helm/opa/files/uc.rego`, with the roles and grants of section 4 at the level of a schema in `data.json`, 24 tests); the OPA API itself accepts only that one question (`authz.rego`).
+- The UC side uses a different Rego package (`aml.uc`) for `decision-url`. It is written and deployed since 13 Dec 2026 (`deploy/helm/opa/files/uc.rego`, with the grants of section 4 in `data.json`, by Keycloak group and user since doc 14 s16.7 (step C), down to the table, 24 tests); the OPA API itself accepts only that one question (`authz.rego`).
 - The names `analyst1` and `analyst2` are placeholders.
 
 ### 7.5 Grants in Unity Catalog

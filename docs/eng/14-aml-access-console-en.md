@@ -111,6 +111,9 @@ Why the console serves a bundle rather than writing to OPA: OPA's API stays clos
 
 *Figure 3: Keycloak groups and clients become the lists of e-mails per role that the Rego reads.*
 
+- **Since step C of s16.7 the policies name Keycloak users and groups**, and the bundle serves the last snapshot's
+  `data.users` and `data.groups`, not roles. The role mapping below is how versions before it were read; their entries are
+  kept for the history, OPA no longer reads them.
 - A role is mapped to one source: a Keycloak group (`analyst` ← `grp_analyst`) or a client whose service-account user stands for a machine identity (`svc-pipeline` ← client `svc-pipeline`, e-mail `svc-pipeline@aml.local`).
 - The mapping is `role_sources`, kept with the version but never sent to OPA. At its first start with the sync, the console writes it by the convention of the realm as version 2: role X is group `grp_X`, and `svc-X` is client `svc-X`.
 - The console reads Keycloak every 60 s, and when someone presses "Sync now" (phase 2b). It uses its client `access-console`, made by the Keycloak chart's provisioner Job (`provisionClients` in `deploy/values/keycloak/values.yaml`, nothing by hand).
@@ -120,7 +123,7 @@ Why the console serves a bundle rather than writing to OPA: OPA's API stays clos
   - A failed read is shown in red on the Overview only while no read has worked since. After a restart of the cluster the console can come up before Keycloak: that first failure is then listed as past, with its time.
   - "Sign out" ends the Keycloak session and comes back to `/ui`, which the client lists in `postLogoutRedirectUris`; Keycloak refuses a page that is not listed.
 - The members are kept apart from the versions, in `identity_snapshot`: one row each time they change, with a `sync` event that holds the diff. The history of versions therefore shows only what admins changed.
-- The bundle serves the last snapshot as `data.roles`, in the same shape as before, so the Rego does not change. Its revision names both: `v2.m1` is version 2 with snapshot 1. In the end-to-end test against a real Keycloak, a user put into `grp_analyst` got SELECT on `silver` from OPA 8 s later, and lost it 9 s after leaving the group.
+- Before step C the bundle served the last snapshot as `data.roles`; since step C it serves its users and groups (s16.7). Its revision names both: `v2.m1` is version 2 with snapshot 1. In the end-to-end test against a real Keycloak, a user put into `grp_analyst` got SELECT on `silver` from OPA 8 s later, and lost it 9 s after leaving the group.
 - Guards, so that a mistake in Keycloak or a failed read cannot take rights away by itself:
   - If Keycloak cannot be read, nothing is written, and the alert `AccessConsoleSyncStale` fires after 30 minutes.
   - If a mapped group or client is not found, or a service account is disabled, that role keeps its last members, with a flag (`AccessConsoleSyncFlags`).
@@ -413,7 +416,16 @@ Three pull requests, so that OPA never runs without the rights of today:
 | B1 (built) | Each sync keeps the Keycloak users (the service accounts read from their clients too) and groups in the snapshot, and the bundle serves them as `data.users` and `data.groups`. A version may name users and groups: Policies and History show them, and the forms keep such a policy as it is. B1 kept them out of Apply, of Resources and of the access review until B2a. A group named by the live version but absent from Keycloak is flagged. Subgroups are not counted in their parent | With a real Keycloak the bundle lists the realm's users and service accounts by username and its groups, and a user put into a group shows in `data.groups` |
 | B2a (built) | Resources and the access review ask OPA about each real person (every e-mail of the Keycloak users and of the members of the roles) with what OPA serves now, so role, user and group grants and every deny count as they do for Unity Catalog; a reader is a person, with their Keycloak groups and roles. The guards read users and groups: the impact names whom an entry reaches, G3 refuses a grant to the editor's username or groups and a change to a deny that names them, G2 asks the confirmation when a service account (`service-account-svc-*`) or a group holding one loses a grant, and the replay of G2 runs with the maps. G1 gives the golden questions the users and groups of the realm file (`deploy/helm/opa/tests/golden_identities.json`, kept equal to it by a test) | Moving every role grant to its group or service account keeps every golden answer (with the real opa binary) |
 | B2b (built) | Policies offers admins "Write the draft with users and groups": each role entry is replaced by its group, the service account of its client or the accounts of its members (refused when one is missing from Keycloak), and the draft goes through the checks and Apply. G3 and G2 count net gains and losses: an entry moved from a role to the same people is neither, so an admin can apply the move. The policy form is Ranger's: groups and users picked from Keycloak (`*` for everyone in a deny, with except groups and users), and the resource as catalogs, schema, tables and columns picked from Unity Catalog's tree; the role field shows only on a row that still has one | The golden questions keep their answers before and after the migration; with a real Keycloak a user put into a group gets the group's right and loses it when taken out |
-| C | The role path leaves the Rego, the fixed denies of Git name users and groups, `role_sources` goes; documents 06 and 14 | `opa test` with no role left; the golden questions keep their answers |
+| C (built, merged after the move) | The role path leaves the Rego (a grant that still names a role gives nothing, a deny that still names one refuses everyone it covers); the bundle serves no role; the seed and the fixed denies of Git (`data.json`) name users and groups; `golden_identities.json` is the users and groups `opa test` reads; the guards refuse a draft that adds a role entry; the Users & groups page lists Keycloak's groups and users; the Advanced forms of the Draft take users, groups, tables and columns | `opa test` with no role left; the golden questions keep their answers; the end-to-end tests run without roles |
+
+**After step C, without Keycloak's users and groups.** OPA then knows no one but the bootstrap admin of Git (and the console's
+lookup identity, BROWSE only): every grant and every exception names a user or a group. That is the state of a fresh install
+until the first sync reads Keycloak, of `bundle.enabled: false` (the break-glass mode, which has no maps), and of a console
+without the sync. It fails closed: no job, not even `svc-pipeline`, reads or writes until the maps are there. The sync keeps
+the last maps when Keycloak cannot be read, refuses an answer with no user or with every group empty, and keeps the last members
+of a group that a deny names (the console's or a fixed one of Git) when Keycloak loses it. The metric
+`access_console_live_role_entries` counts the entries of the live version that still name a role, which OPA no longer reads;
+the alert `AccessConsoleRoleEntriesLive` (critical) fires when it is above 0, and the Overview says so in red.
 
 ### 16.8 Resources down to the table and the column (decided 26 Dec 2026)
 

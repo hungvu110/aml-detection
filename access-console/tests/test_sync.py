@@ -129,9 +129,11 @@ def test_one_group_emptied_is_a_normal_change(seeded, seed):
     assert snapshot.membership["mlro"] == []
 
 
-def test_without_role_sources_nothing_is_read(store, seed):
+def test_without_role_sources_the_users_and_groups_are_still_read(store, seed):
+    """Since step C no version needs role sources: the sync keeps the Keycloak maps, and no role members."""
     store.add_version(policy.from_seed(seed), "seed", "v1", None)
-    assert sync.sync_once(store, FakeDirectory(seed["roles"]), sync.SyncStatus()) is None
+    snapshot = sync.sync_once(store, FakeDirectory(seed["roles"]), sync.SyncStatus())
+    assert snapshot.membership == {} and snapshot.directory["groups"]["grp_analyst"] == ["analyst1", "analyst2"]
 
 
 def test_the_loop_counts_an_unreachable_keycloak_and_keeps_going(seeded, seed):
@@ -313,3 +315,30 @@ def test_no_human_user_left_is_refused_even_when_service_accounts_remain(seeded,
     with pytest.raises(sync.SyncRefused, match="no user"):
         sync.sync_once(seeded, directory, sync.SyncStatus())
     assert seeded.latest_snapshot() == first
+
+
+# --- step C: no role keeps last members any more, so the sync guards the groups itself
+
+def test_groups_that_all_come_back_empty_are_refused(store, repo_seed, seed):
+    store.add_version(policy.from_seed(repo_seed), "seed", "v1", None)
+    directory = FakeDirectory(seed["roles"])
+    first = sync.sync_once(store, directory, sync.SyncStatus())
+    directory.loose = [u for members in directory.groups.values() for u in members]   # the users are still there
+    for name in directory.groups:
+        directory.groups[name] = []
+    with pytest.raises(sync.SyncRefused, match="every group"):
+        sync.sync_once(store, directory, sync.SyncStatus())
+    assert store.latest_snapshot() == first
+
+
+def test_a_group_named_by_a_fixed_deny_keeps_its_last_members_when_keycloak_loses_it(store, repo_seed, seed):
+    store.add_version(policy.from_seed(repo_seed), "seed", "v1", None)
+    directory = FakeDirectory(seed["roles"])
+    fixed = repo_seed["fixed_denies"]
+    sync.sync_once(store, directory, sync.SyncStatus(), fixed)
+    del directory.groups["grp_investigator"]
+    status = sync.SyncStatus()
+    snapshot = sync.sync_once(store, directory, status, fixed)
+    assert snapshot is None or snapshot.directory["groups"]["grp_investigator"] == ["investigator1", "investigator2"]
+    assert store.latest_snapshot().directory["groups"]["grp_investigator"] == ["investigator1", "investigator2"]
+    assert any("grp_investigator" in f and "last members" in f for f in status.flags)

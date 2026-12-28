@@ -9,7 +9,7 @@ from aml_access_console import policy, subjects
 from aml_access_console.web import checks
 
 REPO = Path(__file__).resolve().parents[2]
-IDENTITIES = json.loads((REPO / "deploy" / "helm" / "opa" / "tests" / "golden_identities.json").read_text())["golden_identities"]
+IDENTITIES = json.loads((REPO / "deploy" / "helm" / "opa" / "tests" / "golden_identities.json").read_text())
 
 
 @pytest.fixture

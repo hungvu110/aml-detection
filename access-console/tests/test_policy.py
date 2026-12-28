@@ -81,7 +81,7 @@ def test_role_sources_are_kept_with_the_version_but_never_sent_to_opa():
     content = policy.parse(_data(role_sources={"analyst": {"group": "grp_analyst"}}))
     assert content.to_data()["role_sources"] == {"analyst": {"group": "grp_analyst"}}
     assert set(content.bundle_data()) == set(policy.ROOTS)
-    assert content.bundle_data({"analyst": ["x@aml.local"]})["roles"] == {"analyst": ["x@aml.local"]}
+    assert "roles" not in content.bundle_data({"analyst": ["x@aml.local"]})   # step C: no roles in the bundle
 
 
 
@@ -209,7 +209,7 @@ def test_a_deny_with_wrong_subjects_is_refused(deny, message):
 
 def test_the_bundle_carries_the_users_and_groups_read_from_keycloak():
     content = policy.parse(_data())
-    assert set(policy.ROOTS) == {"roles", "grants", "location_grants", "denies", "users", "groups"}
+    assert set(policy.ROOTS) == {"grants", "location_grants", "denies", "users", "groups"}
     data = content.bundle_data(users={"carol": "carol@aml.local"}, groups={"grp_reporting": ["carol"]})
     assert data["users"] == {"carol": "carol@aml.local"} and data["groups"] == {"grp_reporting": ["carol"]}
     assert content.bundle_data()["users"] == {} and content.bundle_data()["groups"] == {}

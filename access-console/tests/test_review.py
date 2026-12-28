@@ -98,20 +98,20 @@ LABELS = Tree([{"name": "aml_labels", "comment": "", "schemas": [
     {"name": "ibm", "comment": "", "tables": [{"name": "txn_label"}]}]}], 0.0)
 
 
-def test_the_report_names_each_person_their_groups_their_roles_and_the_grant(classification, live):
+def test_the_report_names_each_person_their_groups_and_the_grant(classification, live, repo_seed):
     snapshot = Snapshot(7, NOW, {**live.content.roles, "analyst": ["analyst1@aml.local", "analyst3@aml.local"]}, [], MAPS)
     asker = fake_asker({"aml_ibm.silver.account_ext": ["analyst1@aml.local", "svc-detect@aml.local"]})
+    live = Version(2, NOW, "seed", "users and groups", 1, policy.from_seed(repo_seed))   # step C: grants by group and user
     report = review.build(classification, live, snapshot, None, asker, "admin")
-    assert "carol@aml.local" in asker.asked and "analyst3@aml.local" in asker.asked     # every user and every role member
-    assert asker.data["users"] == MAPS["users"] and asker.data["roles"]["analyst"] == ["analyst1@aml.local",
-                                                                                      "analyst3@aml.local"]
+    assert "carol@aml.local" in asker.asked and "analyst3@aml.local" not in asker.asked   # every user; no role member
+    assert asker.data["users"] == MAPS["users"] and "roles" not in asker.data   # step C: OPA has no roles
     item, readers, _ = next(r for r in report.rows if r[0].name == "aml_ibm.silver.account_ext")
     analyst = readers[0]
-    assert (analyst.role, analyst.source, analyst.members) == ("analyst1", "groups grp_analyst · roles analyst",
+    assert (analyst.role, analyst.source, analyst.members) == ("analyst1", "groups grp_analyst",
                                                                ["analyst1@aml.local"])
-    assert analyst.grants and all(g.startswith("analyst: SELECT on") for g in analyst.grants)
-    assert (readers[1].role, readers[1].source) == ("service-account-svc-detect", "roles svc-detect")
-    assert report.summary()["C3"]["via"] == ["group grp_analyst", "role analyst", "role svc-detect"]
+    assert analyst.grants and all(g.startswith("group grp_analyst: SELECT on") for g in analyst.grants)
+    assert (readers[1].role, readers[1].source) == ("service-account-svc-detect", "no group nor role")
+    assert report.summary()["C3"]["via"] == ["group grp_analyst"]       # step C: no role labels
     assert report.snapshot == 7 and report.bootstrap_admin == "admin"
 
 
@@ -139,17 +139,21 @@ def test_without_opa_the_report_says_so_and_has_no_rows(classification, live):
     assert report.rows == [] and "opa" in report.error
 
 
-def test_the_real_opa_finds_a_reader_who_needs_two_roles(classification, live, real_rego):
-    """auditor1 also holds svc-eval, which the fixed deny labels-read excepts: together they read a label table."""
-    data = live.content.to_data()
-    data["grants"].append({"role": "auditor", "catalogs": ["aml_labels"], "schema": "ibm", "privileges": ["SELECT"]})
+def test_the_real_opa_finds_a_reader_who_needs_two_groups(classification, repo_seed, identities, real_rego):
+    """A grant to grp_auditor on the labels, which the fixed deny labels-read refuses unless the reader is in grp_analyst:
+    only an auditor who is also an analyst reads."""
+    data = policy.from_seed(repo_seed).to_data()
+    data["grants"].append({"groups": ["grp_auditor"], "catalogs": ["aml_labels"], "schema": "ibm", "privileges": ["SELECT"]})
     both = Version(3, NOW, "admin2", "test", 2, policy.parse(data))
-    snapshot = Snapshot(7, NOW, {**both.content.roles, "svc-eval": [*both.content.roles["svc-eval"], "auditor1@aml.local"]},
-                        [], MAPS)
-    report = review.build(classification, both, snapshot, LABELS, review.OpaReview(*real_rego))
-    readers = next(rs for item, rs, _ in report.rows if item.name == "aml_labels.ibm.txn_label")
-    auditor = next(r for r in readers if r.members == ["auditor1@aml.local"])
-    assert auditor.source == "groups grp_auditor · roles auditor, svc-eval"
+    alone = Snapshot(7, NOW, {}, [], identities)
+    groups = {**identities["groups"], "grp_analyst": [*identities["groups"]["grp_analyst"], "auditor1"]}
+    twice = Snapshot(8, NOW, {}, [], {**identities, "groups": groups})
+    def readers(snapshot):
+        report = review.build(classification, both, snapshot, LABELS, review.OpaReview(*real_rego))
+        return next(rs for item, rs, _ in report.rows if item.name == "aml_labels.ibm.txn_label")
+    assert "auditor1" not in {r.role for r in readers(alone)}
+    auditor = next(r for r in readers(twice) if r.role == "auditor1")
+    assert auditor.source == "groups grp_analyst, grp_auditor"
 
 
 def test_the_real_opa_finds_a_reader_through_a_group_grant_and_spares_one_through_a_deny(classification, live, real_rego):
@@ -167,8 +171,10 @@ def test_the_real_opa_finds_a_reader_through_a_group_grant_and_spares_one_throug
     assert carol.source == "groups grp_reporting" and carol.grants == ["group grp_reporting: SELECT on aml_ibm · silver"]
 
 
-def test_the_real_opa_lets_only_svc_pipeline_read_bronze_and_no_admin_read_anything(classification, live, real_rego):
-    report = review.build(classification, live, None, None, review.OpaReview(*real_rego))
+def test_the_real_opa_lets_only_svc_pipeline_read_bronze_and_no_admin_read_anything(classification, repo_seed, identities,
+                                                                                     real_rego):
+    today = Version(1, NOW, "seed", "seed", None, policy.from_seed(repo_seed))
+    report = review.build(classification, today, Snapshot(1, NOW, {}, [], identities), None, review.OpaReview(*real_rego))
     assert report.error == ""
     readers = {item.name: {m for r in rs for m in r.members} for item, rs, _ in report.rows}
     bronze = {name: people for name, people in readers.items() if ".bronze." in name}

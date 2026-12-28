@@ -38,11 +38,12 @@ def remove(content, kind, match):
     return edit(content, kind, "remove", None, target)
 
 
-def test_a_grant_added_names_who_gains_what_and_warns_on_the_labels(live):
-    draft = add(live, "grants", {"role": "svc-eval", "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]})
-    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right)
+def test_a_grant_added_names_who_gains_what_and_warns_on_the_labels(live, identities):
+    draft = add(live, "grants", {"users": ["service-account-svc-eval"], "catalogs": ["aml_labels"], "schema": "*",
+                                 "privileges": ["SELECT"]})
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right, maps=identities)
     assert result.changed and not result.blocked
-    assert result.impact == [f"{len(live.roles['svc-eval'])} member(s) of svc-eval gain SELECT on aml_labels · *"]
+    assert result.impact == ["user service-account-svc-eval (1 account(s)) gain SELECT on aml_labels · *"]
     assert result.sensitive and result.warnings[0].startswith("G5")
 
 
@@ -83,14 +84,14 @@ def test_a_machine_identity_losing_a_grant_needs_a_confirmation(live):
     assert not result.blocked
 
 
-def test_golden_questions_that_change_or_cannot_run_block_apply(live):
-    draft = add(live, "grants", {"role": "auditor", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
-    wrong = checks.check_draft(live, draft, ADMIN, live.roles, lambda data: (38, ["auditor reads no gold"]))
+def test_golden_questions_that_change_or_cannot_run_block_apply(live, identities):
+    draft = add(live, "grants", {"groups": ["grp_auditor"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    wrong = checks.check_draft(live, draft, ADMIN, live.roles, lambda data: (38, ["auditor reads no gold"]), maps=identities)
     assert wrong.blocked == ["G1 golden question changes its answer: auditor reads no gold"]
 
     def broken(_data):
         raise checks.GoldenUnavailable("no opa")
-    assert checks.check_draft(live, draft, ADMIN, live.roles, broken).blocked == ["G1: no opa"]
+    assert checks.check_draft(live, draft, ADMIN, live.roles, broken, maps=identities).blocked == ["G1: no opa"]
 
 
 def test_the_golden_questions_are_asked_with_the_written_test_principals(live):
@@ -101,21 +102,22 @@ def test_the_golden_questions_are_asked_with_the_written_test_principals(live):
         seen.update(data)
         return 38, []
     checks.check_draft(live, live, ADMIN, {**live.roles, "analyst": ["someone@aml.local"]}, spy)
-    assert seen["roles"] == live.roles and set(seen) == set(policy.ROOTS)
+    # No roles since step C; G1 (OpaGolden) puts the users and groups of the realm file in place of the snapshot's.
+    assert "roles" not in seen and set(seen) == set(policy.ROOTS) and seen["users"] == {}
 
 
-def test_a_grant_that_starts_later_is_checked_at_its_start(live):
+def test_a_grant_that_starts_later_is_checked_at_its_start(live, identities):
     now = datetime(2027, 1, 1, tzinfo=timezone.utc)
-    draft = add(live, "grants", {"role": "auditor", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["MODIFY"],
+    draft = add(live, "grants", {"groups": ["grp_auditor"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["MODIFY"],
                                  "valid_from": "2027-01-02T00:00:00Z", "valid_until": "2027-01-03T00:00:00Z"})
     asked = []
 
     def golden(data):
-        active = any(g["role"] == "auditor" and g["privileges"] == ["MODIFY"] for g in data["grants"])
+        active = any(g.get("groups") == ["grp_auditor"] and g["privileges"] == ["MODIFY"] for g in data["grants"])
         asked.append(active)
         assert all("valid_from" not in g and "valid_until" not in g for g in data["grants"])
         return 38, ["auditor reads no gold"] if active else []
-    result = checks.check_draft(live, draft, ADMIN, live.roles, golden, now=now)
+    result = checks.check_draft(live, draft, ADMIN, live.roles, golden, now=now, maps=identities)
     assert asked == [False, True, False]  # now, at its start, at its end
     assert result.blocked == ["G1 golden question changes its answer: auditor reads no gold (from 2027-01-02T00:00:00+00:00)"]
 
@@ -125,7 +127,7 @@ def _opa() -> str | None:
 
 
 @pytest.fixture
-def real_golden(tmp_path, seed):
+def real_golden(tmp_path, repo_seed):
     opa = _opa()
     if not opa:
         pytest.skip("no opa binary (ACCESS_CONSOLE_TEST_OPA)")
@@ -133,12 +135,18 @@ def real_golden(tmp_path, seed):
     rego.mkdir()
     shutil.copyfile(OPA_CHART / "files" / "uc.rego", rego / "uc.rego")
     # bootstrap.json as the OPA chart renders it with bundle.enabled (templates/configmap.yaml)
-    (rego / "bootstrap.json").write_text(json.dumps({key: seed[key] for key in policy.GIT_ONLY}))
+    (rego / "bootstrap.json").write_text(json.dumps({key: repo_seed[key] for key in policy.GIT_ONLY}))
     return checks.OpaGolden(opa, rego, OPA_CHART / "tests")
 
 
-def test_the_real_opa_answers_every_golden_question_for_the_live_data(live, real_golden):
-    total, wrong = real_golden(live.bundle_data())
+@pytest.fixture
+def today(repo_seed):
+    """The seed of the repo since step C: grants by Keycloak users and groups."""
+    return policy.from_seed(repo_seed)
+
+
+def test_the_real_opa_answers_every_golden_question_for_the_live_data(today, real_golden):
+    total, wrong = real_golden(today.bundle_data())
     assert total >= 30 and wrong == []
 
 
@@ -148,10 +156,11 @@ def test_the_real_opa_names_the_golden_questions_a_draft_breaks(live, real_golde
     assert "P4: analyst reads labels" in wrong
 
 
-def test_the_first_real_change_keeps_every_golden_answer(live, real_golden):
+def test_the_first_real_change_keeps_every_golden_answer(today, real_golden, identities):
     """svc-eval reads aml_labels (doc 06 P4): what the editor's first real change adds."""
-    draft = add(live, "grants", {"role": "svc-eval", "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]})
-    result = checks.check_draft(live, draft, ADMIN, live.roles, real_golden)
+    draft = add(today, "grants", {"users": ["service-account-svc-eval"], "catalogs": ["aml_labels"], "schema": "*",
+                                  "privileges": ["SELECT"]})
+    result = checks.check_draft(today, draft, ADMIN, {}, real_golden, maps=identities)
     assert result.blocked == [] and result.golden_wrong == [] and result.sensitive
 
 
@@ -161,15 +170,16 @@ def test_without_its_files_the_golden_run_fails_closed(tmp_path):
         golden({})
 
 
-def test_the_real_opa_catches_a_grant_that_breaks_a_golden_question_only_tomorrow(live, real_golden):
-    draft = add(live, "grants", {"role": "svc-detect", "catalogs": ["aml_labels"], "schema": "*",
-                                 "privileges": ["USE_CATALOG"], "valid_from": "2099-01-01T00:00:00Z"})
-    result = checks.check_draft(live, draft, "mlro1@aml.local", live.roles, real_golden)
+def test_the_real_opa_catches_a_grant_that_breaks_a_golden_question_only_tomorrow(today, real_golden, identities):
+    draft = add(today, "grants", {"users": ["service-account-svc-detect"], "catalogs": ["aml_labels"], "schema": "*",
+                                  "privileges": ["USE_CATALOG"], "valid_from": "2099-01-01T00:00:00Z"})
+    result = checks.check_draft(today, draft, "mlro1@aml.local", {}, real_golden, maps=identities)
     assert result.golden_wrong == ["T2: detection never sees the labels catalog (from 2099-01-01T00:00:00+00:00)"]
 
 
 def without_detect_silver(live):
-    return remove(live, "grants", lambda g: g["role"] == "svc-detect" and g["schema"] == "silver")
+    return remove(live, "grants", lambda g: (g.get("role") == "svc-detect" or g.get("users") == ["service-account-svc-detect"])
+                  and g["schema"] == "silver")
 
 
 def replayed(state="done", refused=(), reason=""):
@@ -234,11 +244,11 @@ def machine_week(store, opa_log):
     return now
 
 
-def test_the_real_opa_names_the_machine_use_that_a_draft_would_refuse(store, live, machine_week, real_golden):
+def test_the_real_opa_names_the_machine_use_that_a_draft_would_refuse(store, today, machine_week, real_golden, identities):
     now, lockout = machine_week, MachineLockout(real_golden.opa, real_golden.rego_dir)
-    data = live.bundle_data()
+    data = today.bundle_data(None, identities["users"], identities["groups"])
     assert lockout(store, data, [(now, data)], now).refused == []
-    draft = without_detect_silver(live).bundle_data()
+    draft = without_detect_silver(today).bundle_data(None, identities["users"], identities["groups"])
     replay = lockout(store, data, [(now, draft)], now)
     assert replay.asked == 1
     [line] = replay.refused
@@ -251,11 +261,12 @@ def test_the_real_opa_reports_only_what_live_allows_and_the_draft_refuses(store,
     assert lockout(store, already, [(now, already)], now).refused == []
 
 
-def test_the_real_opa_catches_a_machine_grant_that_ends_tomorrow(store, live, machine_week, real_golden):
+def test_the_real_opa_catches_a_machine_grant_that_ends_tomorrow(store, today, machine_week, real_golden, identities):
     now = machine_week
-    grant = next(g for g in live.to_data()["grants"] if g["role"] == "svc-detect" and g["schema"] == "silver")
-    ending = add(without_detect_silver(live), "grants", {**grant, "valid_until": (now + timedelta(days=1)).isoformat()})
-    result = checks.check_draft(live, ending, ADMIN, live.roles, all_right, now=now,
+    grant = next(g for g in today.to_data()["grants"]
+                 if g.get("users") == ["service-account-svc-detect"] and g["schema"] == "silver")
+    ending = add(without_detect_silver(today), "grants", {**grant, "valid_until": (now + timedelta(days=1)).isoformat()})
+    result = checks.check_draft(today, ending, ADMIN, {}, all_right, now=now, maps=identities,
                                 lockout=lambda live_now, moments: MachineLockout(real_golden.opa, real_golden.rego_dir)(
                                     store, live_now, moments, now))
     [line] = result.replay.refused
@@ -308,7 +319,7 @@ def test_changing_a_deny_that_names_the_editor_or_excepting_them_is_a_self_grant
 
 def test_the_golden_identities_are_the_users_and_groups_of_the_realm_file():
     realm = json.loads((REPO / "deploy" / "helm" / "keycloak" / "files" / "aml-realm.json").read_text())
-    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())["golden_identities"]
+    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())
     users = {u["username"]: u["email"].lower() for u in realm["users"] if u.get("email") and u.get("enabled", True)}
     groups = {g["name"]: sorted(u["username"] for u in realm["users"] if f"/{g['name']}" in u.get("groups", []))
               for g in realm["groups"]}
@@ -383,7 +394,21 @@ def test_two_grants_that_differ_only_by_their_tables_are_both_in_the_diff(live):
 
 def test_the_console_s_own_move_keeps_every_golden_answer_with_the_real_opa(live, real_golden):
     from aml_access_console import subjects
-    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())["golden_identities"]
+    known = json.loads((OPA_CHART / "tests" / "golden_identities.json").read_text())
     sourced = live.with_role_sources(policy.default_role_sources(live.roles))
     total, wrong = real_golden(subjects.to_users_and_groups(sourced, live.roles, known).bundle_data())
     assert total >= 30 and wrong == []
+
+
+
+def test_a_draft_that_adds_a_role_entry_is_blocked_since_step_c(live, identities):
+    draft = add(live, "grants", {"role": "auditor", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+    result = checks.check_draft(live, draft, ADMIN, live.roles, all_right, maps=identities)
+    assert any(b.startswith("roles: this draft adds an entry that names a role") for b in result.blocked)
+
+
+def test_a_user_or_group_unknown_to_keycloak_is_blocked(live, identities):
+    for subjects in ({"groups": ["grp_analysts"]}, {"users": ["svc-evall"]}):
+        draft = add(live, "grants", {**subjects, "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
+        result = checks.check_draft(live, draft, ADMIN, live.roles, all_right, maps=identities)
+        assert any("not in Keycloak" in b for b in result.blocked), subjects

@@ -183,6 +183,15 @@ spec:
             description: "A mapped group or service account is missing (its role keeps its last members), or a user is disabled or has no e-mail."
             action: "Read the flags with `aml-access-console live` in the pod access-console, then fix Keycloak or the role sources."
             runbook: "docs/eng/14-aml-access-console-en.md section 7"
+        - alert: AccessConsoleRoleEntriesLive
+          expr: access_console_live_role_entries > 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $value }} entries of the live policy still name a role, which OPA no longer reads"
+            description: "Since step C of doc 14 s16.7 a grant to a role gives nothing and a deny on roles refuses everyone it covers: the people and jobs behind those entries have lost those rights."
+            action: "An admin moves the live version to users and groups (Policies, Write the draft with users and groups, then Review & Apply)."
+            runbook: "docs/eng/14-aml-access-console-en.md section 16.7"
         - alert: AccessConsoleNotPulled
           expr: time() - access_console_last_bundle_request_timestamp_seconds > 300
           for: 5m

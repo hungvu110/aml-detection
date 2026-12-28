@@ -111,6 +111,9 @@ Vì sao console phục vụ bundle thay vì ghi vào OPA: API của OPA vẫn đ
 
 *Hình 3: group và client của Keycloak trở thành danh sách email theo role mà Rego đọc.*
 
+- **Từ bước C ở mục 16.7, policy ghi user và group của Keycloak**, và bundle phục vụ `data.users` và `data.groups` của
+  snapshot mới nhất, không còn role. Phần ánh xạ role dưới đây là cách đọc các phiên bản trước đó; entry của chúng được giữ
+  cho lịch sử, OPA không đọc nữa.
 - Mỗi role được ánh xạ tới một nguồn: một group Keycloak (`analyst` ← `grp_analyst`) hoặc một client mà user service account của nó đại diện cho một danh tính máy (`svc-pipeline` ← client `svc-pipeline`, email `svc-pipeline@aml.local`).
 - Ánh xạ là `role_sources`, lưu cùng phiên bản nhưng không bao giờ gửi cho OPA. Lần đầu khởi động có sync, console tự ghi nó theo quy ước của realm thành phiên bản 2: role X là group `grp_X`, `svc-X` là client `svc-X`.
 - Console đọc Keycloak mỗi 60 giây, và khi có người bấm "Sync now" (phase 2b). Nó dùng client `access-console`, do Job provisioner của chart Keycloak tạo (`provisionClients` trong `deploy/values/keycloak/values.yaml`, không làm tay).
@@ -120,7 +123,7 @@ Vì sao console phục vụ bundle thay vì ghi vào OPA: API của OPA vẫn đ
   - Trang Overview chỉ tô đỏ một lần đọc hỏng khi từ đó chưa có lần đọc nào thành công. Sau khi cụm khởi động lại, console có thể lên trước Keycloak: lần hỏng đầu tiên đó được ghi là đã qua, kèm thời điểm.
   - "Sign out" kết thúc phiên Keycloak và quay về `/ui`, trang mà client khai trong `postLogoutRedirectUris`; Keycloak từ chối trang không được khai.
 - Thành viên được lưu tách khỏi phiên bản, trong `identity_snapshot`: mỗi lần thay đổi một dòng, kèm một sự kiện `sync` chứa diff. Vì vậy lịch sử phiên bản chỉ ghi những gì admin sửa.
-- Bundle phục vụ snapshot mới nhất làm `data.roles`, cùng cấu trúc như trước, nên Rego không phải sửa. Revision ghi cả hai: `v2.m1` là phiên bản 2 với snapshot 1. Trong kiểm thử e2e với Keycloak thật, một user được đưa vào `grp_analyst` có quyền SELECT `silver` từ OPA sau 8 giây, và mất quyền 9 giây sau khi rời group.
+- Trước bước C, bundle phục vụ snapshot mới nhất làm `data.roles`; từ bước C nó phục vụ user và group của snapshot (mục 16.7). Revision ghi cả hai: `v2.m1` là phiên bản 2 với snapshot 1. Trong kiểm thử e2e với Keycloak thật, một user được đưa vào `grp_analyst` có quyền SELECT `silver` từ OPA sau 8 giây, và mất quyền 9 giây sau khi rời group.
 - Các guard, để một lỗi trong Keycloak hay một lần đọc hỏng không tự lấy mất quyền:
   - Không đọc được Keycloak thì không ghi gì, và cảnh báo `AccessConsoleSyncStale` sau 30 phút.
   - Không tìm thấy group hoặc client đã ánh xạ, hoặc service account bị disable, thì role đó giữ thành viên cũ, kèm cờ (`AccessConsoleSyncFlags`).
@@ -412,7 +415,16 @@ Ba pull request, để OPA không bao giờ chạy thiếu các quyền hiện c
 | B1 (đã xây) | Mỗi lần sync giữ user (kể cả service account, đọc qua client của chúng) và group Keycloak trong snapshot, bundle phục vụ chúng dưới dạng `data.users` và `data.groups`. Một phiên bản có thể ghi user và group: Policies và History hiển thị chúng, và form giữ nguyên policy chứa chúng. B1 giữ chúng ngoài Apply, Resources và Rà soát quyền cho tới B2a. Group được phiên bản đang chạy nhắc tới mà không có trong Keycloak sẽ bị gắn cờ. Thành viên của subgroup không được tính vào group cha | Với Keycloak thật, bundle liệt kê user và service account của realm theo username cùng các group, và user được thêm vào group xuất hiện trong `data.groups` |
 | B2a (đã xây) | Resources và Rà soát quyền hỏi OPA về từng người thật (mọi e-mail của user Keycloak và của thành viên role) với đúng dữ liệu OPA đang dùng, nên grant theo role, user, group và mọi deny được tính như với Unity Catalog; mỗi người đọc là một người, kèm group và role Keycloak của họ. Các guard đọc user và group: impact nêu entry tới những ai, G3 từ chối grant cho username hoặc group của người sửa và thay đổi deny nhắm họ, G2 đòi xác nhận khi service account (`service-account-svc-*`) hoặc group chứa nó mất grant, và phần chạy lại của G2 dùng hai bảng. G1 đưa cho câu golden user và group của realm file (`deploy/helm/opa/tests/golden_identities.json`, có test giữ nó khớp) | Chuyển mọi grant role sang group hoặc service account tương ứng vẫn giữ mọi câu golden (với opa thật) |
 | B2b (đã xây) | Trang Policies có cho admin nút "Write the draft with users and groups": mỗi entry theo role được thay bằng group của nó, service account của client của nó, hoặc tài khoản của các thành viên (từ chối nếu thiếu trong Keycloak), và draft đi qua các kiểm tra và Apply. G3 và G2 tính lãi lỗ ròng: entry chuyển từ role sang đúng những người đó không lãi không lỗ, nên admin Apply được bản chuyển. Form policy giống Ranger: chọn group và user từ Keycloak (`*` cho mọi người ở deny, kèm except group và except user), và resource gồm catalog, schema, bảng và cột chọn từ cây Unity Catalog; ô role chỉ hiện ở dòng còn role | Các câu golden giữ câu trả lời trước và sau khi chuyển; với Keycloak thật, user được thêm vào group thì nhận quyền của group và mất khi bị gỡ ra |
-| C | Bỏ đường role khỏi Rego, các deny cố định trong Git ghi user và group, bỏ `role_sources`; tài liệu 06 và 14 | `opa test` không còn role; các câu golden giữ câu trả lời |
+| C (đã xây, merge sau khi chuyển) | Bỏ đường role khỏi Rego (grant còn ghi role không cho gì, deny còn ghi role chặn mọi người nó bao phủ); bundle không còn role; seed và các deny cố định trong Git (`data.json`) ghi user và group; `golden_identities.json` là user và group mà `opa test` đọc; guard từ chối draft thêm entry theo role; trang Users & groups liệt kê group và user của Keycloak; form Advanced của Draft nhận user, group, bảng và cột | `opa test` không còn role; các câu golden giữ câu trả lời; các test end-to-end chạy không có role |
+
+**Sau bước C, khi không có user và group của Keycloak.** OPA khi đó không biết ai ngoài admin bootstrap trong Git (và lookup
+identity của console, chỉ BROWSE): mọi grant và mọi ngoại lệ đều ghi user hoặc group. Đó là trạng thái của một bản cài mới cho
+tới khi lần sync đầu đọc được Keycloak, của `bundle.enabled: false` (chế độ break-glass, không có hai bảng), và của console không
+bật sync. Hệ thống an toàn khi thiếu thông tin: không job nào, kể cả `svc-pipeline`, đọc hay ghi được cho tới khi có hai bảng.
+Sync giữ hai bảng cuối khi không đọc được Keycloak, từ chối câu trả lời không có user nào hoặc mọi group đều rỗng, và giữ thành
+viên cuối của một group mà deny nhắc tới (của console hoặc deny cố định trong Git) khi Keycloak mất group đó. Metric
+`access_console_live_role_entries` đếm các entry của phiên bản đang chạy còn ghi role, mà OPA không còn đọc; alert
+`AccessConsoleRoleEntriesLive` (critical) bật khi nó lớn hơn 0, và trang Overview báo bằng chữ đỏ.
 
 ### 16.8 Resource tới bảng và cột (quyết định ngày 26/12/2026)
 

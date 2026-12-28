@@ -1,6 +1,6 @@
-# Grants and denies that name Keycloak users (by username) and groups (doc 14 s16.7), next to the roles they replace.
+# Grants and denies that name Keycloak users (by username) and groups (doc 14 s16.7), which replaced the roles.
 # Unity Catalog sends only the e-mail: the console's bundle maps usernames to e-mails (data.users) and groups to usernames
-# (data.groups). These tests give both roots by hand; the real data.json has neither yet, so its rules keep their answers.
+# (data.groups). These tests give both roots by hand; elsewhere opa test reads them from golden_identities.json.
 package aml.subjects_test
 
 import rego.v1
@@ -63,10 +63,6 @@ test_two_accounts_with_one_email_get_no_user_or_group_grant if {
 		with data.users as users with data.groups as groups
 }
 
-test_a_role_grant_still_works_next_to_the_new_subjects if {
-	uc.allow with input as input_for("analyst1@aml.local", "SELECT", gold) with data.users as users with data.groups as groups
-}
-
 test_a_deny_on_a_user_or_a_group_beats_their_grant if {
 	uc.allow with input as input_for("carol@aml.local", "SELECT", gold)
 		with data.grants as with_grant(by_user) with data.users as users with data.groups as groups
@@ -89,15 +85,6 @@ test_a_deny_on_everyone_spares_only_its_excepted_users_and_groups if {
 		with data.grants as with_grant(by_group) with data.users as users with data.groups as groups with data.denies as [by_group_deny]
 }
 
-test_a_deny_reaches_an_account_that_shares_its_email if {
-	# an exception or a grant needs one account; a deny reaches every account the e-mail could be
-	not uc.allow with input as input_for("twin@aml.local", "SELECT", gold)
-		with data.grants as with_grant({"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
-		with data.roles as object.union(data.roles, {"analyst": ["twin@aml.local"]})
-		with data.users as users with data.groups as groups
-		with data.denies as [{"groups": ["grp_twins"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-}
-
 test_the_fixed_denies_still_hold_for_a_user_grant if {
 	not uc.allow with input as input_for("carol@aml.local", "SELECT", labels)
 		with data.grants as with_grant({"users": ["carol"], "catalogs": ["aml_labels"], "schema": "*", "privileges": ["SELECT"]})
@@ -111,28 +98,7 @@ test_a_location_grant_may_name_a_user if {
 		with data.users as users with data.groups as groups
 }
 
-# --- a deny fails closed: when the maps cannot say who asks, a deny that names users or groups still applies
-
-role_grant := {"role": "analyst", "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]}
-
-test_a_user_or_group_deny_applies_when_there_are_no_maps if {
-	not uc.allow with input as input_for("analyst1@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.denies as [{"users": ["someone"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-	not uc.allow with input as input_for("analyst1@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.denies as [{"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-}
-
-test_a_group_deny_applies_when_only_the_users_map_is_there if {
-	not uc.allow with input as input_for("carol@aml.local", "SELECT", gold)
-		with data.grants as with_grant(by_user) with data.users as users
-		with data.denies as [{"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-}
-
-test_a_group_member_missing_from_the_users_map_is_still_denied if {
-	not uc.allow with input as input_for("analyst1@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.users as users with data.groups as {"grp_x": ["analyst1"]}
-		with data.denies as [{"groups": ["grp_x"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-}
+# --- a deny fails closed
 
 test_a_deny_on_one_user_leaves_another_resolved_user_alone if {
 	uc.allow with input as input_for("carol@aml.local", "SELECT", gold)
@@ -160,30 +126,6 @@ test_an_empty_email_is_nobody if {
 	not uc.allow with input as input_for("", "SELECT", gold)
 		with data.grants as with_grant({"users": ["ghost"], "catalogs": ["aml_ibm"], "schema": "gold", "privileges": ["SELECT"]})
 		with data.users as {"ghost": ""} with data.groups as {}
-}
-
-# --- a shared e-mail: a deny reaches any of its accounts, an exception spares none
-
-test_a_deny_on_one_of_two_accounts_of_an_email_reaches_the_email if {
-	not uc.allow with input as input_for("twin@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.roles as object.union(data.roles, {"analyst": ["twin@aml.local"]})
-		with data.users as users with data.groups as {"grp_b": ["twin-b"]}
-		with data.denies as [{"groups": ["grp_b"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-	not uc.allow with input as input_for("twin@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.roles as object.union(data.roles, {"analyst": ["twin@aml.local"]})
-		with data.users as users with data.groups as groups
-		with data.denies as [{"users": ["twin-b"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-}
-
-test_an_exception_does_not_spare_a_shared_email if {
-	not uc.allow with input as input_for("twin@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.roles as object.union(data.roles, {"analyst": ["twin@aml.local"]})
-		with data.users as users with data.groups as groups
-		with data.denies as [{"users": ["*"], "except_users": ["twin-a"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
-	not uc.allow with input as input_for("twin@aml.local", "SELECT", gold) with data.grants as with_grant(role_grant)
-		with data.roles as object.union(data.roles, {"analyst": ["twin@aml.local"]})
-		with data.users as users with data.groups as groups
-		with data.denies as [{"users": ["*"], "except_groups": ["grp_twins"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
 }
 
 # --- exceptions are exact; a "*" in them spares nobody
@@ -220,4 +162,10 @@ test_a_location_grant_may_name_a_group if {
 	not uc.allow with input as input_for("dave@aml.local", "CREATE_EXTERNAL_TABLE", location)
 		with data.location_grants as [{"groups": ["grp_reporting"], "locations": ["lake"], "privileges": ["CREATE_EXTERNAL_TABLE"]}]
 		with data.users as users with data.groups as groups
+}
+
+test_a_group_deny_applies_when_there_is_no_group_map if {
+	not uc.allow with input as input_for("carol@aml.local", "SELECT", gold)
+		with data.grants as with_grant(by_user) with data.users as users with data.groups as false
+		with data.denies as [{"groups": ["grp_reporting"], "catalogs": ["aml_ibm"], "schema": "*", "privileges": ["*"]}]
 }

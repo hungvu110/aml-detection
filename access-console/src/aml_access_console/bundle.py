@@ -1,7 +1,7 @@
 """The signed OPA bundle that the console serves (doc 14 s6 and s8).
 
 A gzipped tar with three files:
-  /data.json          roles, grants, location_grants, denies, users, groups (the bundle's roots)
+  /data.json          grants, location_grants, denies, users, groups (the bundle's roots; no roles since step C)
   /.manifest          {"revision": "v<version>", "roots": [...]}
   /.signatures.json   one RS256 JWT that lists the SHA-256 of the two files above
 

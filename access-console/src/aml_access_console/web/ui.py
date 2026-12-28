@@ -187,22 +187,24 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                     "errors": status.errors_total, "flags": status.flags, "last_error": status.last_error,
                     "failing": status.failing, "changes": status.changes_total,
                     "last_failure": views.age(time.time() - status.last_failure) if status.last_failure else ""}
-        return render(request, "overview.html", user, live=live, snapshot=snapshot, sync=sync)
+        from aml_access_console.subjects import role_entries
+        return render(request, "overview.html", user, live=live, snapshot=snapshot, sync=sync,
+                      role_entries=role_entries(live.content) if live else 0)
 
     @app.get("/ui/users", response_class=HTMLResponse)
     def users(request: Request) -> Response:
         user = signed_in(request)
         if isinstance(user, Response):
             return user
-        live = store.live()
         snapshot = store.latest_snapshot()
-        rows = []
-        for role, written in sorted((live.content.roles if live else {}).items()):
-            source = (live.content.role_sources or {}).get(role) if live else None
-            members = snapshot.membership.get(role, written) if snapshot and source else written
-            rows.append({"role": role, "source": source, "members": members, "from_keycloak": bool(snapshot and source)})
-        return render(request, "users.html", user, rows=rows, snapshot=snapshot,
-                      flags=status.flags if status else [], unmapped=status.unmapped_groups if status else [],
+        maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
+        # The Keycloak users and groups the policies name (doc 14 s16.7): every group with its members, every user with
+        # their e-mail and groups.
+        groups = [{"name": g, "members": members} for g, members in sorted(maps["groups"].items())]
+        people = [{"name": u, "email": e, "groups": sorted(g for g, ms in maps["groups"].items() if u in ms)}
+                  for u, e in sorted(maps["users"].items())]
+        return render(request, "users.html", user, groups=groups, people=people, snapshot=snapshot,
+                      flags=status.flags if status else [], left_out=status.left_out if status else [],
                       sync_enabled=status is not None)
 
     @app.post("/ui/sync")
@@ -246,7 +248,7 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
         detail = None
         if node is not None and live is not None:
             snapshot = store.latest_snapshot()
-            members = membership_roles(live.content, snapshot.membership if snapshot and live.content.role_sources else {})
+            members: dict[str, list[str]] = {}   # step C: no role labels, OPA reads none
             maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
             served = live.content.bundle_data(members, maps["users"], maps["groups"])   # what OPA has now
             detail = {"level": level, "node": node,

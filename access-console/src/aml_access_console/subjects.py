@@ -97,6 +97,13 @@ def to_users_and_groups(content: PolicyContent, members: dict[str, list[str]], m
     return parse(data)
 
 
+def role_entries(content: PolicyContent) -> int:
+    """How many entries still name a role: since step C OPA gives them nothing (a deny with roles refuses everyone)."""
+    data = content.to_data()
+    return sum(1 for e in data["grants"] + data["location_grants"] if e.get("role")) + \
+        sum(1 for d in data.get("denies", []) if d.get("roles") or d.get("except_roles"))
+
+
 def names_roles(content: PolicyContent) -> bool:
     """The version still has entries that name roles (the console then offers to move them)."""
     data = content.to_data()

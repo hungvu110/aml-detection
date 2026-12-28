@@ -32,7 +32,6 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from aml_access_console.policy import where, who
-from aml_access_console.web.checks import membership_roles
 from aml_access_console.web.opa_run import OpaUnavailable, evaluate
 from aml_access_console.web.resources import (ANY_TABLE, covering, identify, node_resource, people, read_fixed_denies,
                                               via)
@@ -231,7 +230,7 @@ def _selecting(data: dict, item: Classified) -> list[dict]:
 def build(classification: dict, live, snapshot, tree, asker: Callable | None, bootstrap_admin: str = "",
           now: datetime | None = None) -> Report:
     now = now or datetime.now(timezone.utc)
-    members = membership_roles(live.content, snapshot.membership if snapshot and live.content.role_sources else {})
+    members: dict[str, list[str]] = {}   # since step C OPA reads no role: a reader is credited by user and group only
     maps = (snapshot.directory if snapshot else None) or {"users": {}, "groups": {}}
     data = live.content.bundle_data(members, maps["users"], maps["groups"])   # what OPA serves now
     items = expand(classification, tree)

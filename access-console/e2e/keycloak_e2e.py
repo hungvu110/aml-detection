@@ -2,15 +2,16 @@
 
   1. Keycloak (the image of the chart) imports deploy/helm/keycloak/files/aml-realm.json, placeholders filled at random
   2. the Keycloak chart's provisioner (files/provision_clients.py) makes the client access-console and its read-only roles
-  3. the console starts with the seed and the sync: version 1, then version 2 (role sources), then the first snapshot
-  4. the members in the bundle are exactly those of data.json; a real OPA answers every golden question
+  3. the console starts with the seed and the sync: version 1 (users and groups since step C of s16.7), then the first
+     snapshot
+  4. the bundle carries the realm's users and groups and no role; a real OPA answers every golden question
   5. a new user analyst3 put into grp_analyst gets SELECT on silver from OPA within 90 s, and loses it when taken out
   6. the pages (phase 2b): admin1 signs in through Keycloak's own login form and sees the overview; analyst1 gets 403;
      the access check asks the real OPA
   7. the lookup identity (phase 3c): the provisioner gives the service account of access-console its e-mail, which its
      client-credentials token carries (Unity Catalog maps the token to its user by it)
-  8. the editor (phase 3b): admin1 adds SELECT on aml_labels for svc-eval in a draft, the golden questions run with the
-     real opa binary, Apply makes v3 and OPA allows it; a grant to admin1's own role is refused (G3)
+  8. the editor (phase 3b): admin1 adds SELECT on aml_labels for the service account of svc-eval in a draft, the golden
+     questions run with the real opa binary, Apply makes v2 and OPA allows it; a grant to admin1's own group is refused (G3)
   9. the access review (phase 4b): mlro1 signs in and lands on the review (asked of the real Rego), gets 403 on every other
      page, and cannot sign it: without Unity Catalog the tables are a probe, so the report is incomplete
  10. sign out: Keycloak accepts the console's page after the logout (postLogoutRedirectUris of the chart) and ends its
@@ -150,16 +151,16 @@ def opa_binary(tmp: Path) -> str:
 
 
 def editor_flow(opener, failures: list[str]) -> None:
-    """Phase 3b: admin1 adds what doc 06 P4 says svc-eval needs (SELECT on aml_labels), Apply makes v3, OPA allows it;
-    a grant to admin1's own role is refused (G3)."""
+    """Phase 3b: admin1 adds what doc 06 P4 says svc-eval needs (SELECT on aml_labels, to its service account), Apply makes
+    v2, OPA allows it; a grant to admin1's own group is refused (G3)."""
     code, page = browse(opener, f"http://127.0.0.1:{base.CONSOLE_PORT}/ui/draft")  # its form carries the CSRF token
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     if base.ask(base.OPA_PORTS["after"], LABELS) is not False:
         failures.append("svc-eval reads aml_labels before the change")
     submit(opener, "/ui/draft/open", csrf, [])
-    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("role", "svc-eval"),
+    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("users", "service-account-svc-eval"),
                         ("catalogs", "aml_labels"), ("schema", "*"), ("privileges", "SELECT")])
-    if code != 200 or "svc-eval gain SELECT on aml_labels" not in page or "G5" not in page:
+    if code != 200 or "user service-account-svc-eval (1 account(s)) gain SELECT on aml_labels" not in page or "G5" not in page:
         failures.append(f"the draft does not show the change and its G5 warning: {code}")
     golden = re.search(r"(\d+)/(\d+) keep their answer", page)
     if not golden or golden.group(1) != golden.group(2):
@@ -168,14 +169,14 @@ def editor_flow(opener, failures: list[str]) -> None:
     code, page = submit(opener, "/ui/draft/apply", csrf, [("reason", "doc 06 P4: svc-eval reads the labels"),
                                                           ("confirm_labels", "true"),
                                                           ("draft_sha", shown.group(1) if shown else "")])
-    if code != 200 or "v3 applied" not in page:
+    if code != 200 or "v2 applied" not in page:
         text = re.sub(r"<[^>]+>|\s+", " ", page)[:300]
-        failures.append(f"Apply did not make v3: {code} {text}")
+        failures.append(f"Apply did not make v2: {code} {text}")
     took = until("OPA to allow svc-eval on aml_labels", lambda: base.ask(base.OPA_PORTS["after"], LABELS) is True, 60)
-    print(f"editor: v3 applied by admin1, OPA allowed svc-eval on aml_labels {took:.0f} s later")
+    print(f"editor: v2 applied by admin1, OPA allowed svc-eval on aml_labels {took:.0f} s later")
 
     submit(opener, "/ui/draft/open", csrf, [])
-    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("role", "admin"), ("catalogs", "aml_ibm"),
+    code, page = submit(opener, "/ui/draft/grants", csrf, [("action", "save"), ("groups", "grp_admin"), ("catalogs", "aml_ibm"),
                                                            ("schema", "gold"), ("privileges", "SELECT")])
     shown = re.search(r'name="draft_sha" value="([0-9a-f]+)"', page)
     code, page = submit(opener, "/ui/draft/apply", csrf, [("reason", "admin1 wants to read gold"),
@@ -183,7 +184,7 @@ def editor_flow(opener, failures: list[str]) -> None:
     if code != 409 or "G3 self-grant" not in page:
         failures.append(f"a self-grant was not refused: {code}")
     submit(opener, "/ui/draft/discard", csrf, [])
-    print("editor: a grant to admin1's own role was refused (G3)")
+    print("editor: a grant to admin1's own group was refused (G3)")
 
 
 def bundle_data(token: str) -> dict:
@@ -192,10 +193,6 @@ def bundle_data(token: str) -> dict:
     with urllib.request.urlopen(request, timeout=5) as response:
         with tarfile.open(fileobj=io.BytesIO(gzip.decompress(response.read()))) as tar:
             return json.loads(tar.extractfile("/data.json").read())
-
-
-def bundle_roles(token: str) -> dict:
-    return bundle_data(token)["roles"]
 
 
 def maps_flow(token: str, seed: dict, failures: list[str]) -> None:
@@ -209,7 +206,8 @@ def maps_flow(token: str, seed: dict, failures: list[str]) -> None:
         failures.append(f"the Keycloak users in the bundle are not those of the realm: {wrong}")
     if groups.get("grp_analyst") != ["analyst1", "analyst2"] or groups.get("grp_admin") != ["admin1", "admin2"]:
         failures.append(f"the Keycloak groups in the bundle are not those of the realm: {groups}")
-    machines = {e for role, members in seed["roles"].items() if role.startswith("svc-") for e in members}
+    known = json.loads((base.CHART / "tests" / "golden_identities.json").read_text())["users"]
+    machines = {e for u, e in known.items() if u.startswith("service-account-svc-")}
     if not machines <= set(users.values()):
         failures.append(f"service accounts missing from data.users: {sorted(machines - set(users.values()))}")
     print(f"maps: {len(users)} users and {len(groups)} groups of the realm in the bundle, the service accounts included")
@@ -277,12 +275,12 @@ def main() -> int:
                   .get("revision", ""), seconds=90)
         live = json.loads(base.run("aml-access-console", "live", env=env).stdout)
         print(json.dumps(live))
-        if live["version"] != 2 or not live["role_sources"] or live["identity_snapshot"]["flags"]:
+        # Since step C (doc 14 s16.7) the seed names users and groups: version 1 only, no role sources, no roles served.
+        if live["version"] != 1 or live["role_sources"] or live["identity_snapshot"]["flags"]:
             failures.append(f"after the bootstrap: {live}")
-        roles = bundle_roles(token)
+        if "roles" in bundle_data(token):
+            failures.append("the bundle still serves roles")
         maps_flow(token, seed, failures)
-        if roles != {r: sorted(m) for r, m in seed["roles"].items()}:
-            failures.append(f"the members read from Keycloak differ from data.json: {roles}")
 
         base.start_opa("after", tmp / "after", ["uc.rego", "authz.rego", "boot.json"], [
             "--config-file=/w/bundle.yaml", "--set-file=keys.console.key=/w/public_key.pem",
@@ -333,7 +331,7 @@ def main() -> int:
     if failures:
         print("FAILED:\n  " + "\n  ".join(failures))
         return 1
-    print(f"OK: Keycloak members = data.json, {len(golden)} golden questions right, a group change reaches OPA and is undone,"
+    print(f"OK: Keycloak's users and groups in the bundle, no role, {len(golden)} golden questions right, a group change reaches OPA and is undone,"
           " an edit applied in the console reaches OPA, a self-grant is refused, the MLRO reads only the access review")
     return 0
 

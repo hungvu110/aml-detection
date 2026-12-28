@@ -16,6 +16,7 @@ from aml_access_console.store import Conflict, DecisionQuery, Draft, Event, Mach
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = REPO / "deploy" / "helm" / "opa" / "files" / "data.json"
+LEGACY_SEED = Path(__file__).parent / "legacy_seed.json"
 
 
 class MemoryStore:
@@ -156,7 +157,21 @@ def store() -> MemoryStore:
 
 @pytest.fixture(scope="session")
 def seed() -> dict:
+    """The role-era seed (data.json before step C of doc 14 s16.7): most tests read its roles, as older versions hold them."""
+    return json.loads(LEGACY_SEED.read_text())
+
+
+@pytest.fixture
+def repo_seed() -> dict:
+    """The seed of the repo today: grants and fixed denies that name Keycloak users and groups, no role."""
     return json.loads(SEED.read_text())
+
+
+@pytest.fixture
+def identities() -> dict:
+    """The users and groups of the realm file, as the sync reads them (deploy/helm/opa/tests/golden_identities.json)."""
+    known = json.loads((REPO / "deploy" / "helm" / "opa" / "tests" / "golden_identities.json").read_text())
+    return {"users": known["users"], "groups": known["groups"]}
 
 
 @pytest.fixture(scope="session")
@@ -192,7 +207,7 @@ def opa_log() -> SimpleNamespace:
 
 
 @pytest.fixture
-def real_rego(tmp_path, seed):
+def real_rego(tmp_path, repo_seed):
     """(the opa binary, a policy folder as the OPA chart renders it with bundle.enabled), or skip without opa."""
     opa = os.environ.get("ACCESS_CONSOLE_TEST_OPA") or shutil.which("opa")
     if not opa:
@@ -201,5 +216,5 @@ def real_rego(tmp_path, seed):
     rego.mkdir()
     shutil.copyfile(REPO / "deploy" / "helm" / "opa" / "files" / "uc.rego", rego / "uc.rego")
     from aml_access_console.policy import GIT_ONLY
-    (rego / "bootstrap.json").write_text(json.dumps({key: seed[key] for key in GIT_ONLY}))
+    (rego / "bootstrap.json").write_text(json.dumps({key: repo_seed[key] for key in GIT_ONLY}))
     return opa, rego

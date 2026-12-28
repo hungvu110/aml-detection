@@ -23,7 +23,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from aml_access_console.policy import PolicyContent, PolicyError, parse, names_users_or_groups
+from aml_access_console.policy import PolicyContent, PolicyError, parse
 from aml_access_console.store import Conflict
 from aml_access_console.web import checks as draft_checks
 from aml_access_console.web import views
@@ -46,6 +46,11 @@ def _words(text: str) -> list[str]:
     return [w for w in re.split(r"[,\s]+", text.strip()) if w]
 
 
+def _names(text: str) -> list[str]:
+    """Users and groups: split on commas only (a Keycloak group name may hold spaces)."""
+    return [w.strip() for w in str(text).split(",") if w.strip()]
+
+
 def _when(text: str) -> str | None:
     text = text.strip()
     if not text:
@@ -56,16 +61,23 @@ def _when(text: str) -> str | None:
 def entry_from_form(kind: str, form: dict) -> dict:
     """The JSON of one entry from the fields of its form (policy.parse then validates the whole draft)."""
     privileges = form.get("privileges") or []
+    # Who: Keycloak users and groups (doc 14 s16.7); a role is kept only when the form still sends one (an older entry),
+    # and the model and the guards then refuse it.
+    who = {k: _names(form.get(k, "")) for k in ("users", "groups") if _names(form.get(k, ""))}
+    if form.get("role") and not who:   # an older entry left as it is; once people are named the role goes
+        who["role"] = form["role"]
+    place = {k: _words(str(form.get(k, ""))) for k in ("tables", "columns") if _words(str(form.get(k, "")))}
     if kind == "grants":
-        entry = {"role": form.get("role", ""), "catalogs": _words(form.get("catalogs", "")),
-                 "schema": form.get("schema", "").strip() or "*", "privileges": privileges}
+        entry = {**who, "catalogs": _words(form.get("catalogs", "")), "schema": form.get("schema", "").strip() or "*",
+                 **place, "privileges": privileges}
     elif kind == "location_grants":
-        entry = {"role": form.get("role", ""), "locations": _words(form.get("locations", "")), "privileges": privileges}
+        entry = {**who, "locations": _words(form.get("locations", "")), "privileges": privileges}
     else:
-        entry = {"name": form.get("name", "").strip(), "why": form.get("why", "").strip(),
-                 "roles": form.get("roles") or [], "except_roles": form.get("except_roles") or [],
+        but = {k: _names(form.get(k, "")) for k in ("except_users", "except_groups") if _names(form.get(k, ""))}
+        older = {} if who or but else {k: form[k] for k in ("roles", "except_roles") if form.get(k)}
+        entry = {"name": form.get("name", "").strip(), "why": form.get("why", "").strip(), **who, **but, **older,
                  "catalogs": _words(form.get("catalogs", "")), "schema": form.get("schema", "").strip() or "*",
-                 "privileges": ["*"] if "*" in privileges else privileges}
+                 **place, "privileges": ["*"] if "*" in privileges else privileges}
     if kind != "denies":
         for field in ("valid_from", "valid_until"):
             value = _when(form.get(field, ""))
@@ -84,9 +96,6 @@ def edit(content: PolicyContent, kind: str, action: str, entry: dict | None, tar
         index = next((i for i, row in enumerate(rows) if views.entry_id(row) == target), None)
         if index is None:
             raise PolicyError("that entry is no longer in the draft (the page was stale): reload it")
-        if action == "save" and (names_users_or_groups(rows[index]) or rows[index].get("tables") or rows[index].get("columns")):
-            raise PolicyError("that entry names Keycloak users or groups, or tables and columns: edit it on the Policies"
-                              " page (these Advanced forms edit role entries only); it can be removed here")
         del rows[index]
         if action == "save" and entry is not None:
             rows.insert(index, entry)
@@ -151,6 +160,7 @@ def mount_editor(app: FastAPI, store, cache, settings, render, signed_in) -> Edi
         now = datetime.now(timezone.utc)
         return render(request, "draft.html", user, live=live, draft=draft, checks=result, rows=rows, problem=problem,
                       roles=sorted(draft.content.roles) if draft else [], privileges=settings.privileges,
+                      users=sorted(maps()["users"]), groups=sorted(maps()["groups"]),
                       editing=editing, ending=views.ending(draft.content, now) if draft else None,
                       stale=bool(draft and live and draft.based_on != live.version), status_code=status_code)
 
