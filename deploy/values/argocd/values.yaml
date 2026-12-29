@@ -75,9 +75,13 @@ applicationSet:
 
 # Doc 08 s10 budgets 3-4 Gi for Postgres, MinIO, Keycloak, UC and OPA together, so Argo CD stays small.
 controller:
+  # 512 Mi was OOMKilled on 29 Dec 2026, in the middle of a sync (434 MiB for 95% of a week, 511 at most, with 19 applications). GOMEMLIMIT makes Go
+  # collect before it reaches the limit of the container.
+  env:
+    - { name: GOMEMLIMIT, value: 640MiB }
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { cpu: "1", memory: 512Mi }
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { cpu: "1", memory: 768Mi }
 repoServer:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
