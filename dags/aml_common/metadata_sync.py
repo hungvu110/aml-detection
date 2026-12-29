@@ -237,12 +237,15 @@ def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
         result = {"type": "FAILURE" if state["failed"] else "SUCCESS", "nativeResults": details}
         if row["unexpected_count"] is not None:
             result["unexpectedCount"] = int(row["unexpected_count"])
+        at = int(state["checked_at"].timestamp() * 1000)
+        # DataHub 1.10.0 updates this summary after each result, but fails to make the first one; its filter on failing rules reads it
+        summary = {"lastFailedAtMillis" if state["failed"] else "lastPassedAtMillis": at, "assertionStatus": "FAILING" if state["failed"] else "PASSING"}
         found.append(_entity(
             urn, assertionInfo={"type": "CUSTOM", "description": f"{row['rule_id']} ({row['check_type']}, {str(row['level']).lower()})",
                                 "customAssertion": {"type": str(row["check_type"]), "entity": table}, "source": {"type": "EXTERNAL"},
                                 "customProperties": {"rule_id": row["rule_id"], "contract": row["contract_id"]}},
-            dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False},
-            assertionRunEvent={"timestampMillis": int(state["checked_at"].timestamp() * 1000), "runId": row["run_id"], "asserteeUrn": table,
+            dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False}, assertionRunSummary=summary,
+            assertionRunEvent={"timestampMillis": at, "runId": row["run_id"], "asserteeUrn": table,
                                "assertionUrn": urn, "status": "COMPLETE", "result": result}))
     return {"assertion": found}
 

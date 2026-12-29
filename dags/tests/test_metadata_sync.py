@@ -113,6 +113,12 @@ class MetadataSyncTest(unittest.TestCase):
             self.assertEqual((kind, run_id), ("FAILURE", failed["run_id"]))
             self.assertEqual((details["loads"], details["loads_failed"], details["business_date"]), ("2", "1", "2022-08-24"))
 
+    def test_the_summary_of_a_rule_says_the_same_as_its_result(self):
+        """DataHub 1.10.0 cannot make the first summary by itself (916 errors in its log on 30 Dec 2026), and its filter on failing rules reads it."""
+        for success, field, status in ((True, "lastPassedAtMillis", "PASSING"), (False, "lastFailedAtMillis", "FAILING")):
+            [assertion] = run([check(success=success)])[1]["assertion"].values()
+            self.assertEqual(assertion["assertionRunSummary"], {field: assertion["assertionRunEvent"]["timestampMillis"], "assertionStatus": status})
+
     def test_the_same_load_run_again_and_passed_turns_the_rule_green(self):
         failed = check(success=False, run_id="scheduled__2022-08-24T00:00:00+00:00:load_hi_small")
         again = check(run_id="manual__2026-12-29T01:00:00+00:00:load_hi_small", checked_at=check()["checked_at"] + dt.timedelta(hours=1))
