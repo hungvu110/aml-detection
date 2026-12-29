@@ -33,4 +33,5 @@ Use it in a SparkApplication as `spec.driver.serviceAccount: svc-detect`, togeth
 - **The client secret in `uc-clients`** (used by Spark jobs to sign in to Unity Catalog) follows the same rule as the MinIO key: key `X` only for `svc-X`, never the whole Secret.
 - **The role is wide inside `aml`.** Kubernetes cannot say "only the pods of this job", so a driver can delete any pod of the namespace, including MinIO. That is how Spark on Kubernetes works.
   A separate namespace for jobs would remove it; it is not done.
-- **No account yet for** `svc-metadata` (the `metadata_sync` DAG) and the other MinIO accounts: doc 08 s3.2 lists six. `svc-history` exists only because the policy needs the History Server to run under its own account.
+- **`svc-metadata`** runs the DAG `metadata_sync` (30 Dec 2026): no driver role, its own key in `minio-users` and `uc-clients`, and the system key of DataHub.
+- **No account for** the other MinIO accounts: doc 08 s3.2 lists six. `svc-history` exists only because the policy needs the History Server to run under its own account.

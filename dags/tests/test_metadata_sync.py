@@ -1,0 +1,142 @@
+"""What metadata_sync writes to DataHub, on the real contracts, glossary and lineage of the repository. No cluster: the servers are fakes.
+The same aspects were written to and read back from a real DataHub 1.10.0 on 30 Dec 2026."""
+import copy
+import datetime as dt
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from aml_common import metadata_sync as sync  # noqa: E402
+
+DEFINITIONS = json.loads(sync.TABLES.read_text())
+NOW = 1_798_567_200_000
+TRANSACTION = "aml_ibm.silver.transaction"
+
+
+class FakeCatalog:
+    def __init__(self, without=()):
+        self.tables = {f"{t['catalog']}.{t['schema']}.{t['name']}": t for t in DEFINITIONS}
+        for name in without:
+            del self.tables[name]
+
+    def get(self, full_name):
+        return self.tables.get(full_name)
+
+
+class FakeDataHub:
+    def __init__(self, existing=()):
+        self.existing, self.written = list(existing), {}
+
+    def write(self, entities):
+        for entity, items in entities.items():
+            for item in items:
+                self.written.setdefault(entity, {})[item["urn"]] = {k: v["value"] for k, v in item.items() if k != "urn"}
+        return sum(len(items) for items in entities.values())
+
+    def datasets(self):
+        return self.existing
+
+
+def check(**changes):
+    at = dt.datetime(2026, 12, 28, 17, 0, tzinfo=dt.timezone.utc)
+    return {"table_name": TRANSACTION, "rule_id": "txn_unique", "contract_id": "silver.transaction", "contract_version": "1.0.0", "check_type": "uniqueness",
+            "level": "BLOCK", "success": True, "unexpected_count": 0, "published": True, "business_date": dt.date(2022, 8, 24), "run_id": "r1",
+            "checked_at": at, **changes}
+
+
+def run(rows=(), catalog=None, hub=None):
+    hub = hub or FakeDataHub()
+    return sync.sync(catalog or FakeCatalog(), hub, lambda: list(rows), NOW), hub.written
+
+
+class MetadataSyncTest(unittest.TestCase):
+    def table(self, name=TRANSACTION):
+        return run()[1]["dataset"][sync.dataset_urn(name)]
+
+    def test_every_table_of_the_contracts_is_shown_with_its_owner_class_and_columns(self):
+        counts, written = run()
+        self.assertEqual((counts["tables"], counts["missing"], counts["hidden"]), (len(DEFINITIONS), 0, 0))
+        for definition in DEFINITIONS:
+            name = f"{definition['catalog']}.{definition['schema']}.{definition['name']}"
+            aspects = written["dataset"][sync.dataset_urn(name)]
+            self.assertEqual([f["fieldPath"] for f in aspects["schemaMetadata"]["fields"]], [c["name"] for c in definition["columns"]])
+            self.assertTrue(aspects["datasetProperties"]["description"] and aspects["globalTags"]["tags"])
+            self.assertEqual(len(aspects["ownership"]["owners"]), 2)
+
+    def test_whatever_a_table_refers_to_is_written_too(self):
+        _, written = run([check()])
+        urns = {urn for items in written.values() for urn in items}
+        for aspects in written["dataset"].values():
+            wanted = [o["owner"] for o in aspects["ownership"]["owners"]] + [t["tag"] for t in aspects["globalTags"]["tags"]]
+            wanted += [aspects["container"]["container"], *aspects["domains"]["domains"], *(u["dataset"] for u in aspects["upstreamLineage"]["upstreams"])]
+            wanted += [t["tag"] for f in aspects["schemaMetadata"]["fields"] for t in f.get("globalTags", {"tags": []})["tags"]]
+            self.assertLessEqual(set(wanted), urns)
+
+    def test_the_transaction_table(self):
+        aspects = self.table()
+        self.assertEqual([o["owner"] for o in aspects["ownership"]["owners"]], ["urn:li:corpGroup:grp_admin", "urn:li:corpuser:svc-pipeline"])
+        self.assertEqual(aspects["globalTags"]["tags"], [{"tag": "urn:li:tag:C2"}])
+        self.assertEqual([u["dataset"] for u in aspects["upstreamLineage"]["upstreams"]], [sync.dataset_urn("aml_ibm.bronze.trans")])
+        fields = {f["fieldPath"]: f for f in aspects["schemaMetadata"]["fields"]}
+        self.assertTrue(fields["business_date"]["isPartitioningKey"] and fields["txn_id"]["isPartOfKey"])
+
+    def test_the_name_column_carries_its_own_class_and_the_labels_belong_to_the_validator(self):
+        fields = {f["fieldPath"]: f.get("globalTags") for f in self.table("aml_ibm.silver.account_ext")["schemaMetadata"]["fields"]}
+        self.assertEqual(fields["entity_name"], {"tags": [{"tag": "urn:li:tag:C3"}]})
+        self.assertEqual(self.table("aml_labels.ibm.txn_label")["ownership"]["owners"][0]["owner"], "urn:li:corpGroup:grp_validator")
+
+    def test_only_the_group_of_the_administrators_gets_a_role(self):
+        groups = run()[1]["corpgroup"]
+        self.assertEqual({urn for urn, aspects in groups.items() if "roleMembership" in aspects}, {"urn:li:corpGroup:grp_admin"})
+
+    def test_a_rule_shows_its_newest_result_and_a_table_that_is_not_in_the_catalogue_is_left_out(self):
+        old = check(success=False, unexpected_count=3, run_id="r0", checked_at=check()["checked_at"] - dt.timedelta(days=1))
+        _, written = run([check(), old, check(table_name="aml_ibm.gold.nothing")])
+        [assertion] = written["assertion"].values()
+        self.assertEqual((assertion["assertionRunEvent"]["runId"], assertion["assertionRunEvent"]["result"]["type"]), ("r1", "SUCCESS"))
+
+    def test_no_value_of_the_data_leaves_the_quality_table(self):
+        """G13: `observed_value` and `expected` can hold values that a check has seen."""
+        self.assertFalse({"observed_value", "expected"} & set(sync.QUALITY_COLUMNS))
+        _, written = run([check(observed_value="SECRET-NAME", expected="SECRET-NAME")])
+        self.assertNotIn("SECRET-NAME", json.dumps(written, default=str))
+
+    def test_a_table_that_is_gone_is_hidden_and_the_tables_of_others_are_left_alone(self):
+        bank, foreign = sync.dataset_urn("aml_ibm.silver.bank"), "urn:li:dataset:(urn:li:dataPlatform:postgres,x.y,PROD)"
+        hub = FakeDataHub([bank, foreign, sync.dataset_urn(TRANSACTION)])
+        counts, written = run(catalog=FakeCatalog(without=["aml_ibm.silver.bank"]), hub=hub)
+        self.assertEqual((counts["hidden"], counts["missing"]), (1, 1))
+        self.assertEqual(written["dataset"][bank], {"status": {"removed": True}})
+        self.assertNotIn(foreign, written["dataset"])
+
+    def test_an_empty_catalogue_hides_nothing(self):
+        hub = FakeDataHub([sync.dataset_urn(TRANSACTION)])
+        with self.assertRaisesRegex(sync.SyncError, "nothing is written"):
+            run(catalog=FakeCatalog(without=list(FakeCatalog().tables)), hub=hub)
+        self.assertEqual(hub.written, {})
+
+    def test_nothing_is_written_when_a_table_has_an_unknown_type_or_no_contract(self):
+        broken = copy.deepcopy(DEFINITIONS[0])
+        broken["columns"][0]["type_text"] = "map<string,string>"
+        name = f"{broken['catalog']}.{broken['schema']}.{broken['name']}"
+        with self.assertRaisesRegex(sync.SyncError, "no DataHub type"):
+            sync.dataset_entities({name: broken}, sync.load_contracts(), {}, NOW)
+        with self.assertRaisesRegex(sync.SyncError, "no contract"):
+            sync.dataset_entities({"aml_ibm.silver.other": DEFINITIONS[0]}, sync.load_contracts(), {}, NOW)
+
+    def test_two_runs_write_the_same(self):
+        self.assertEqual(run([check()])[1], run([check()])[1])
+
+    def test_the_glossary_and_the_lineage_are_complete(self):
+        written = run()[1]
+        self.assertEqual((len(written["glossaryterm"]), len(written["glossarynode"])), (24, 3))
+        made = {name for name, aspects in ((u, a) for u, a in written["dataset"].items()) if aspects["upstreamLineage"]["upstreams"]}
+        first = {sync.dataset_urn(n) for n in FakeCatalog().tables if ".bronze." in n or n.endswith(".dq_result")}
+        self.assertEqual(made, set(written["dataset"]) - first)
+
+
+if __name__ == "__main__":
+    unittest.main()
