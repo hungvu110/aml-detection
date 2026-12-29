@@ -127,7 +127,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 | `model_train_submit` | Tháng hoặc tay | Train, gate tự động, nộp (tài liệu 07) |
 | `model_promote` | Khi có bản `VALIDATED` | Kích hoạt alias `champion` |
 | `access_sync` | (dự định, chưa bao giờ được viết) | Lẽ ra sinh và kiểm lệch cấu hình quyền; AML Access Console (tài liệu 14) và các chart trong Git làm thay |
-| `metadata_sync` (mới) | Ngày | Đẩy metadata UC OSS, owner, tag vào DataHub (mục 8) |
+| `metadata_sync` | Ngày | Đẩy bảng, owner, mức phân loại, lineage, kết quả kiểm tra và thuật ngữ vào DataHub (mục 8.7) |
 
 `max_active_runs=1` không chỉ để tiết kiệm RAM: cửa sổ 30 ngày của ngày D cần partition D−1 đã xong, nên các ngày phải chạy tuần tự.
 
@@ -597,16 +597,16 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 
 ### 8.7 DataHub: lấy metadata từ đâu
 
-*Từ 30/12/2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 không dùng Kafka, đăng nhập qua Keycloak cho bốn nhóm. Chưa có DAG `metadata_sync`; tới khi đó catalog còn trống và chưa ai có quyền quản trị trong DataHub.*
+*Từ 30/12/2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 không dùng Kafka, đăng nhập qua Keycloak cho bốn nhóm. DAG `metadata_sync` (`dags/aml_common/metadata_sync.py`) nạp dữ liệu cho nó mỗi ngày qua REST API của DataHub (OpenAPI v3), trong một task, không dùng Spark. Chưa làm: lịch sử chạy của Airflow và MLflow.*
 
 | Loại metadata | Nguồn | Cách |
 |---|---|---|
-| Dataset, schema | UC OSS | Script `metadata_sync` gọi REST API của UC OSS, đẩy vào DataHub bằng SDK Python |
-| Owner, domain, mô tả, tag C0–C6 | Contract ODCS (`team`, `domain`, `description`, `classification`) + `policy.yaml` | Cùng script, đọc file ODCS trong Git |
+| Dataset, schema | UC OSS | `metadata_sync` đọc REST API của UC OSS. Bảng không còn trong UC OSS thì bị ẩn trong DataHub, không bị xoá |
+| Owner, domain, mô tả, tag C0–C6 | Contract ODCS (`team`, `description`, `classification`) | Cùng DAG, đọc file trong Git |
 | Bản thân contract | File ODCS | Nguồn `odcs` của DataHub, **chỉ khi** nó ra khỏi beta (mục 8.8) |
-| Lineage bảng và cột | Job Spark | Plugin Spark của DataHub (dựa trên OpenLineage) gắn vào image Spark |
-| Pipeline, task, lần chạy | Airflow | Plugin Airflow của DataHub |
-| Kết quả kiểm tra | GX | `DataHubValidationAction` cho GX 1.x, hoặc script đọc `dq_result` |
+| Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`). Không có lineage cột |
+| Pipeline, task, lần chạy | Airflow | Làm sau: plugin Airflow của DataHub. Hiện mỗi bảng chỉ ghi tên DAG ghi ra nó |
+| Kết quả kiểm tra | `dq_result` | Kết quả mới nhất của mỗi rule, có số đếm nhưng không có giá trị quan sát được (G13) |
 | Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
 | Thuật ngữ nghiệp vụ | `governance/glossary.yaml` (24 thuật ngữ) | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
 
@@ -621,9 +621,14 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 
 Bên ghi dữ liệu luôn là `svc-pipeline`. Các trường này chỉ để hiển thị, không cấp quyền; một test kiểm tra chúng (`governance/tests/test_metadata.py`).
 
-Vì sao không dùng nguồn `unity-catalog` có sẵn của DataHub: theo tài liệu của DataHub, nguồn này được viết cho Databricks và cấu hình cần `workspace_url` và `warehouse_id` của một workspace Databricks, nên nhiều khả năng không chạy với UC OSS. Tôi **chưa thử**; nếu nó chạy được thì bỏ script tự viết. Khi chuyển lên Databricks Free Edition thì dùng chính nguồn này.
+Vì sao dự án tự viết DAG thay vì dùng ingestion có sẵn của DataHub (kiểm tra ngày 30/12/2026):
 
-Rủi ro lớn nhất của module này là **tên định danh (URN) không khớp**. Plugin Spark có thể gọi bảng theo đường dẫn S3 (`s3a://aml-lake/...`) trong khi script metadata gọi theo tên `catalog.schema.table`. Khi đó DataHub hiện hai dataset khác nhau cho cùng một bảng và lineage bị đứt. Việc đầu tiên khi dựng module là chạy một job, xem DataHub nhận URN gì, rồi cho script metadata sinh đúng URN đó.
+- Nguồn `unity-catalog` được viết cho Databricks: nó dùng SDK của Databricks và cần `workspace_url` của một workspace. Chúng ta **chưa thử** nó với UC OSS. Khi chuyển lên Databricks Free Edition thì dùng chính nguồn này.
+- Nguồn `odcs` chưa ổn định (mục 8.8).
+- Nguồn Delta Lake đọc file của bảng, nên danh tính chạy nó phải có quyền đọc dữ liệu. `svc-metadata` không được có quyền đó (G15).
+- Không nguồn nào biết `dq_result`, `governance/lineage.yaml` hay bảng thuật ngữ, nên đằng nào cũng phải có script.
+
+Rủi ro lớn nhất của module này là **tên định danh (URN) không khớp**: hai công cụ gọi cùng một bảng bằng hai tên sẽ tạo ra hai dataset, và lineage bị đứt. Vì vậy chỉ một chương trình ghi tất cả, với một tên duy nhất là `catalog.schema.table`. Plugin Spark của DataHub có thể gọi bảng theo đường dẫn S3 (`s3a://aml-lake/...`); ai thêm plugin này sau này phải kiểm tra trước xem DataHub nhận URN gì từ nó.
 
 Kiểm thử âm thêm cho module này:
 
@@ -636,7 +641,7 @@ Kiểm thử âm thêm cho module này:
 
 ### 8.8 Tình trạng tích hợp GX với DataHub
 
-Tài liệu DataHub ghi plugin `acryl-datahub-gx-plugin` có lớp `DataHubValidationAction` riêng cho GX 1.x (`datahub_gx_plugin.action_v1`) và hỗ trợ engine Spark; nhưng phần ghi chú về Spark nói việc kiểm thử với Spark là trên GX 0.18. Nghĩa là tổ hợp GX 1.x + Spark DataFrame + DataHub **chưa chắc chạy**. Phương án dự phòng đã nằm sẵn trong thiết kế: GX luôn ghi `dq_result`, và `metadata_sync` đọc bảng này rồi đẩy assertion vào DataHub bằng SDK.
+Tài liệu DataHub ghi plugin `acryl-datahub-gx-plugin` có lớp `DataHubValidationAction` riêng cho GX 1.x (`datahub_gx_plugin.action_v1`) và hỗ trợ engine Spark; nhưng phần ghi chú về Spark nói việc kiểm thử với Spark là trên GX 0.18. Nghĩa là tổ hợp GX 1.x + Spark DataFrame + DataHub **chưa chắc chạy**. Phương án dự phòng đã nằm sẵn trong thiết kế: GX luôn ghi `dq_result`, và `metadata_sync` đọc bảng này rồi đẩy assertion vào DataHub. **Dự án dùng phương án dự phòng này**; action của GX không được cài.
 
 Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọc file ODCS v3.0–v3.2, nhưng mô hình hoá mỗi contract thành một dataset logic, và loại dataset này chỉ hiện trên giao diện khi bật cờ `LOGICAL_MODELS_ENABLED` (mặc định tắt, đang beta). API tạo data contract của DataHub chỉ có ở bản Cloud. Vì vậy ở bản Core, dự án chỉ đẩy **metadata lấy từ contract** (owner, mô tả, phân loại) và **kết quả kiểm tra**, không đẩy bản thân contract; khi nguồn `odcs` ổn định thì thêm sau.
 
@@ -690,7 +695,7 @@ Về DataHub: trang hỗ trợ của DataHub khuyến nghị tối thiểu 8 GB 
 Hệ quả: 32 GB còn phải chia cho Windows và WSL2, nên hệ thống **vừa đủ, không dư**. Ba cách giữ an toàn:
 
 1. Đặt `.wslconfig` giới hạn bộ nhớ WSL2 rõ ràng (ví dụ 26 GB) và đặt `requests`/`limits` cho mọi pod.
-2. Khi chạy backfill lớn trên IBM, hạ DataHub và Superset về 0 replica. Lineage của các job chạy lúc DataHub tắt sẽ không được ghi (plugin Spark gửi thẳng đến DataHub); chấp nhận điều này cho backfill, hoặc chạy lại `metadata_sync` để ít nhất có dataset và schema.
+2. Khi chạy backfill lớn trên IBM, hạ DataHub và Superset về 0 replica. Không mất gì cả: lineage được khai báo trong Git, không phải do job gửi, nên lần chạy `metadata_sync` kế tiếp sẽ cập nhật lại catalog. Tạm dừng DAG này khi DataHub tắt, nếu không lần chạy đó sẽ lỗi.
 3. Nếu vẫn thiếu, bỏ Superset trước (Grafana đọc `dq_result` và `rule_performance` qua Postgres xuất bản tổng hợp), rồi mới cân nhắc DataHub.
 
 ## 11. Chưa kiểm chứng

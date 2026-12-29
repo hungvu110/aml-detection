@@ -127,7 +127,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 | `model_train_submit` | Monthly or manual | Train, automatic gate, submit (document 07) |
 | `model_promote` | When a `VALIDATED` version appears | Sets the `champion` alias |
 | `access_sync` | (planned, never written) | Was to generate access config and check drift; the AML Access Console (document 14) and the charts in Git do it instead |
-| `metadata_sync` (new) | Daily | Pushes UC OSS metadata, owners and tags into DataHub (section 8) |
+| `metadata_sync` | Daily | Pushes tables, owners, classes, lineage, check results and glossary into DataHub (section 8.7) |
 
 `max_active_runs=1` is not only about saving RAM: day D's 30-day window needs partition D−1 to be finished, so days must run in order.
 
@@ -597,16 +597,16 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 
 ### 8.7 DataHub: where metadata comes from
 
-*Since 30 Dec 2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 without Kafka, sign-in through Keycloak for four groups. Still to be built: the DAG `metadata_sync`; until then the catalogue is empty and nobody has the rights of an administrator in it.*
+*Since 30 Dec 2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 without Kafka, sign-in through Keycloak for four groups. The DAG `metadata_sync` (`dags/aml_common/metadata_sync.py`) fills it every day through DataHub's REST API (OpenAPI v3), in one task with no Spark. Not built yet: Airflow runs and MLflow.*
 
 | Kind of metadata | Source | How |
 |---|---|---|
-| Datasets, schemas | UC OSS | The `metadata_sync` script calls the UC OSS REST API and pushes into DataHub with the Python SDK |
-| Owners, domain, descriptions, C0–C6 tags | ODCS contracts (`team`, `domain`, `description`, `classification`) + `policy.yaml` | The same script, reading the ODCS files from Git |
+| Datasets, schemas | UC OSS | `metadata_sync` reads the UC OSS REST API. A table that UC OSS no longer has is hidden in DataHub, not erased |
+| Owners, domain, descriptions, C0–C6 tags | ODCS contracts (`team`, `description`, `classification`) | The same DAG, reading the files from Git |
 | The contracts themselves | ODCS files | DataHub's `odcs` source, **only once** it leaves beta (section 8.8) |
-| Table and column lineage | Spark jobs | DataHub's Spark plugin (based on OpenLineage) in the Spark image |
-| Pipelines, tasks, runs | Airflow | DataHub's Airflow plugin |
-| Check results | GX | `DataHubValidationAction` for GX 1.x, or a script reading `dq_result` |
+| Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`). No column lineage |
+| Pipelines, tasks, runs | Airflow | Later: DataHub's Airflow plugin. Today a table only names the DAG that writes it |
+| Check results | `dq_result` | The newest result of each rule, with counts but without observed values (G13) |
 | Models | MLflow | DataHub's MLflow source (optional) |
 | Business terms | `governance/glossary.yaml` (24 terms) | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
 
@@ -621,9 +621,14 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 
 The producer is `svc-pipeline` everywhere. These fields are shown, they give no right; a test checks them (`governance/tests/test_metadata.py`).
 
-Why DataHub's built-in `unity-catalog` source is not used: according to DataHub's documentation, it is written for Databricks and its configuration needs the `workspace_url` and `warehouse_id` of a Databricks workspace, so it most likely does not work with UC OSS. I **have not tried it**; if it does work, drop the custom script. After moving to Databricks Free Edition, use that source.
+Why the project writes its own DAG instead of using DataHub's built-in ingestion (checked on 30 Dec 2026):
 
-The biggest risk in this module is **mismatched identifiers (URNs)**. The Spark plugin may name a table by its S3 path (`s3a://aml-lake/...`) while the metadata script names it `catalog.schema.table`. DataHub then shows two different datasets for the same table and lineage breaks. The first thing to do when building this module is to run one job, see which URN DataHub receives, and make the metadata script emit exactly that URN.
+- The `unity-catalog` source is written for Databricks: it uses the Databricks SDK and needs the `workspace_url` of a workspace. We **have not tried it** on UC OSS. After moving to Databricks Free Edition, use that source.
+- The `odcs` source is not stable yet (section 8.8).
+- The Delta Lake source reads the files of the tables, so its identity would need the right to read the data. `svc-metadata` must not have it (G15).
+- None of them knows `dq_result`, `governance/lineage.yaml` or the glossary, so a script would be needed anyway.
+
+The biggest risk in this module is **mismatched identifiers (URNs)**: two tools that name the same table differently create two datasets, and lineage breaks. That is why one program writes everything, with one name, `catalog.schema.table`. DataHub's Spark plugin may name a table by its S3 path (`s3a://aml-lake/...`); whoever adds it later must first check which URN DataHub receives from it.
 
 Additional negative tests for this module:
 
@@ -636,7 +641,7 @@ Additional negative tests for this module:
 
 ### 8.8 State of the GX–DataHub integration
 
-DataHub's documentation says the `acryl-datahub-gx-plugin` plugin has a separate `DataHubValidationAction` class for GX 1.x (`datahub_gx_plugin.action_v1`) and supports the Spark engine; but its note on Spark says Spark testing was done on GX 0.18. So the combination GX 1.x + Spark DataFrame + DataHub **may not work**. The fallback is already in the design: GX always writes `dq_result`, and `metadata_sync` reads that table and pushes assertions into DataHub with the SDK.
+DataHub's documentation says the `acryl-datahub-gx-plugin` plugin has a separate `DataHubValidationAction` class for GX 1.x (`datahub_gx_plugin.action_v1`) and supports the Spark engine; but its note on Spark says Spark testing was done on GX 0.18. So the combination GX 1.x + Spark DataFrame + DataHub **may not work**. The fallback is already in the design: GX always writes `dq_result`, and `metadata_sync` reads that table and pushes assertions into DataHub. **The project uses this fallback**; the GX action is not installed.
 
 On putting the contracts themselves into DataHub: DataHub has an `odcs` source that reads ODCS v3.0–v3.2 files, but it models each contract as a logical dataset, and these only appear in the UI when the `LOGICAL_MODELS_ENABLED` flag is on (off by default, in beta). DataHub's API for creating data contracts is only in the Cloud edition. So on DataHub Core the project only pushes **metadata taken from the contracts** (owners, descriptions, classification) and **check results**, not the contracts themselves; add them once the `odcs` source is stable.
 
@@ -690,7 +695,7 @@ On DataHub: DataHub's support page recommends at least 8 GB of RAM for Docker wh
 Consequence: the 32 GB also has to cover Windows and WSL2, so the system **just fits, with no headroom**. Three ways to stay safe:
 
 1. Set an explicit WSL2 memory limit in `.wslconfig` (for example 26 GB) and set `requests`/`limits` on every pod.
-2. When running a large IBM backfill, scale DataHub and Superset to 0 replicas. Lineage from jobs that run while DataHub is down is not recorded (the Spark plugin sends directly to DataHub); accept that for backfills, or re-run `metadata_sync` to at least get datasets and schemas.
+2. When running a large IBM backfill, scale DataHub and Superset to 0 replicas. Nothing is lost: lineage is declared in Git, not sent by the jobs, so the next run of `metadata_sync` brings the catalogue up to date. Pause that DAG while DataHub is down, or its run fails.
 3. If it is still not enough, drop Superset first (Grafana reads `dq_result` and `rule_performance` through aggregates exported to Postgres), and only then consider DataHub.
 
 ## 11. Not verified
