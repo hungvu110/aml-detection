@@ -5,6 +5,13 @@ name: features_account_daily_agg
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'Transactions totalled per account per day; the 7- and 30-day window features roll up from here instead of re-reading the transactions. Counterparties
     come from silver.account_edge_daily read as an OUT and an IN view (no stored account_counterparty_daily, decided on 23 Dec 2026). GRAIN: one account
@@ -16,6 +23,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C2
 schema:
 - name: account_daily_agg
   physicalName: account_daily_agg

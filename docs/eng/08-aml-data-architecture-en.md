@@ -608,7 +608,18 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 | Pipelines, tasks, runs | Airflow | DataHub's Airflow plugin |
 | Check results | GX | `DataHubValidationAction` for GX 1.x, or a script reading `dq_result` |
 | Models | MLflow | DataHub's MLflow source (optional) |
-| Business terms | Glossary YAML in Git | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
+| Business terms | `governance/glossary.yaml` (24 terms) | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
+
+**Owners and classes (approved on 30 Dec 2026).** Each contract names its owner and its producer in `team`, and the class of the table in `customProperties.classification`:
+
+| Tables | Owner | Class of the table |
+|---|---|---|
+| Bronze | `grp_admin` | C5: sealed whole, because labels are mixed into it |
+| Silver, features | `grp_admin` | C2; the name columns of `account_ext` are C3 |
+| `aml_labels.*` | `grp_validator`: independent, and may read every label, which `grp_admin` may not | C5 |
+| `dq_result` | `grp_admin` | C6 |
+
+The producer is `svc-pipeline` everywhere. These fields are shown, they give no right; a test checks them (`governance/tests/test_metadata.py`).
 
 Why DataHub's built-in `unity-catalog` source is not used: according to DataHub's documentation, it is written for Databricks and its configuration needs the `workspace_url` and `warehouse_id` of a Databricks workspace, so it most likely does not work with UC OSS. I **have not tried it**; if it does work, drop the custom script. After moving to Databricks Free Edition, use that source.
 

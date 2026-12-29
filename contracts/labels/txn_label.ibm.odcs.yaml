@@ -5,6 +5,13 @@ name: ibm_txn_label
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_validator
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'The raw transaction-level label. Only the UC5 simulator and UC6 may read this schema. GRAIN: one transaction and its label'
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_labels
 - property: kind
   value: label
+- property: classification
+  value: C5
 schema:
 - name: txn_label
   physicalName: txn_label

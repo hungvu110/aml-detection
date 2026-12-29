@@ -608,7 +608,18 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 | Pipeline, task, lần chạy | Airflow | Plugin Airflow của DataHub |
 | Kết quả kiểm tra | GX | `DataHubValidationAction` cho GX 1.x, hoặc script đọc `dq_result` |
 | Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
-| Thuật ngữ nghiệp vụ | Glossary YAML trong Git | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
+| Thuật ngữ nghiệp vụ | `governance/glossary.yaml` (24 thuật ngữ) | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
+
+**Chủ sở hữu và mức phân loại (duyệt ngày 30/12/2026).** Mỗi contract ghi chủ sở hữu và bên ghi dữ liệu trong `team`, và mức phân loại của bảng trong `customProperties.classification`:
+
+| Bảng | Chủ sở hữu | Mức của bảng |
+|---|---|---|
+| Bronze | `grp_admin` | C5: niêm phong cả bảng, vì có nhãn lẫn vào |
+| Silver, features | `grp_admin` | C2; các cột tên của `account_ext` là C3 |
+| `aml_labels.*` | `grp_validator`: độc lập, và được đọc mọi nhãn, điều mà `grp_admin` không được | C5 |
+| `dq_result` | `grp_admin` | C6 |
+
+Bên ghi dữ liệu luôn là `svc-pipeline`. Các trường này chỉ để hiển thị, không cấp quyền; một test kiểm tra chúng (`governance/tests/test_metadata.py`).
 
 Vì sao không dùng nguồn `unity-catalog` có sẵn của DataHub: theo tài liệu của DataHub, nguồn này được viết cho Databricks và cấu hình cần `workspace_url` và `warehouse_id` của một workspace Databricks, nên nhiều khả năng không chạy với UC OSS. Tôi **chưa thử**; nếu nó chạy được thì bỏ script tự viết. Khi chuyển lên Databricks Free Edition thì dùng chính nguồn này.
 

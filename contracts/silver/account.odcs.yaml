@@ -5,6 +5,13 @@ name: silver_account
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account'
 customProperties:
@@ -14,6 +21,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C2
 schema:
 - name: account
   physicalName: account

@@ -5,6 +5,13 @@ name: amlgentex_laundering_pattern
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_validator
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'Case-level ground truth, used to measure the recall of UC4. GRAIN: one account inside one laundering case'
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_labels
 - property: kind
   value: label
+- property: classification
+  value: C5
 schema:
 - name: laundering_pattern
   physicalName: laundering_pattern

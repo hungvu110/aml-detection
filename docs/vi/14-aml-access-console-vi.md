@@ -351,7 +351,7 @@ Hiện Rego chỉ cho phép: một quyền tồn tại khi có grant cấp nó. 
 
 ### 16.3 Policy theo phân loại (phase 5, đã xây 28/12/2026)
 
-Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên bảng mới được bảo vệ ngay khi được gắn tag. Ở đây tag đã có sẵn: data contract ODCS gán cho cột mức phân loại của tài liệu 06 (C0 tới C6), và đánh dấu bảng nhãn bằng `kind: label`.
+Policy theo tag của Ranger nêu tên một tag thay vì một bảng, nên bảng mới được bảo vệ ngay khi được gắn tag. Ở đây tag đã có sẵn: data contract ODCS gán cho mỗi bảng mức phân loại của tài liệu 06 (C0 tới C6), và gán cho cột khi cột khác mức với bảng.
 
 Kế hoạch ban đầu là đưa các tag vào bundle và viết policy theo tag trong console. Nó được thay bằng cách nhỏ hơn nhưng bảo vệ như nhau, không thêm màn hình và không thêm root nào vào bundle: **deny cố định trong Git, và một cổng kiểm CI gắn chúng với contract**.
 

@@ -5,6 +5,13 @@ name: silver_account_edge_daily
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'Transfers between each pair of accounts totalled per day; the input for the graph algorithms. A transfer from an account to itself
     (IBM Reinvestment) is kept, one with an end outside the system (an AMLGentex outside party) has no edge. GRAIN: one pair of accounts on one
@@ -16,6 +23,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C2
 schema:
 - name: account_edge_daily
   physicalName: account_edge_daily

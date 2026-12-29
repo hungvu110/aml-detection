@@ -5,6 +5,13 @@ name: ibm_account_label_daily
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_validator
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'The label at the grain the account-day model needs. Only the days on which the account took part in a labelled transaction (as sender
     or receiver) have a row, so a day without a row is a day without a label. GRAIN: one account on one day'
@@ -14,6 +21,8 @@ customProperties:
   - aml_labels
 - property: kind
   value: label
+- property: classification
+  value: C5
 schema:
 - name: account_label_daily
   physicalName: account_label_daily

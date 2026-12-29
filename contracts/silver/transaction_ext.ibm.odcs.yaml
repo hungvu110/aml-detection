@@ -5,6 +5,13 @@ name: silver_transaction_ext
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'EXTENSION TABLE, IBM only. Currency-exchange columns. GRAIN: one transaction (1-1 with transaction)'
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: extension
+- property: classification
+  value: C2
 schema:
 - name: transaction_ext
   physicalName: transaction_ext

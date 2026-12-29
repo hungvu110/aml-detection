@@ -1,7 +1,7 @@
 """How many files one write of a table makes (doc 08 s3.4).
 
 Spark writes one file for each partition of the frame, and a frame that a job persisted keeps Spark's 200 partitions (adaptive execution does not merge
-them). So a writer sets the count itself: one file for each ROWS_PER_FILE rows, at most MAX_FILES (the jobs run on 2 executors of 2 cores).
+them). So a writer sets the count itself: one file for each ROWS_PER_FILE rows, at most MAX_FILES (the jobs run on 1 or 2 executors of 2 cores).
 """
 import math
 
