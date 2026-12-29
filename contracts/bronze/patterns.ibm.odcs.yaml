@@ -5,6 +5,13 @@ name: bronze_patterns
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: "The laundering cases of the IBM data, one row for each transaction of a case. The whole table is labels, so bronze is sealed."
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C5
 schema:
 - name: patterns
   physicalName: patterns

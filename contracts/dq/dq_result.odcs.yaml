@@ -5,6 +5,13 @@ name: dq_result
 version: 1.1.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: "One check on one table in one run: what the quality gate of a job found (doc 08 s8.6). The source of the quality dashboard and of the assertions pushed into DataHub."
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_analysis
 - property: kind
   value: core
+- property: classification
+  value: C6
 # 1.1.0 (23 Dec 2026): no partition. Every run writes a few rows, so a partition by day held about 22 files of 5 KB and the table had 9 123 files
 # for 62 MiB. Unpartitioned, auto compaction merges the small files after a write (once there are 50) and OPTIMIZE can make it one file. The
 # Delta log keeps 7 days, as VACUUM does (it had 3 210 objects, 251 MiB).

@@ -20,5 +20,7 @@ jobs:
       - name: Tests of the generator
         # the other tests of governance/ need Java and Great Expectations: the workflow gen-tests runs them with pytest
         run: uv run --with pyyaml python -m unittest discover -s governance/tests -p 'test_ddl.py'
+      - name: Owners, classes and glossary (what the catalogue shows, doc 08 s8.7)
+        run: uv run --with pyyaml python -m unittest discover -s governance/tests -p 'test_metadata.py'
       - name: The committed definitions match the contracts
         run: uv run --with pyyaml python governance/ddl.py --check

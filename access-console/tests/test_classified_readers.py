@@ -47,21 +47,21 @@ def allowed_readers(levels: set[str], schema: str, groups: dict) -> set[str]:
     return set.intersection(*(by_level[level] for level in levels))
 
 
-def label_tables():
+def classified_tables():
+    """(level, catalog, schema, table) of every table, from the class its contract gives the whole table."""
     for path in sorted((REPO / "contracts").glob("*/*.odcs.yaml")):
         contract = yaml.safe_load(path.read_text())
         properties = {p["property"]: p["value"] for p in contract["customProperties"]}
-        if properties.get("kind") == "label":
-            for table in contract["schema"]:
-                for catalog in properties["catalogs"]:
-                    yield "C5", catalog, contract["id"].split(".")[0], table["physicalName"]
+        for table in contract["schema"]:
+            for catalog in properties["catalogs"]:
+                yield properties["classification"], catalog, contract["id"].split(".")[0], table["physicalName"]
 
 
 def sealed_tables() -> dict[tuple[str, str, str], set[str]]:
-    """(catalog, schema, table) -> its sealed levels: those of its columns, and C5 for every table of the kind `label`
-    (doc 06 s3 seals the catalog aml_labels whole, so its contracts mark the table and not the columns)."""
+    """(catalog, schema, table) -> its sealed levels: that of the table (doc 06 s3 seals bronze and the labels whole) and those of its
+    columns."""
     levels: dict[tuple[str, str, str], set[str]] = {}
-    for level, *place in [*(c[:4] for c in _test_review.contract_columns()), *label_tables()]:
+    for level, *place in [*(c[:4] for c in _test_review.contract_columns()), *classified_tables()]:
         if level in SEALED_LEVELS:
             levels.setdefault(tuple(place), set()).add(level)
     return levels

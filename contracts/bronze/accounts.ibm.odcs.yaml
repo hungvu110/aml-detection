@@ -5,6 +5,13 @@ name: bronze_accounts
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: "Raw accounts of the IBM data, as received, one row for each account of each variant. Each variant is a separate universe."
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C5
 schema:
 - name: accounts
   physicalName: accounts

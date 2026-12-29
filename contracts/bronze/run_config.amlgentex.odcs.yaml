@@ -5,6 +5,13 @@ name: bronze_run_config
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: "One generation run of AMLGentex (one shard): the seed, the length and the code version that made the data."
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_amlgentex
 - property: kind
   value: core
+- property: classification
+  value: C5
 schema:
 - name: run_config
   physicalName: run_config

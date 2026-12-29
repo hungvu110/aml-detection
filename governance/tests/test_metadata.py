@@ -1,0 +1,73 @@
+"""What the contracts and the glossary must say for the catalogue (doc 08 s8.7): an owner, a producer and a class for every table, and
+the business terms of document 02. Standard library and PyYAML only, as test_ddl.py: the workflow `contracts` runs it."""
+import json
+import re
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+LEVELS = {f"C{n}" for n in range(7)}             # doc 06 s3
+# folder of contracts/ -> (owner, class of the table), as the owner of the project approved them on 30 Dec 2026
+EXPECTED = {"bronze": ("grp_admin", "C5"), "silver": ("grp_admin", "C2"), "features": ("grp_admin", "C2"),
+            "dq": ("grp_admin", "C6"), "labels": ("grp_validator", "C5")}
+
+
+def contracts():
+    for path in sorted((ROOT / "contracts").glob("*/*.odcs.yaml")):
+        contract = yaml.safe_load(path.read_text())
+        yield path, contract, {p["property"]: p["value"] for p in contract["customProperties"]}
+
+
+def terms_of_document_02() -> set[str]:
+    text = next((ROOT / "docs/eng").glob("02-*.md")).read_text()
+    section = text[text.index("## Terminology"):text.index("## Metrics and formulas")]
+    rows = [line.split("|")[1].strip() for line in section.splitlines() if line.startswith("|")]
+    return {row for row in rows if row not in ("Term", "") and not row.startswith("-")}
+
+
+class ContractsTest(unittest.TestCase):
+    def test_every_table_has_one_owner_and_one_producer(self):
+        for path, contract, _ in contracts():
+            with self.subTest(path.name):
+                roles = sorted((m["role"], m["username"]) for m in contract["team"]["members"])
+                self.assertEqual(roles, [("owner", EXPECTED[path.parent.name][0]), ("producer", "svc-pipeline")])
+
+    def test_every_table_has_the_class_of_document_06(self):
+        for path, _, properties in contracts():
+            with self.subTest(path.name):
+                self.assertEqual(properties["classification"], EXPECTED[path.parent.name][1])
+
+    def test_a_class_of_a_column_is_a_level_and_a_label_table_is_sealed(self):
+        for path, contract, properties in contracts():
+            with self.subTest(path.name):
+                columns = {c["classification"] for t in contract["schema"] for c in t["properties"] if "classification" in c}
+                self.assertLessEqual(columns, LEVELS)
+                if properties["kind"] == "label":
+                    self.assertEqual(properties["classification"], "C5")
+
+    def test_the_owners_are_groups_of_keycloak(self):
+        realm = json.loads((ROOT / "deploy/helm/keycloak/files/aml-realm.json").read_text())
+        self.assertLessEqual({owner for owner, _ in EXPECTED.values()}, {g["name"] for g in realm["groups"]})
+
+
+class GlossaryTest(unittest.TestCase):
+    def setUp(self):
+        self.groups = yaml.safe_load((ROOT / "governance/glossary.yaml").read_text())["groups"]
+        self.terms = [term for group in self.groups for term in group["terms"]]
+
+    def test_the_terms_are_those_of_document_02(self):
+        self.assertEqual({t["name"] for t in self.terms}, terms_of_document_02())
+
+    def test_every_id_is_unique_and_stable_text_and_every_term_is_defined(self):
+        ids = [x["id"] for x in [*self.groups, *self.terms]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for entry in [*self.groups, *self.terms]:
+            with self.subTest(entry["id"]):
+                self.assertRegex(entry["id"], re.compile(r"^[a-z][a-z0-9-]+$"))
+                self.assertTrue(entry["definition"].strip().endswith("."))
+
+
+if __name__ == "__main__":
+    unittest.main()

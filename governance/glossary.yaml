@@ -1,0 +1,96 @@
+# The business terms of the platform for DataHub (doc 08 s8.7): the tables "Terminology" of document 02, which explains each with an example.
+# A test (governance/tests/test_metadata.py) keeps the two lists equal. An `id` never changes: links to a term in DataHub hold it.
+groups:
+- id: customers-and-screening
+  name: Customers and screening
+  definition: Who the customer is, how risky, and whether they are on a list.
+  terms:
+  - id: know-your-customer
+    name: Know Your Customer
+    abbreviation: KYC
+    definition: Collecting and verifying a customer's identity, occupation and source of funds when the account is opened.
+  - id: customer-enhanced-due-diligence
+    name: Customer / Enhanced Due Diligence
+    abbreviation: CDD / EDD
+    definition: CDD is the ordinary level of checking. EDD is the enhanced version, for high-risk customers.
+  - id: customer-risk-rating
+    name: Customer Risk Rating
+    abbreviation: CRR
+    definition: A score or band (low, medium, high) that decides how closely a customer is watched.
+  - id: politically-exposed-person
+    name: Politically Exposed Person
+    abbreviation: PEP
+    definition: Someone holding a prominent public office, and their close relatives. Not prohibited, but requires EDD.
+  - id: sanctions-list
+    name: Sanctions list
+    definition: A list of people and organisations that may not be transacted with (UN, US, EU and others).
+  - id: high-risk-jurisdiction
+    name: High-risk jurisdiction
+    definition: A country with a weak anti-money-laundering regime, usually taken from the FATF black and grey lists.
+  - id: fuzzy-name-matching
+    name: Fuzzy name matching
+    definition: Comparing names approximately, to catch different spellings of the same person.
+- id: typologies
+  name: Suspicious behaviour (typologies)
+  definition: Known patterns of laundering behaviour.
+  terms:
+  - id: typology
+    name: Typology
+    definition: A known pattern of laundering behaviour. Each rule or graph pattern targets one or a few typologies.
+  - id: structuring
+    name: Structuring (smurfing)
+    definition: Splitting a transaction so each part stays below the reporting threshold.
+  - id: fan-out
+    name: Fan-out
+    definition: One account transferring to many accounts in a short period.
+  - id: fan-in
+    name: Fan-in
+    definition: Many accounts transferring into one account.
+  - id: scatter-gather
+    name: Scatter-gather
+    definition: 'Fan-out then fan-in: money disperses, then regroups at a different destination.'
+  - id: pass-through
+    name: Pass-through (rapid movement)
+    definition: Money arrives and almost all of it leaves shortly after, leaving a balance near zero.
+  - id: cycle
+    name: Cycle (round-tripping)
+    definition: Money passes through a chain of accounts and returns to its origin.
+  - id: money-mule
+    name: Money mule
+    definition: An account used only to pass money along for someone else.
+- id: alert-handling
+  name: Alert handling
+  definition: From a rule that matches to a report to the authorities.
+  terms:
+  - id: transaction-monitoring
+    name: Transaction Monitoring
+    abbreviation: TM
+    definition: Running rules and models over transactions to find suspicious signals, usually as a daily batch.
+  - id: rule-scenario
+    name: Rule / scenario
+    definition: A specific condition with a threshold and a time window.
+  - id: alert
+    name: Alert
+    definition: The record created when a rule matches. One customer may have several.
+  - id: case
+    name: Case
+    definition: A group of related alerts, investigated together.
+  - id: false-positive
+    name: False positive
+    abbreviation: FP
+    definition: An alert raised on a legitimate transaction.
+  - id: false-negative
+    name: False negative
+    abbreviation: FN
+    definition: A laundering transaction that was not caught.
+  - id: suspicious-transaction-activity-report
+    name: Suspicious Transaction / Activity Report
+    abbreviation: STR / SAR
+    definition: The report filed with the authorities when an investigation confirms suspicion. In Vietnam it goes to the State Bank's AML unit.
+  - id: above-below-the-line-testing
+    name: Above / Below The Line testing
+    abbreviation: ATL / BTL
+    definition: Trying a higher or lower threshold to see how many true cases are gained or lost.
+  - id: label
+    name: Label
+    definition: The verdict on whether an alert was right or wrong. A synthetic dataset carries one per transaction.

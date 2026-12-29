@@ -5,6 +5,13 @@ name: ibm_screening_truth
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_validator
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'Answer key for UC2: every account whose customer carries a planted sanctions-list name (for IBM the planting is by entity, so every
     account of a planted entity has a row). GRAIN: one account with a planted sanctions name'
@@ -14,6 +21,8 @@ customProperties:
   - aml_labels
 - property: kind
   value: label
+- property: classification
+  value: C5
 schema:
 - name: screening_truth
   physicalName: screening_truth

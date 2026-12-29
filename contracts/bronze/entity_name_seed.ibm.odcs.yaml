@@ -5,6 +5,13 @@ name: bronze_entity_name_seed
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: "One IBM entity whose name was replaced by a name planted from a sanctions list (UC2 answers), so bronze is sealed."
 customProperties:
@@ -13,6 +20,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: core
+- property: classification
+  value: C5
 schema:
 - name: entity_name_seed
   physicalName: entity_name_seed

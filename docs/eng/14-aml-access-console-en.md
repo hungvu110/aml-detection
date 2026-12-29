@@ -351,7 +351,7 @@ Today the Rego only allows: a right exists when a grant gives it. Ranger also ha
 
 ### 16.3 Policies by classification (phase 5, built 28 Dec 2026)
 
-Ranger's tag-based policies name a tag, not a table, so that a new table is covered as soon as it is tagged. Here the tags already exist: the ODCS contracts give a column its classification of document 06 (C0 to C6), and mark a label table with `kind: label`.
+Ranger's tag-based policies name a tag, not a table, so that a new table is covered as soon as it is tagged. Here the tags already exist: the ODCS contracts give every table its classification of document 06 (C0 to C6), and a column where it differs from its table.
 
 The first plan was to serve the tags in the bundle and to write tag policies in the console. It was replaced by something smaller that gives the same protection, with no new screen and no new bundle root: **fixed denies in Git, and a CI gate that ties them to the contracts**.
 

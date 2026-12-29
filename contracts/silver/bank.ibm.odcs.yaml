@@ -5,6 +5,13 @@ name: silver_bank
 version: 1.0.0
 status: active
 domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
 description:
   purpose: 'IBM only. The bank dimension read from the accounts file: 122,333 banks in HI-Large under 80,180 distinct names, so a name does not
     identify a bank. GRAIN: one bank'
@@ -14,6 +21,8 @@ customProperties:
   - aml_ibm
 - property: kind
   value: extension
+- property: classification
+  value: C2
 schema:
 - name: bank
   physicalName: bank
