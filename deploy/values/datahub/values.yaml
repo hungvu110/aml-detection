@@ -1,0 +1,66 @@
+# Values of deploy/helm/datahub: the official chart datahub 1.1.16 (DataHub 1.10.0) and what this project adds (doc 08 s8).
+# No Kafka: DataHub 1.7 and later can keep its message queue in PostgreSQL (pgQueue). The chart has no value for it, so the settings are
+# the environment variables below. The database and the search engine are the application datahub-store.
+
+datahub:
+  datahub-gms:
+    resources:
+      requests: { cpu: 100m, memory: 1536Mi }
+      limits: { cpu: "2", memory: 2Gi }
+    service: { type: ClusterIP }                               # the chart asks for a LoadBalancer
+    extraEnvs:
+      - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
+      - { name: DATAHUB_PGQUEUE_ENABLED, value: "true" }
+      - { name: SKIP_KAFKA_CHECK, value: "true" }
+      - { name: JAVA_OPTS, value: "-Xms512m -Xmx1g -XX:+UseSerialGC -Dhazelcast.wait.seconds.before.join=0" }
+      - { name: DATAHUB_TELEMETRY_ENABLED, value: "false" }      # no usage statistics sent to DataHub
+
+  datahub-frontend:
+    resources:
+      requests: { cpu: 50m, memory: 512Mi }
+      limits: { cpu: "1", memory: 1Gi }
+    service: { type: ClusterIP }
+    existingGmsSecret: { name: datahub-auth-secrets, key: frontend_secret }
+    authCookies: { sameSite: LAX, secure: "true" }
+    extraEnvs:
+      - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
+      - { name: AUTH_JAAS_ENABLED, value: "false" }              # the built-in user datahub/datahub; people sign in through Keycloak
+      - { name: JAVA_OPTS, value: "-Xms128m -Xmx384m -XX:+UseSerialGC -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dlogback.configurationFile=datahub-frontend/conf/logback.xml -Dlogback.debug=false -Dpidfile.path=/dev/null" }
+
+  # Not needed: actions run ingestion started from the UI; the AI service is the MCP server.
+  acryl-datahub-actions: { enabled: false }
+  datahub-ai-service: { enabled: false }
+
+  datahubSystemUpdate:
+    extraEnvs:
+      - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
+      - { name: DATAHUB_PGQUEUE_ENABLED, value: "true" }
+      - { name: DATAHUB_TELEMETRY_ENABLED, value: "false" }
+
+global:
+  datahub_analytics_enabled: false
+  elasticsearch:
+    host: datahub-opensearch
+    entityIndex: { mode: v3 }        # a new installation starts on Search V3, the default of DataHub 1.10
+  sql:
+    datasource:
+      host: datahub-postgres:5432
+      hostForpostgresqlClient: datahub-postgres
+      port: "5432"
+      url: jdbc:postgresql://datahub-postgres:5432/datahub
+      driver: org.postgresql.Driver
+      database: datahub
+      username: datahub
+      password: { secretRef: datahub-db, secretKey: password }
+  datahub:
+    gms: { nodePort: "" }
+    managed_ingestion: { enabled: false }     # metadata comes from the DAG metadata_sync only, no recipe typed in the UI
+    ai: { enabled: false, mcpServer: { enabled: false } }
+    # The chart would make new random secrets at every render of Argo CD; deploy/helm/platform-secrets makes them once.
+    encryptionKey:
+      secretRef: datahub-encryption-secrets
+      secretKey: encryption_key_secret
+      provisionSecret: { enabled: false, autoGenerate: false }
+    metadata_service_authentication:
+      enabled: true
+      provisionSecrets: { enabled: false, autoGenerate: false }
