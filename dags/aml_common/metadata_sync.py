@@ -7,6 +7,7 @@ catalogue. The functions that build aspects are pure; the classes at the end tal
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,6 +38,10 @@ FIELD_TYPES = {"string": "StringType", "int": "NumberType", "bigint": "NumberTyp
                "date": "DateType", "timestamp": "TimeType"}
 QUALITY_COLUMNS = ["table_name", "rule_id", "contract_id", "contract_version", "check_type", "level", "success", "unexpected_count", "published",
                    "business_date", "run_id", "checked_at"]          # not observed_value nor expected: they can hold values of the data
+
+
+MAX_HIDDEN = 5          # more tables gone at once than this is an outage or a half-built catalogue, not a clean-up
+LOAD_NAME = re.compile(r":([A-Za-z]\w*)$")          # `<DAG run>:<load>`, see landing.static_run_id; a run id without it ends with a time, `...+00:00`
 
 
 class SyncError(RuntimeError):
@@ -191,44 +196,68 @@ def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineag
     return {"dataset": found}
 
 
-def latest_checks(rows: list[dict]) -> list[dict]:
-    """The newest result of each rule of each table."""
-    newest: dict[tuple, dict] = {}
+def rule_states(rows: list[dict]) -> list[dict]:
+    """One entry for each rule of each table: {"row", "loads", "failed", "checked_at"}.
+
+    A table is loaded in parts (a day, a variant of IBM), and each part passes or fails by itself. The newest result of each part counts, and
+    the rule is red while one part is: a part that passes later says nothing about the one that failed. `row` is the newest failure, or the
+    newest result when all passed. A rule that the newest run of its table does not know is left out: the contract dropped it."""
+    newest_run: dict[str, dict] = {}
     for row in rows:
-        key = (row["table_name"], row["contract_id"], row["rule_id"])
-        if key not in newest or row["checked_at"] > newest[key]["checked_at"]:
-            newest[key] = row
-    return [newest[key] for key in sorted(newest)]
+        if row["table_name"] not in newest_run or row["checked_at"] > newest_run[row["table_name"]]["checked_at"]:
+            newest_run[row["table_name"]] = row
+    current = {(r["table_name"], r["contract_id"], r["rule_id"]) for r in rows if r["run_id"] == newest_run[r["table_name"]]["run_id"]
+               and r["business_date"] == newest_run[r["table_name"]]["business_date"]}
+    parts: dict[tuple, dict[tuple, dict]] = {}
+    for row in rows:
+        rule = (row["table_name"], row["contract_id"], row["rule_id"])
+        if rule not in current:
+            continue
+        load = LOAD_NAME.search(row["run_id"])
+        part = (row["business_date"], load[1] if load else "")
+        known = parts.setdefault(rule, {})
+        if part not in known or row["checked_at"] > known[part]["checked_at"]:
+            known[part] = row
+    states = []
+    for rule in sorted(parts):
+        results = sorted(parts[rule].values(), key=lambda r: r["checked_at"])
+        failed = [r for r in results if not r["success"]]
+        states.append({"row": (failed or results)[-1], "loads": len(results), "failed": len(failed), "checked_at": results[-1]["checked_at"]})
+    return states
 
 
 def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
-    """One assertion for each rule, with its newest result. Rows of a table that is not in the catalogue are left out."""
+    """One assertion for each rule, with its state. Rows of a table that is not in the catalogue are left out."""
     found = []
-    for row in latest_checks(rows):
-        if row["table_name"] not in known:
-            continue
-        table = dataset_urn(row["table_name"])
+    for state in rule_states([r for r in rows if r["table_name"] in known]):
+        row, table = state["row"], dataset_urn(state["row"]["table_name"])
         urn = "urn:li:assertion:" + hashlib.md5(f"{row['table_name']}|{row['contract_id']}|{row['rule_id']}".encode()).hexdigest()  # noqa: S324
         details = {"level": str(row["level"]), "business_date": str(row["business_date"]), "published": str(row["published"]).lower(),
-                   "contract_version": str(row["contract_version"])}
-        result = {"type": "SUCCESS" if row["success"] else "FAILURE", "nativeResults": details}
+                   "contract_version": str(row["contract_version"]), "loads": str(state["loads"]), "loads_failed": str(state["failed"])}
+        result = {"type": "FAILURE" if state["failed"] else "SUCCESS", "nativeResults": details}
         if row["unexpected_count"] is not None:
             result["unexpectedCount"] = int(row["unexpected_count"])
         found.append(_entity(
             urn, assertionInfo={"type": "CUSTOM", "description": f"{row['rule_id']} ({row['check_type']}, {str(row['level']).lower()})",
                                 "customAssertion": {"type": str(row["check_type"]), "entity": table}, "source": {"type": "EXTERNAL"},
                                 "customProperties": {"rule_id": row["rule_id"], "contract": row["contract_id"]}},
-            dataPlatformInstance={"platform": QUALITY_PLATFORM},
-            assertionRunEvent={"timestampMillis": int(row["checked_at"].timestamp() * 1000), "runId": row["run_id"], "asserteeUrn": table,
+            dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False},
+            assertionRunEvent={"timestampMillis": int(state["checked_at"].timestamp() * 1000), "runId": row["run_id"], "asserteeUrn": table,
                                "assertionUrn": urn, "status": "COMPLETE", "result": result}))
     return {"assertion": found}
 
 
-def gone(existing: list[str], tables: dict[str, dict]) -> dict[str, list[dict]]:
-    """The tables of our platform that DataHub still shows and Unity Catalog no longer has: hidden, not erased."""
-    kept = {dataset_urn(name) for name in tables}
-    ours = [urn for urn in existing if urn.startswith(f"urn:li:dataset:({PLATFORM},")]
-    return {"dataset": [_entity(urn, status={"removed": True}) for urn in sorted(set(ours) - kept)]}
+def gone(shown_datasets: dict[str, dict], shown_assertions: dict[str, dict], tables: dict[str, dict], checks: list[dict]) -> dict[str, list[dict]]:
+    """What DataHub still shows of ours and no longer exists: hidden, not erased. What others made there is left alone."""
+    ours = {urn for urn in shown_datasets if urn.startswith(f"urn:li:dataset:({PLATFORM},")}
+    old_tables = sorted(ours - {dataset_urn(name) for name in tables})
+    if len(old_tables) > MAX_HIDDEN:
+        raise SyncError(f"{len(old_tables)} tables that DataHub shows are not in Unity Catalog (more than {MAX_HIDDEN}): nothing is hidden, "
+                        "look at Unity Catalog first")
+    rules = {urn for urn, instance in shown_assertions.items() if instance.get("platform") == QUALITY_PLATFORM}
+    old_rules = sorted(rules - {a["urn"] for a in checks}) if checks else []          # no result at all: an empty table, not dropped rules
+    return {"dataset": [_entity(urn, status={"removed": True}) for urn in old_tables],
+            "assertion": [_entity(urn, status={"removed": True}) for urn in old_rules]}
 
 
 # --- the servers (in the task pod of the identity svc-metadata) ---------------------------------------------------------------------
@@ -255,16 +284,17 @@ class DataHub:
                 self._call("POST", f"/openapi/v3/entity/{entity}?async=false&createIfNotExists=false", items[start:start + self.BATCH])
         return sum(len(items) for items in entities.values())
 
-    def datasets(self) -> list[str]:
-        """Every dataset DataHub shows, page by page."""
-        urns, scroll = [], ""
+    def existing(self, entity: str, aspect: str) -> dict[str, dict]:
+        """Every entity of a kind that DataHub shows, with the value of one aspect ({} when it has none), page by page."""
+        found, scroll = {}, ""
         while True:
-            query = {"count": 500, "query": "*", "aspects": "status", **({"scrollId": scroll} if scroll else {})}
-            page = self._call("GET", "/openapi/v3/entity/dataset?" + urllib.parse.urlencode(query))
-            urns += [e["urn"] for e in page.get("entities", []) if not (e.get("status") or {}).get("value", {}).get("removed")]
+            query = {"count": 500, "query": "*", "aspects": sorted({"status", aspect}), **({"scrollId": scroll} if scroll else {})}
+            page = self._call("GET", f"/openapi/v3/entity/{entity}?" + urllib.parse.urlencode(query, doseq=True))
+            found.update({e["urn"]: (e.get(aspect) or {}).get("value", {}) for e in page.get("entities", [])
+                          if not (e.get("status") or {}).get("value", {}).get("removed")})
             scroll = page.get("scrollId")
             if not scroll or not page.get("entities"):
-                return urns
+                return found
 
 
 def read_checks(location: str, options: dict) -> list[dict]:
@@ -282,11 +312,13 @@ def sync(catalog, datahub, checks, now_ms: int, root: Path = REPO, tables: list[
     found = {name: table for name in names if (table := catalog.get(name)) is not None}
     if not found:
         raise SyncError("Unity Catalog shows none of the tables of the contracts: nothing is written, or every table would be hidden")
+    checked = check_entities(checks(), set(found))
     steps = [("shared", shared_entities(contracts)), ("glossary", glossary_entities(load_glossary(root))),
              ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms)),
-             ("checks", check_entities(checks(), set(found)))]
+             ("checks", checked)]
     counts = {name: datahub.write(entities) for name, entities in steps}
-    counts["hidden"] = datahub.write(gone(datahub.datasets(), found))
+    counts["hidden"] = datahub.write(gone(datahub.existing("dataset", "status"), datahub.existing("assertion", "dataPlatformInstance"),
+                                         found, checked["assertion"]))
     counts["missing"] = len(names) - len(found)
     return counts
 

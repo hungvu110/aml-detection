@@ -31,11 +31,12 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
 | Descriptions, owner (business) and producer (technical), class C0 to C6 as a tag, contract and version | `contracts/` |
 | Lineage from table to table | `governance/lineage.yaml`; `processing/tests/test_lineage.py` compares it with the code of the jobs |
 | Glossary | `governance/glossary.yaml` |
-| The newest result of every quality rule | `aml_analysis.dq.dq_result`, without the values a check has seen (test G13) |
+| The state of every quality rule: red while the newest result of one load (a day, a variant) is a failure | `aml_analysis.dq.dq_result`, without the values a check has seen (test G13) |
 
 - **Git is the source.** Owners, tags, descriptions and lineage of a table are written again each day: a change made in the UI is lost the next
   day, make it in the contract. What the UI adds beside them stays (documentation of its own, links, terms on a column).
-- A table that Unity Catalog no longer has is hidden, not erased.
+- A table that Unity Catalog no longer has, or a rule its contract dropped, is hidden, not erased. More than 5 tables gone at once fails the task and
+  hides nothing: look at Unity Catalog first. A term taken out of the glossary stays in DataHub; delete it there.
 - It signs in to DataHub with the system key (`datahub-auth-secrets`), which can do everything **in DataHub**, and nothing on the data.
 - DataHub's own ingestion is not used: its Unity Catalog source is built on the library of Databricks, its ODCS source is alpha and shows a
   contract as an object of its own, and its Delta source reads the files of every table, which `svc-metadata` may not.

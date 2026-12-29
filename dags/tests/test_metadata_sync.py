@@ -3,6 +3,7 @@ The same aspects were written to and read back from a real DataHub 1.10.0 on 30 
 import copy
 import datetime as dt
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -27,8 +28,8 @@ class FakeCatalog:
 
 
 class FakeDataHub:
-    def __init__(self, existing=()):
-        self.existing, self.written = list(existing), {}
+    def __init__(self, datasets=(), assertions=()):
+        self.shown, self.written = {"dataset": {urn: {} for urn in datasets}, "assertion": dict(assertions)}, {}
 
     def write(self, entities):
         for entity, items in entities.items():
@@ -36,8 +37,8 @@ class FakeDataHub:
                 self.written.setdefault(entity, {})[item["urn"]] = {k: v["value"] for k, v in item.items() if k != "urn"}
         return sum(len(items) for items in entities.values())
 
-    def datasets(self):
-        return self.existing
+    def existing(self, entity, aspect):
+        return self.shown.get(entity, {})
 
 
 def check(**changes):
@@ -97,6 +98,52 @@ class MetadataSyncTest(unittest.TestCase):
         _, written = run([check(), old, check(table_name="aml_ibm.gold.nothing")])
         [assertion] = written["assertion"].values()
         self.assertEqual((assertion["assertionRunEvent"]["runId"], assertion["assertionRunEvent"]["result"]["type"]), ("r1", "SUCCESS"))
+
+    def result(self, *rows):
+        [assertion] = run(rows)[1]["assertion"].values()
+        event = assertion["assertionRunEvent"]
+        return event["result"]["type"], event["runId"], event["result"]["nativeResults"]
+
+    def test_a_failed_load_is_not_hidden_by_another_variant_or_another_day_that_passes_later(self):
+        later = check()["checked_at"] + dt.timedelta(minutes=5)
+        failed = check(success=False, unexpected_count=3, run_id="scheduled__2022-08-24T00:00:00+00:00:load_hi_small")
+        for passed in (check(run_id="scheduled__2022-08-24T00:00:00+00:00:load_li_small", checked_at=later),
+                       check(run_id="scheduled__2022-08-23T00:00:00+00:00:load_hi_small", business_date=dt.date(2022, 8, 23), checked_at=later)):
+            kind, run_id, details = self.result(failed, passed)
+            self.assertEqual((kind, run_id), ("FAILURE", failed["run_id"]))
+            self.assertEqual((details["loads"], details["loads_failed"], details["business_date"]), ("2", "1", "2022-08-24"))
+
+    def test_the_same_load_run_again_and_passed_turns_the_rule_green(self):
+        failed = check(success=False, run_id="scheduled__2022-08-24T00:00:00+00:00:load_hi_small")
+        again = check(run_id="manual__2026-12-29T01:00:00+00:00:load_hi_small", checked_at=check()["checked_at"] + dt.timedelta(hours=1))
+        self.assertEqual(self.result(failed, again)[0], "SUCCESS")
+        # the hours and minutes at the end of a run id are not the name of a load
+        self.assertEqual(self.result({**failed, "run_id": "scheduled__2022-08-24T00:00:00+00:00"}, {**again, "run_id": "manual__2026-12-29T01:00:00+00:30"})[0], "SUCCESS")
+
+    def test_a_rule_that_the_contract_no_longer_has_is_hidden(self):
+        dropped = check(rule_id="old_rule", success=False, checked_at=check()["checked_at"] - dt.timedelta(days=1), run_id="r0")
+        ours = {urn: {"platform": sync.QUALITY_PLATFORM} for urn in run([dropped])[1]["assertion"]}
+        foreign = {"urn:li:assertion:made-by-hand": {"platform": "urn:li:dataPlatform:datahub"}, "urn:li:assertion:none": {}}
+        counts, written = run([check(), dropped], hub=FakeDataHub(assertions={**ours, **foreign}))
+        self.assertEqual(counts["hidden"], 1)
+        [old] = ours
+        self.assertEqual(written["assertion"].pop(old), {"status": {"removed": True}})
+        self.assertEqual([a["assertionRunEvent"]["result"]["type"] for a in written["assertion"].values()], ["SUCCESS"])
+
+    def test_an_empty_quality_table_hides_no_rule(self):
+        ours = {urn: {"platform": sync.QUALITY_PLATFORM} for urn in run([check()])[1]["assertion"]}
+        self.assertEqual(run(hub=FakeDataHub(assertions=ours))[0]["hidden"], 0)
+
+    def test_many_tables_gone_at_once_is_an_outage_and_hides_nothing(self):
+        names = sorted(FakeCatalog().tables)[: sync.MAX_HIDDEN + 1]
+        hub = FakeDataHub([sync.dataset_urn(n) for n in names])
+        with self.assertRaisesRegex(sync.SyncError, "nothing is hidden"):
+            run(catalog=FakeCatalog(without=names), hub=hub)
+        self.assertFalse([a for a in hub.written["dataset"].values() if a.get("status") == {"removed": True}])
+
+    def test_every_dag_named_in_the_lineage_exists(self):
+        text = "".join(p.read_text() for p in Path(sync.__file__).resolve().parents[1].glob("*.py"))
+        self.assertEqual({made["dag"] for made in sync.load_lineage().values()} - set(re.findall(r'dag_id="([a-z_]+)"', text)), set())
 
     def test_no_value_of_the_data_leaves_the_quality_table(self):
         """G13: `observed_value` and `expected` can hold values that a check has seen."""

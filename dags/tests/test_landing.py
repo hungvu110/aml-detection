@@ -128,6 +128,13 @@ class StaticDatasetsTest(unittest.TestCase):
         self.assertEqual(len(set(ids)), len(ids))
         self.assertTrue(all(i.startswith("{{ run_id }}:") for i in ids))
 
+    def test_the_daily_loads_of_two_variants_have_their_own_run_id_too(self):
+        # the DAG runs of the three variants for one day are all named scheduled__<day>
+        ids = [landing.daily_run_id(v) for v in landing.IBM_VARIANTS]
+        self.assertEqual(ids[0], "{{ run_id }}:load_hi_small")
+        self.assertEqual(len(set(ids)), len(landing.IBM_VARIANTS))
+        self.assertEqual(landing.daily_run_id(None), "{{ run_id }}")
+
     def test_the_task_id_has_no_characters_that_airflow_refuses(self):
         for source, dataset, _, variant in landing.STATIC_DATASETS:
             self.assertRegex(landing.static_task_id(source, dataset, variant), r"^[A-Za-z0-9_]+$")

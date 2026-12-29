@@ -606,7 +606,7 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 | The contracts themselves | ODCS files | DataHub's `odcs` source, **only once** it leaves beta (section 8.8) |
 | Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`). No column lineage |
 | Pipelines, tasks, runs | Airflow | Later: DataHub's Airflow plugin. Today a table only names the DAG that writes it |
-| Check results | `dq_result` | The newest result of each rule, with counts but without observed values (G13) |
+| Check results | `dq_result` | One state for each rule: red while the newest result of one load (a day, an IBM variant) is a failure. With counts but without observed values (G13) |
 | Models | MLflow | DataHub's MLflow source (optional) |
 | Business terms | `governance/glossary.yaml` (24 terms) | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
 
