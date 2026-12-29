@@ -1,0 +1,6 @@
+dependencies:
+- name: datahub
+  repository: https://helm.datahubproject.io/
+  version: 1.1.16
+digest: sha256:63f8f63b04f84fac9ed04e189a138fbf60e14b9120467c2d96cc868b3e469d22
+generated: "2026-12-29T23:55:22.57458609+07:00"
