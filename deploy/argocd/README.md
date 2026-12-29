@@ -46,6 +46,7 @@ deploy/argocd/
     datahub-store.yaml    PostgreSQL and OpenSearch of DataHub  wave 5
     unity-catalog-ui.yaml  Unity Catalog web UI     wave 6
     airflow.yaml          Airflow                   wave 6
+    datahub.yaml          DataHub (metadata catalogue)  wave 6
     admission-policies.yaml  MinIO key admission policy  wave 6
     monitoring.yaml       Prometheus, Alertmanager (Telegram), Grafana  wave 7 (project platform; docs 12 and 13)
     monitoring-config.yaml  alert rules and dashboards  wave 8

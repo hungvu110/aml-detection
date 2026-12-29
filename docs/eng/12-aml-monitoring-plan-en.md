@@ -196,6 +196,7 @@ The expressions are **proposals**; where the metric name has `C` in section 5, c
 | W10 | DagImportErrors | Airflow DAG import errors > 0 | 5m | A merged DAG that does not parse |
 | W11 | OpaUnauthorizedCalls | `increase(http_request_duration_seconds_count{code="401"}[15m]) > 0` on OPA | 0m | Replaces "OpaDenySpike": a denied decision is a normal answer (HTTP 200) that metrics cannot count, but the API of OPA answers 401 to every caller except Unity Catalog, the probes and Prometheus, so a 401 is a pod that tried something else. Also OpaServerErrors (5xx) and OpaSlow (p99 above 0.5 s) |
 | W12 | RuleEvaluationBehind | a rule group takes more than 80% of its interval, or skips more than half of its evaluations over 15 minutes | 15m | Replaces the stock `PrometheusMissingRuleEvaluations`, which fired on one skipped slot of a 30 s group although every group runs in under 60 ms |
+| W13 | DataHubDown | a deployment or StatefulSet of DataHub with no ready replica | 10m | The catalogue does not answer; the pipeline does not depend on it (added 30 Dec 2026) |
 
 ### 7.5 Alerts for the applications (built on 22 Dec 2026, `deploy/k8s/monitoring/rules-apps.yaml`)
 

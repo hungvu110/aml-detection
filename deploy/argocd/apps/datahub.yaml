@@ -1,0 +1,31 @@
+# DataHub (doc 08 s8): the catalogue of tables, owners, classes, lineage and check results. Chart: the official one, from Git (deploy/helm/datahub).
+# Wave 6: after its stores (datahub-store, 5) and Keycloak (4). The first job of the chart (PreSync) makes the tables, the queue and the
+# indices; it fails while the stores or the Secrets are not ready, hence the retries. No DataHub means no catalogue page, nothing else: no
+# job of the pipeline depends on it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: datahub
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/datahub            # wrapper around the official chart 1.1.16, which is stored in Git
+    helm:
+      releaseName: datahub
+      valueFiles:
+        - ../../values/datahub/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

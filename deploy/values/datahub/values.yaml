@@ -56,7 +56,15 @@ datahub:
   acryl-datahub-actions: { enabled: false }
   datahub-ai-service: { enabled: false }
 
+  # Two jobs at each sync: one before the pods (tables, queue, indices; 65 s the first time), one after them.
   datahubSystemUpdate:
+    resources:
+      requests: { cpu: 100m, memory: 1Gi }
+      limits: { cpu: "1", memory: 2Gi }
+    bootstrapMCPs:                     # the chart picks a random hour at every render; a fixed one gives the same manifests each time
+      datahubGC:
+        values_generated_configs: []
+        values: { schedule: { interval: "0 3 * * *", timezone: UTC } }
     extraEnvs:
       - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
       - { name: DATAHUB_PGQUEUE_ENABLED, value: "true" }

@@ -196,6 +196,7 @@ Các biểu thức là **đề xuất**; chỗ metric có `C` ở mục 5 thì x
 | W10 | DagImportErrors | số lỗi nạp DAG của Airflow > 0 | 5m | Một DAG đã merge mà không phân tích được |
 | W11 | OpaUnauthorizedCalls | `increase(http_request_duration_seconds_count{code="401"}[15m]) > 0` của OPA | 0m | Thay cho "OpaDenySpike": một quyết định bị từ chối là câu trả lời bình thường (HTTP 200) mà metric không đếm được, nhưng API của OPA trả 401 cho mọi người gọi trừ Unity Catalog, các probe và Prometheus, nên 401 là một pod đã thử việc khác. Còn có OpaServerErrors (5xx) và OpaSlow (p99 trên 0,5 giây) |
 | W12 | RuleEvaluationBehind | một nhóm quy tắc chạy quá 80% chu kỳ của nó, hoặc bỏ lỡ hơn một nửa số lần đánh giá trong 15 phút | 15m | Thay `PrometheusMissingRuleEvaluations` của chart, vốn nổ chỉ vì một lần bỏ lỡ của nhóm 30 giây dù mọi nhóm chạy dưới 60 ms |
+| W13 | DataHubDown | một deployment hoặc StatefulSet của DataHub không có replica sẵn sàng | 10m | Catalog không trả lời; pipeline không phụ thuộc vào nó (thêm 30/12/2026) |
 
 ### 7.5 Cảnh báo cho các ứng dụng (đã dựng ngày 22/12/2026, `deploy/k8s/monitoring/rules-apps.yaml`)
 

@@ -597,6 +597,8 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 
 ### 8.7 DataHub: where metadata comes from
 
+*Deployed on 30 Dec 2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 without Kafka, sign-in through Keycloak for four groups. Still to be built: the DAG `metadata_sync`, so the catalogue is empty.*
+
 | Kind of metadata | Source | How |
 |---|---|---|
 | Datasets, schemas | UC OSS | The `metadata_sync` script calls the UC OSS REST API and pushes into DataHub with the Python SDK |
@@ -651,7 +653,7 @@ On putting the contracts themselves into DataHub: DataHub has an `odcs` source t
 | The platform while a job runs (MinIO and Airflow grow) | about 10 GiB |
 | One job, used: driver 2.0 GiB, each executor 4.0 GiB | 6 GiB with 1 executor, 10 GiB with 2 |
 | One job, requested (what the scheduler reserves): driver 2.8 GiB, each executor 4.2 GiB | 7.0 GiB with 1 executor, 11.2 GiB with 2 |
-| DataHub (GMS, frontend, OpenSearch, its own Postgres, no Kafka) | about 3.6 GiB, an estimate until it runs |
+| DataHub (GMS, frontend, OpenSearch, its own Postgres, no Kafka) | 2.3 GiB right after the start, measured outside the cluster |
 
 So DataHub and a job with 2 executors do not fit together. The choice (28 Dec 2026): **DataHub stays on and every job has 1 executor**. For a long IBM backfill, one pull request switches DataHub off and sets `EXECUTORS = 2`; another one switches back.
 
