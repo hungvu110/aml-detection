@@ -14,6 +14,8 @@ metadata:
   name: keycloak-provisioner
   labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: aml }
 data:
+  # Here and not in the Job: the Job is a hook, and Argo CD does not sync when only a hook changed.
+  provision.json: {{ .Values.provisionClients | toJson | quote }}
   provision_clients.py: |
     {{- .Files.Get "files/provision_clients.py" | nindent 4 }}
 ---
@@ -43,7 +45,8 @@ spec:
           image: {{ .Values.provisioner.pythonImage }}
           command: [python, /scripts/provision_clients.py]
           env:
-            - { name: PROVISION, value: {{ .Values.provisionClients | toJson | quote }} }
+            - name: PROVISION
+              valueFrom: { configMapKeyRef: { name: keycloak-provisioner, key: provision.json } }
             - { name: KEYCLOAK_URL, value: "http://keycloak.{{ .Release.Namespace }}.svc:8080" }
             - name: KEYCLOAK_ADMIN_USER
               valueFrom: { secretKeyRef: { name: {{ .Values.secrets.admin }}, key: username } }

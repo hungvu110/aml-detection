@@ -14,6 +14,8 @@ metadata:
   name: postgres-provisioner
   labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: aml }
 data:
+  # Here and not in the Job: the Job is a hook, and Argo CD does not sync when only a hook changed.
+  provision.json: {{ .Values.provision | toJson | quote }}
   fetch_passwords.py: |
     {{- .Files.Get "files/fetch_passwords.py" | nindent 4 }}
   provision.sh: |
@@ -44,7 +46,8 @@ spec:
           image: {{ .Values.provisioner.pythonImage }}
           command: [python, /scripts/fetch_passwords.py]
           env:
-            - { name: PROVISION, value: {{ .Values.provision | toJson | quote }} }
+            - name: PROVISION
+              valueFrom: { configMapKeyRef: { name: postgres-provisioner, key: provision.json } }
             - { name: WORK, value: /work }
             - { name: WAIT_SECONDS, value: "1200" }
           securityContext:
