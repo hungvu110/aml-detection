@@ -286,8 +286,8 @@ The proxy is `oauth2-proxy`, a second container in the same pod (64 Mi request, 
 | Store | Holds | Why |
 |---|---|---|
 | MinIO + Delta + UC OSS | All analytical data, labels, config, model artifacts, evidence | The lakehouse; same model as Databricks |
-| Postgres (one instance, several databases) | Metadata for Airflow, MLflow, Keycloak, UC, the Feast registry, DataHub; `case_mgmt`; `model_gov` | Operational data that needs transactions, RLS, four eyes |
-| DataHub's own stores | OpenSearch (search), Kafka (metadata stream) | Required by DataHub; holds no business data |
+| Postgres (one instance, several databases) | Metadata for Airflow, MLflow, Keycloak, UC, the Feast registry; `case_mgmt`; `model_gov` | Operational data that needs transactions, RLS, four eyes |
+| DataHub's own stores | A PostgreSQL of its own (metadata and the message queue), OpenSearch (search, lineage) | Required by DataHub; they hold no business data. No Kafka: since version 1.7 DataHub can keep its queue in PostgreSQL. A separate PostgreSQL, because the queue needs the extension `pg_partman` and its load must not touch Keycloak or Airflow (`deploy/helm/datahub-store`, 30 Dec 2026) |
 
 ### 4.2 Buckets
 

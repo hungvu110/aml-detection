@@ -286,8 +286,8 @@ Proxy là `oauth2-proxy`, một container thứ hai trong cùng pod (yêu cầu 
 | Kho | Chứa | Lý do |
 |---|---|---|
 | MinIO + Delta + UC OSS | Toàn bộ dữ liệu phân tích, nhãn, cấu hình, artifact mô hình, bằng chứng | Lakehouse; cùng mô hình với Databricks |
-| Postgres (một instance, nhiều database) | Metadata của Airflow, MLflow, Keycloak, UC, Feast registry, DataHub; `case_mgmt`; `model_gov` | Dữ liệu vận hành cần giao dịch, RLS, bốn mắt |
-| Kho nội bộ của DataHub | OpenSearch (tìm kiếm), Kafka (luồng metadata) | DataHub cần; không chứa dữ liệu nghiệp vụ |
+| Postgres (một instance, nhiều database) | Metadata của Airflow, MLflow, Keycloak, UC, Feast registry; `case_mgmt`; `model_gov` | Dữ liệu vận hành cần giao dịch, RLS, bốn mắt |
+| Kho nội bộ của DataHub | Một PostgreSQL riêng (metadata và hàng đợi), OpenSearch (tìm kiếm, lineage) | DataHub cần; không chứa dữ liệu nghiệp vụ. Không có Kafka: từ bản 1.7, DataHub giữ được hàng đợi trong PostgreSQL. PostgreSQL riêng, vì hàng đợi cần extension `pg_partman` và tải của nó không được ảnh hưởng tới Keycloak hay Airflow (`deploy/helm/datahub-store`, 30/12/2026) |
 
 ### 4.2 Bucket
 
