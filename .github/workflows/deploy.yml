@@ -31,6 +31,8 @@ jobs:
         run: uv run --no-project --with pytest --with pyyaml --with cryptography --with pyjwt pytest deploy/helm/uc-bootstrap/tests -q
       - name: Tests of the DataHub values (what an upgrade of its chart must not lose)
         run: uv run --no-project --with pytest --with pyyaml pytest deploy/helm/datahub/tests -q
+      - name: Tests of the backup script
+        run: uv run --no-project --with pytest pytest deploy/scripts/tests -q
       - name: Tests of the pipeline exporter (the script is inside a ConfigMap)
         run: uv run --no-project --with pyyaml python -m unittest discover -s deploy/k8s/monitoring/tests
       - name: Validate deploy/

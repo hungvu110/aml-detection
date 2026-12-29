@@ -651,7 +651,7 @@ Về việc đưa chính contract vào DataHub: DataHub có nguồn `odcs` đọ
 |---|---|---|
 | Giám sát hệ thống | Không biết job chết vì hết RAM hay vì dữ liệu | kube-prometheus-stack (đã ở P2); thêm dashboard: thời gian chạy DAG, số ngày đang tụt lại, bộ nhớ executor, kết quả GX; Spark History Server (mục 3.6) cho chi tiết theo stage của một job đã xong |
 | Cảnh báo | Bạn không ngồi canh | Airflow gửi thông báo khi DAG fail (email hoặc Telegram); chỉ cảnh báo khi task fail và khi ngày tụt quá 2 ngày |
-| Sao lưu và khôi phục | Một node, một ổ đĩa; hỏng là mất hết | `mc mirror` MinIO (trừ `aml-landing`) và `pg_dump` mọi database ra ổ ngoài cụm, hằng ngày; thử khôi phục một lần |
+| Sao lưu và khôi phục | Một node, một ổ đĩa; hỏng là mất hết | `mc mirror` MinIO (trừ `aml-landing`) và `pg_dump` mọi database (Postgres dùng chung và Postgres của DataHub) ra ổ ngoài cụm, hằng ngày; thử khôi phục một lần |
 | Quản lý secret | Khoá MinIO, client secret Keycloak nằm trong repo gitops | Sealed Secrets (đã chốt); xoay khoá MinIO theo danh tính máy khi thu hồi |
 | Môi trường dev | Không thử code trên prod | Docker Compose với dữ liệu mẫu nhỏ (tầng B của CI); chỉ `analyst` có quyền ở dev |
 | Data contract | DQ và catalog cần một nguồn định nghĩa chung | ODCS v3 + Data Contract CLI, mục 8.2 |
