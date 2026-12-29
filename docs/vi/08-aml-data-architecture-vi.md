@@ -639,6 +639,12 @@ Kiểm thử âm thêm cho module này:
 | G15 | `svc-metadata` | Đọc một bảng dữ liệu qua Spark hoặc MinIO | Từ chối |
 | G16 | Job bất kỳ | Ghi partition khi GX báo lỗi mức chặn | Partition cũ giữ nguyên |
 
+Kết quả ngày 30/12/2026, sau lần chạy đầu của `metadata_sync` trên cụm (35 bảng, 916 rule):
+
+- **G13 đạt.** DataHub không có thống kê cột, không có dữ liệu mẫu, và kết quả kiểm tra chỉ mang số đếm, không bao giờ có `observed_value` hay `expected`.
+- **G14 đạt.** `investigator1` bị từ chối, `admin1` vào được.
+- **G15 đạt.** Với khoá của `svc-metadata`, MinIO và Unity Catalog từ chối cả 34 bảng còn lại; chỉ mở được `dq_result`. Đã thử trực tiếp trên hai nơi đó, không qua Spark; Spark dùng cùng hai khoá này.
+
 ### 8.8 Tình trạng tích hợp GX với DataHub
 
 Tài liệu DataHub ghi plugin `acryl-datahub-gx-plugin` có lớp `DataHubValidationAction` riêng cho GX 1.x (`datahub_gx_plugin.action_v1`) và hỗ trợ engine Spark; nhưng phần ghi chú về Spark nói việc kiểm thử với Spark là trên GX 0.18. Nghĩa là tổ hợp GX 1.x + Spark DataFrame + DataHub **chưa chắc chạy**. Phương án dự phòng đã nằm sẵn trong thiết kế: GX luôn ghi `dq_result`, và `metadata_sync` đọc bảng này rồi đẩy assertion vào DataHub. **Dự án dùng phương án dự phòng này**; action của GX không được cài.

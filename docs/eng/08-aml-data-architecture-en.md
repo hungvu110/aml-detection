@@ -639,6 +639,12 @@ Additional negative tests for this module:
 | G15 | `svc-metadata` | Read a data table through Spark or MinIO | Denied |
 | G16 | Any job | Write a partition when GX reports a blocking failure | The old partition stays |
 
+Results of 30 Dec 2026, after the first run of `metadata_sync` on the cluster (35 tables, 916 rules):
+
+- **G13 passed.** DataHub holds no column statistics and no sample, and the check results carry counts only, never `observed_value` or `expected`.
+- **G14 passed.** `investigator1` was refused, `admin1` got in.
+- **G15 passed.** With the keys of `svc-metadata`, MinIO and Unity Catalog refused all 34 other tables; only `dq_result` could be opened. Tried directly on both, not through Spark, which uses the same two keys.
+
 ### 8.8 State of the GX–DataHub integration
 
 DataHub's documentation says the `acryl-datahub-gx-plugin` plugin has a separate `DataHubValidationAction` class for GX 1.x (`datahub_gx_plugin.action_v1`) and supports the Spark engine; but its note on Spark says Spark testing was done on GX 0.18. So the combination GX 1.x + Spark DataFrame + DataHub **may not work**. The fallback is already in the design: GX always writes `dq_result`, and `metadata_sync` reads that table and pushes assertions into DataHub. **The project uses this fallback**; the GX action is not installed.
