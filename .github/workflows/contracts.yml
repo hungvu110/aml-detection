@@ -2,10 +2,10 @@ name: contracts
 # Doc 08 s8.2: the contracts are linted, and the committed table definitions are exactly what they give.
 on:
   pull_request:
-    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", ".github/workflows/contracts.yml"]
+    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", "docs/eng/02-*.md", "deploy/helm/keycloak/files/aml-realm.json", ".github/workflows/contracts.yml"]
   push:
     branches: [main]
-    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", ".github/workflows/contracts.yml"]
+    paths: ["contracts/**", "governance/**", "dags/aml_common/generated/**", "docs/eng/02-*.md", "deploy/helm/keycloak/files/aml-realm.json", ".github/workflows/contracts.yml"]
 permissions:
   contents: read
 jobs:
