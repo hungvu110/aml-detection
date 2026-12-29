@@ -668,7 +668,7 @@ Các con số dưới đây là **ước lượng ban đầu**, giữ lại cho 
 | Spark Operator (controller và webhook) | 0,2–0,5 GB |
 | Giám sát (Prometheus, Grafana) | 1,5–2 GB |
 | Superset | 1 GB |
-| DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
+| DataHub (GMS, frontend, OpenSearch, và Kafka, nay không dùng nữa) | 5–8 GB |
 | Một job Spark (driver + 2 executor; từ 28/12/2026 là 1) | 8 GB |
 | **Tổng** | **khoảng 22–27 GB** |
 

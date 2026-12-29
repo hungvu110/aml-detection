@@ -23,6 +23,7 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
     spec:
+      automountServiceAccountToken: false
       # The image starts as root, fixes the owner of the volume and drops to the user postgres (as in deploy/helm/postgres).
       containers:
         - name: postgres
@@ -30,7 +31,7 @@ spec:
           ports:
             - { name: postgres, containerPort: 5432 }
           env:
-            - { name: POSTGRES_USER, value: datahub }       # owner of the database; it makes the extension and the schema of the queue
+            - { name: POSTGRES_USER, value: datahub }       # superuser of this server, which has no other use: it makes the extension and the schema of the queue
             - { name: POSTGRES_DB, value: datahub }
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.postgres.secret.name }}, key: {{ .Values.postgres.secret.key }} } }

@@ -668,7 +668,7 @@ The figures below are the **first estimates**, kept for the parts that do not ex
 | Spark Operator (controller and webhook) | 0.2–0.5 GB |
 | Monitoring (Prometheus, Grafana) | 1.5–2 GB |
 | Superset | 1 GB |
-| DataHub (GMS, frontend, OpenSearch, Kafka) | 5–8 GB |
+| DataHub (GMS, frontend, OpenSearch, and Kafka, which is no longer used) | 5–8 GB |
 | One Spark job (driver + 2 executors; 1 since 28 Dec 2026) | 8 GB |
 | **Total** | **about 22–27 GB** |
 
