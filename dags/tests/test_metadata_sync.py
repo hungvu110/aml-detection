@@ -128,17 +128,19 @@ class MetadataSyncTest(unittest.TestCase):
 
     def test_a_rule_that_the_contract_no_longer_has_is_hidden(self):
         dropped = check(rule_id="old_rule", success=False, checked_at=check()["checked_at"] - dt.timedelta(days=1), run_id="r0")
-        ours = {urn: {"platform": sync.QUALITY_PLATFORM} for urn in run([dropped])[1]["assertion"]}
-        foreign = {"urn:li:assertion:made-by-hand": {"platform": "urn:li:dataPlatform:datahub"}, "urn:li:assertion:none": {}}
+        ours = {urn: a["assertionInfo"] for urn, a in run([dropped])[1]["assertion"].items()}
+        foreign = {"urn:li:assertion:made-by-hand": next(iter(ours.values())), "urn:li:assertion:none": {}}
         counts, written = run([check(), dropped], hub=FakeDataHub(assertions={**ours, **foreign}))
         self.assertEqual(counts["hidden"], 1)
         [old] = ours
         self.assertEqual(written["assertion"].pop(old), {"status": {"removed": True}})
         self.assertEqual([a["assertionRunEvent"]["result"]["type"] for a in written["assertion"].values()], ["SUCCESS"])
 
-    def test_an_empty_quality_table_hides_no_rule(self):
-        ours = {urn: {"platform": sync.QUALITY_PLATFORM} for urn in run([check()])[1]["assertion"]}
-        self.assertEqual(run(hub=FakeDataHub(assertions=ours))[0]["hidden"], 0)
+    def test_a_table_without_results_keeps_its_rules(self):
+        """`dq_result` was made again and only some tables were loaded since: the others did not drop their rules."""
+        ours = {urn: a["assertionInfo"] for urn, a in run([check()])[1]["assertion"].items()}
+        for rows in ([], [check(table_name="aml_ibm.silver.bank", contract_id="silver.bank")]):
+            self.assertEqual(run(rows, hub=FakeDataHub(assertions=ours))[0]["hidden"], 0)
 
     def test_many_tables_gone_at_once_is_an_outage_and_hides_nothing(self):
         names = sorted(FakeCatalog().tables)[: sync.MAX_HIDDEN + 1]

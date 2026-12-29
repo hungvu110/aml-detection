@@ -17,6 +17,7 @@ set -euo pipefail
 
 DEST="${1:-$HOME/aml-backup}"
 KEEP_DUMPS="${KEEP_DUMPS:-7}"
+[[ "$KEEP_DUMPS" =~ ^[1-9][0-9]*$ ]] || { echo "KEEP_DUMPS must be 1 or more, not '$KEEP_DUMPS'" >&2; exit 1; }
 SKIP_BUCKETS="aml-landing aml-sparklogs"
 PORT="${BACKUP_MINIO_PORT:-19800}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,6 +31,7 @@ log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 
 # ---- Postgres ----------------------------------------------------------------------------------------------------------------------------
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+STAMP_PATTERN="20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z"
 
 # dump_server <folder> <namespace> <pod> <superuser>: globals.sql and every database of one server
 dump_server() {
@@ -38,14 +40,19 @@ dump_server() {
   mkdir -p "$partial"
   log "$1: dumping"
   "${pg[@]}" pg_dumpall -U "$4" --globals-only > "$partial/globals.sql"
+  tail -n 5 "$partial/globals.sql" | grep -q "dump complete" || { log "$1: globals.sql was cut short"; return 1; }
   # on its own line: a failure inside `for ... in $(...)` would not stop the script, and would look like a server without databases
   databases="$("${pg[@]}" psql -U "$4" -d postgres -Atc "select datname from pg_database where not datistemplate and datallowconn order by 1")"
   for db in $databases; do
     "${pg[@]}" pg_dump -U "$4" -Fc "$db" > "$partial/$db.dump"
+    # read it all back: a stream that was cut short can still end without an error
+    kubectl -n "$2" exec -i "$3" -- pg_restore -f /dev/null < "$partial/$db.dump"
     log "$1: $db $(du -h "$partial/$db.dump" | cut -f1)"
   done
   mv "$partial" "$folder/$STAMP"   # a half-written dump never looks like a finished one
-  ls -1d "$folder"/2* | sort | head -n -"$KEEP_DUMPS" | xargs -r rm -rf --
+  # Only names of the form <time> are ever removed, whole lines (a path may hold spaces), and what failed runs left
+  find "$folder" -mindepth 1 -maxdepth 1 -type d -name "$STAMP_PATTERN" | sort | head -n -"$KEEP_DUMPS" | xargs -r -d '\n' rm -rf --
+  find "$folder" -mindepth 1 -maxdepth 1 -type d -name ".partial-$STAMP_PATTERN" -print0 | xargs -r -0 rm -rf --
 }
 
 dump_server postgres platform postgres-0 postgres

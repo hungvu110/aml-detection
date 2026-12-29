@@ -226,12 +226,16 @@ def rule_states(rows: list[dict]) -> list[dict]:
     return states
 
 
+def assertion_urn(table: str, contract_id: str, rule_id: str) -> str:
+    return "urn:li:assertion:" + hashlib.md5(f"{table}|{contract_id}|{rule_id}".encode()).hexdigest()  # noqa: S324 (a stable id)
+
+
 def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
     """One assertion for each rule, with its state. Rows of a table that is not in the catalogue are left out."""
     found = []
     for state in rule_states([r for r in rows if r["table_name"] in known]):
         row, table = state["row"], dataset_urn(state["row"]["table_name"])
-        urn = "urn:li:assertion:" + hashlib.md5(f"{row['table_name']}|{row['contract_id']}|{row['rule_id']}".encode()).hexdigest()  # noqa: S324
+        urn = assertion_urn(row["table_name"], row["contract_id"], row["rule_id"])
         details = {"level": str(row["level"]), "business_date": str(row["business_date"]), "published": str(row["published"]).lower(),
                    "contract_version": str(row["contract_version"]), "loads": str(state["loads"]), "loads_failed": str(state["failed"])}
         result = {"type": "FAILURE" if state["failed"] else "SUCCESS", "nativeResults": details}
@@ -250,6 +254,13 @@ def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
     return {"assertion": found}
 
 
+def _rule_table(urn: str, info: dict) -> str | None:
+    """The table of an assertion that we made (its name can be computed again from what it says), None for what others made."""
+    table, said = info.get("customAssertion", {}).get("entity", ""), info.get("customProperties", {})
+    name = table.removeprefix(f"urn:li:dataset:({PLATFORM},").removesuffix(",PROD)")
+    return table if urn == assertion_urn(name, said.get("contract", ""), said.get("rule_id", "")) else None
+
+
 def gone(shown_datasets: dict[str, dict], shown_assertions: dict[str, dict], tables: dict[str, dict], checks: list[dict]) -> dict[str, list[dict]]:
     """What DataHub still shows of ours and no longer exists: hidden, not erased. What others made there is left alone."""
     ours = {urn for urn in shown_datasets if urn.startswith(f"urn:li:dataset:({PLATFORM},")}
@@ -257,8 +268,9 @@ def gone(shown_datasets: dict[str, dict], shown_assertions: dict[str, dict], tab
     if len(old_tables) > MAX_HIDDEN:
         raise SyncError(f"{len(old_tables)} tables that DataHub shows are not in Unity Catalog (more than {MAX_HIDDEN}): nothing is hidden, "
                         "look at Unity Catalog first")
-    rules = {urn for urn, instance in shown_assertions.items() if instance.get("platform") == QUALITY_PLATFORM}
-    old_rules = sorted(rules - {a["urn"] for a in checks}) if checks else []          # no result at all: an empty table, not dropped rules
+    # a rule is dropped when its table has results and none for it; a table without any result says nothing about its rules
+    checked, kept = {a["assertionInfo"]["value"]["customAssertion"]["entity"] for a in checks}, {a["urn"] for a in checks}
+    old_rules = sorted(urn for urn, info in shown_assertions.items() if urn not in kept and _rule_table(urn, info) in checked)
     return {"dataset": [_entity(urn, status={"removed": True}) for urn in old_tables],
             "assertion": [_entity(urn, status={"removed": True}) for urn in old_rules]}
 
@@ -320,7 +332,7 @@ def sync(catalog, datahub, checks, now_ms: int, root: Path = REPO, tables: list[
              ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms)),
              ("checks", checked)]
     counts = {name: datahub.write(entities) for name, entities in steps}
-    counts["hidden"] = datahub.write(gone(datahub.existing("dataset", "status"), datahub.existing("assertion", "dataPlatformInstance"),
+    counts["hidden"] = datahub.write(gone(datahub.existing("dataset", "status"), datahub.existing("assertion", "assertionInfo"),
                                          found, checked["assertion"]))
     counts["missing"] = len(names) - len(found)
     return counts
