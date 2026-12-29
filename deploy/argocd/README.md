@@ -127,9 +127,13 @@ Do not use it every day. The initial password of Argo CD was replaced on 14 Dec 
 deploy/scripts/backup.sh                 # to ~/aml-backup; or give another folder (not inside the repository)
 ```
 
-It dumps every Postgres database (the last 7 runs are kept) and mirrors every MinIO bucket except `aml-landing` and `aml-sparklogs`
+It dumps every database of both Postgres servers, the shared one and DataHub's own (the last 7 runs of each are kept), and mirrors every MinIO bucket except `aml-landing` and `aml-sparklogs`
 (about 11 GB and 2 minutes on 16 Dec 2026). Nothing runs it on a schedule yet. The copy is on the same disk as the cluster unless another
 folder is given. It holds the labels and the password hashes of Keycloak, so it stays readable by its owner only.
+
+Restore of DataHub tried on 30 Dec 2026: its database into an empty container of the same image (`createdb -U datahub datahub`, `pg_restore -U datahub -d datahub`;
+the message that the role `datahub` exists already is normal), every table with the same number of rows. The image must be the one of `deploy/helm/datahub-store`:
+`postgres:17-alpine` does not have `pg_partman`. The search index is not in the backup.
 
 Restore tried on 16 Dec 2026: the three databases into an empty Postgres 17 (`psql -f globals.sql`, `createdb`, `pg_restore -d <db> <db>.dump`);
 for the Delta tables, every live file of the copied logs was present with its size. MinIO: `mc mirror <folder>/minio/<bucket> <alias>/<bucket>`

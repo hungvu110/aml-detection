@@ -7,9 +7,10 @@
 #
 # What is in the backup:
 #   <destination>/postgres/<time>/   globals.sql and one pg_dump (custom format) for each database; the last KEEP_DUMPS runs are kept
+#   <destination>/datahub-postgres/<time>/   the same for the Postgres of DataHub (its catalogue: names, owners, glossary, never a row)
 #   <destination>/minio/<bucket>/    a mirror of every bucket except SKIP_BUCKETS; files are added and never removed, so a deletion in the
 #                                    cluster does not delete the copy
-# Not copied: aml-landing (the replayer makes it again) and aml-sparklogs (expires after 14 days).
+# Not copied: the Secrets of the cluster, aml-landing (the replayer makes it again) and aml-sparklogs (expires after 14 days).
 # The backup holds the labels (bronze) and the password hashes of Keycloak: it is readable only by its owner; keep it that way.
 # A folder on the same disk protects against losing the cluster or a Docker volume, not against losing the disk.
 set -euo pipefail
@@ -28,18 +29,26 @@ case "$DEST/" in "$REPO"/*) echo "the destination must be outside the repository
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 
 # ---- Postgres ----------------------------------------------------------------------------------------------------------------------------
-pg() { kubectl -n platform exec postgres-0 -- "$@"; }
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-PARTIAL="$DEST/postgres/.partial-$STAMP"
-mkdir -p "$PARTIAL"
-log "postgres: dumping"
-pg pg_dumpall -U postgres --globals-only > "$PARTIAL/globals.sql"
-for db in $(pg psql -U postgres -Atc "select datname from pg_database where not datistemplate and datallowconn order by 1"); do
-  pg pg_dump -U postgres -Fc "$db" > "$PARTIAL/$db.dump"
-  log "postgres: $db $(du -h "$PARTIAL/$db.dump" | cut -f1)"
-done
-mv "$PARTIAL" "$DEST/postgres/$STAMP"   # a half-written dump never looks like a finished one
-ls -1d "$DEST"/postgres/2* | sort | head -n -"$KEEP_DUMPS" | xargs -r rm -rf --
+
+# dump_server <folder> <namespace> <pod> <superuser>: globals.sql and every database of one server
+dump_server() {
+  local folder="$DEST/$1" partial="$DEST/$1/.partial-$STAMP" databases db
+  local pg=(kubectl -n "$2" exec "$3" --)
+  mkdir -p "$partial"
+  log "$1: dumping"
+  "${pg[@]}" pg_dumpall -U "$4" --globals-only > "$partial/globals.sql"
+  # on its own line: a failure inside `for ... in $(...)` would not stop the script, and would look like a server without databases
+  databases="$("${pg[@]}" psql -U "$4" -d postgres -Atc "select datname from pg_database where not datistemplate and datallowconn order by 1")"
+  for db in $databases; do
+    "${pg[@]}" pg_dump -U "$4" -Fc "$db" > "$partial/$db.dump"
+    log "$1: $db $(du -h "$partial/$db.dump" | cut -f1)"
+  done
+  mv "$partial" "$folder/$STAMP"   # a half-written dump never looks like a finished one
+  ls -1d "$folder"/2* | sort | head -n -"$KEEP_DUMPS" | xargs -r rm -rf --
+}
+
+dump_server postgres platform postgres-0 postgres
 
 # ---- MinIO -------------------------------------------------------------------------------------------------------------------------------
 kubectl -n aml port-forward svc/minio "$PORT:9000" >/dev/null 2>&1 &
@@ -62,4 +71,9 @@ for bucket in $(mc ls backup | awk '{print $NF}' | tr -d /); do
   mc mirror --quiet --overwrite --exclude '*/_delta_log/*' "backup/$bucket" "$DEST/minio/$bucket" >/dev/null
   log "minio: $bucket $(du -sh "$DEST/minio/$bucket" | cut -f1)"
 done
+# ---- DataHub ------------------------------------------------------------------------------------------------------------------------------
+# Last, so that a catalogue that is down never stops the copy of the data. Its search index (OpenSearch) is not copied: DataHub makes it
+# again from this database.
+dump_server datahub-postgres aml datahub-postgres-0 datahub
+
 log "backup finished: $DEST"

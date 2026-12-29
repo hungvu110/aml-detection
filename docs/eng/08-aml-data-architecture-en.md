@@ -651,7 +651,7 @@ On putting the contracts themselves into DataHub: DataHub has an `odcs` source t
 |---|---|---|
 | System monitoring | Otherwise you cannot tell whether a job died from lack of RAM or from data | kube-prometheus-stack (already P2); dashboards for DAG run time, how many days behind, executor memory, GX results; the Spark History Server (section 3.6) for the stage-level detail of a finished job |
 | Alerting | Nobody is watching | Airflow notifies on DAG failure (email or Telegram); alert only on task failure and when more than 2 days behind |
-| Backup and restore | One node, one disk; if it breaks, everything is gone | `mc mirror` MinIO (except `aml-landing`) and `pg_dump` every database to a disk outside the cluster, daily; test a restore once |
+| Backup and restore | One node, one disk; if it breaks, everything is gone | `mc mirror` MinIO (except `aml-landing`) and `pg_dump` every database (the shared Postgres and DataHub's) to a disk outside the cluster, daily; test a restore once |
 | Secret management | MinIO keys and Keycloak client secrets would sit in the gitops repo | Sealed Secrets (decided); rotate a machine identity's MinIO keys when revoking it |
 | Dev environment | Never test code on prod | Docker Compose with small sample data (CI tier B); only `analyst` has rights in dev |
 | Data contracts | DQ and the catalog need one shared definition | ODCS v3 + Data Contract CLI, section 8.2 |
