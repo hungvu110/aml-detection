@@ -1,0 +1,25 @@
+# The stores of DataHub (doc 08 s4.1 and s8): its own PostgreSQL (metadata and message queue) and OpenSearch. Apart from the application
+# datahub, so that an upgrade of DataHub never touches them, and they are up before its first job.
+# Wave 5: after the Secrets (platform-secrets, wave 1). The volumes stay when this application is deleted (StatefulSet claims).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: datahub-store
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/datahub-store
+    helm:
+      releaseName: datahub-store
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

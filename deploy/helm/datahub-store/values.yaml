@@ -1,0 +1,22 @@
+# Chart defaults; deploy/argocd/apps/datahub-store.yaml uses them as they are.
+
+postgres:
+  # Not the shared PostgreSQL: the message queue of DataHub needs the extension pg_partman, which postgres:17-alpine does not have, and its
+  # load stays away from Keycloak and Airflow. This image is DataHub's own: postgres 17.5 with pg_partman and other extensions.
+  image: acryldata/datahub-postgres:17.5-extensions-v1
+  secret: { name: datahub-db, key: password }      # made by deploy/helm/platform-secrets
+  storage: 5Gi
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+opensearch:
+  # 2.19: the version of DataHub's own chart (prerequisites 0.3.1). Only names and descriptions of tables are here, never a row.
+  image: opensearchproject/opensearch:2.19.3
+  heap: 512m
+  storage: 5Gi
+  resources:
+    requests: { cpu: 100m, memory: 1Gi }
+    limits: { cpu: "1", memory: 1280Mi }
+
+storageClass: hostpath

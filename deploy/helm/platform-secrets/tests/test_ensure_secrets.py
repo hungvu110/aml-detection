@@ -160,7 +160,7 @@ def test_the_roles_let_the_job_get_and_patch_exactly_the_secrets_it_handles(char
 
 def test_every_secret_and_namespace_survives_the_deletion_of_the_application(rendered):
     kept = [doc for doc in rendered if doc["kind"] in ("Secret", "Namespace")]
-    assert len([d for d in kept if d["kind"] == "Secret"]) == 23
+    assert len([d for d in kept if d["kind"] == "Secret"]) == 26
     for doc in kept:
         assert doc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false"
         assert "data" not in doc and "stringData" not in doc  # values never come from Git

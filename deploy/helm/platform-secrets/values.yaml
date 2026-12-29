@@ -66,6 +66,14 @@ secrets:
   - { namespace: aml, name: airflow-api-secret-key, keys: { api-secret-key: random } }
   - { namespace: aml, name: airflow-jwt, keys: { jwt-secret: random } }                # signs the tokens of the task pods
 
+  # ---- DataHub (namespace aml): the user of its own PostgreSQL (deploy/helm/datahub-store); the keys that sign its tokens and sessions
+  # (its chart would make new ones at every render of Argo CD); the key that encrypts the secrets kept in its database
+  - { namespace: aml, name: datahub-db, keys: { password: random } }
+  - namespace: aml
+    name: datahub-auth-secrets
+    keys: { system_client_secret: random, token_service_signing_key: random, token_service_salt: random, frontend_secret: random }
+  - { namespace: aml, name: datahub-encryption-secrets, keys: { encryption_key_secret: random } }
+
 # A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
 # that signs in with it. The source wins: a copy that differs is set again.
 copies:
