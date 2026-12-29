@@ -5,7 +5,7 @@
 datahub:
   datahub-gms:
     resources:
-      requests: { cpu: 100m, memory: 1536Mi }
+      requests: { cpu: 100m, memory: 1Gi }          # 0.9 GiB used (30 Dec 2026)
       limits: { cpu: "2", memory: 2Gi }
     service: { type: ClusterIP }                               # the chart asks for a LoadBalancer
     extraEnvs:
@@ -17,8 +17,8 @@ datahub:
 
   datahub-frontend:
     resources:
-      requests: { cpu: 50m, memory: 512Mi }
-      limits: { cpu: "1", memory: 1Gi }
+      requests: { cpu: 50m, memory: 448Mi }
+      limits: { cpu: "1", memory: 768Mi }
     service: { type: ClusterIP }
     existingGmsSecret: { name: datahub-auth-secrets, key: frontend_secret }
     authCookies: { sameSite: LAX, secure: "true" }
@@ -50,7 +50,7 @@ datahub:
       - { name: AUTH_OIDC_EXTRACT_GROUPS_ENABLED, value: "true" }   # the Keycloak groups become DataHub groups at each sign-in
       - { name: AUTH_OIDC_GROUPS_CLAIM, value: groups }
       - { name: AUTH_JAAS_ENABLED, value: "false" }              # the built-in user datahub/datahub; people sign in through Keycloak
-      - { name: JAVA_OPTS, value: "-Xms128m -Xmx384m -XX:+UseSerialGC -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dlogback.configurationFile=datahub-frontend/conf/logback.xml -Dlogback.debug=false -Dpidfile.path=/dev/null" }
+      - { name: JAVA_MEMORY_OPTS, value: "-Xms128m -Xmx384m -XX:+UseSerialGC" }      # the start script of this image reads this name
 
   # Not needed: actions run ingestion started from the UI; the AI service is the MCP server.
   acryl-datahub-actions: { enabled: false }
