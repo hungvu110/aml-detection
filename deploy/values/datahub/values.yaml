@@ -12,6 +12,8 @@ datahub:
       - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
       - { name: DATAHUB_PGQUEUE_ENABLED, value: "true" }
       - { name: SKIP_KAFKA_CHECK, value: "true" }
+      # The chart passes this key only with managed_ingestion on; without it DataHub encrypts with a key written in its public source.
+      - { name: SECRET_SERVICE_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: datahub-encryption-secrets, key: encryption_key_secret } } }
       - { name: JAVA_OPTS, value: "-Xms512m -Xmx1g -XX:+UseSerialGC -Dhazelcast.wait.seconds.before.join=0" }
       - { name: DATAHUB_TELEMETRY_ENABLED, value: "false" }      # no usage statistics sent to DataHub
 
@@ -49,7 +51,10 @@ datahub:
       - { name: AUTH_OIDC_ACCESS_DENIED_MESSAGE, value: "Your group has no access to DataHub." }
       - { name: AUTH_OIDC_EXTRACT_GROUPS_ENABLED, value: "true" }   # the Keycloak groups become DataHub groups at each sign-in
       - { name: AUTH_OIDC_GROUPS_CLAIM, value: groups }
-      - { name: AUTH_JAAS_ENABLED, value: "false" }              # the built-in user datahub/datahub; people sign in through Keycloak
+      # The groups above are checked only in the sign-in through Keycloak, so the other ways in are off: the built-in user
+      # datahub/datahub, and accounts made in DataHub itself (sign-up through an invitation link).
+      - { name: AUTH_JAAS_ENABLED, value: "false" }
+      - { name: AUTH_NATIVE_ENABLED, value: "false" }
       - { name: JAVA_MEMORY_OPTS, value: "-Xms128m -Xmx384m -XX:+UseSerialGC" }      # the start script of this image reads this name
 
   # Not needed: actions run ingestion started from the UI; the AI service is the MCP server.
@@ -68,9 +73,11 @@ datahub:
     extraEnvs:
       - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
       - { name: DATAHUB_PGQUEUE_ENABLED, value: "true" }
+      - { name: SECRET_SERVICE_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: datahub-encryption-secrets, key: encryption_key_secret } } }
       - { name: DATAHUB_TELEMETRY_ENABLED, value: "false" }
 
 global:
+  hostAliases: []                  # the chart adds names that point at an address of its authors
   datahub_analytics_enabled: false
   elasticsearch:
     host: datahub-opensearch

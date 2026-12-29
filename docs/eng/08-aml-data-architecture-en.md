@@ -597,7 +597,7 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 
 ### 8.7 DataHub: where metadata comes from
 
-*Deployed on 30 Dec 2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 without Kafka, sign-in through Keycloak for four groups. Still to be built: the DAG `metadata_sync`, so the catalogue is empty.*
+*Since 30 Dec 2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 without Kafka, sign-in through Keycloak for four groups. Still to be built: the DAG `metadata_sync`; until then the catalogue is empty and nobody has the rights of an administrator in it.*
 
 | Kind of metadata | Source | How |
 |---|---|---|
