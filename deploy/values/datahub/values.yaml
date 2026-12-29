@@ -22,8 +22,33 @@ datahub:
     service: { type: ClusterIP }
     existingGmsSecret: { name: datahub-auth-secrets, key: frontend_secret }
     authCookies: { sameSite: LAX, secure: "true" }
+    ingress:
+      enabled: true
+      className: traefik
+      annotations: { traefik.ingress.kubernetes.io/router.entrypoints: websecure }
+      hosts:
+        - { host: datahub.aml.localhost, paths: [/] }
+      tls:
+        - { secretName: aml-local-tls, hosts: [datahub.aml.localhost] }
+    # Sign-in through Keycloak, realm aml (doc 06 s6.3). The addresses for the pod come from inside the cluster, the page for the browser and
+    # the issuer stay https://keycloak.platform.localhost (KC_HOSTNAME_BACKCHANNEL_DYNAMIC), so the pod needs no local CA.
+    oidcAuthentication:
+      enabled: true
+      provider: other
+      clientId: datahub              # made by the provisioner of the Keycloak chart (deploy/values/keycloak/values.yaml)
+      clientSecretRef: { secretRef: datahub-oidc, secretKey: client-secret }
+      discoveryUri: http://keycloak.platform.svc.cluster.local:8080/realms/aml/.well-known/openid-configuration
+      oidcBaseUrl: https://datahub.aml.localhost
+      scope: "openid profile email"
+      user_name_claim: preferred_username
+      user_name_claim_regex: "(.*)"
     extraEnvs:
       - { name: DATAHUB_MESSAGING_TRANSPORT, value: pgqueue }
+      # Who may sign in (doc 06 s6.3, test G14): one of these groups; investigators and validators are refused.
+      - { name: AUTH_OIDC_REQUIRED_GROUPS, value: "grp_admin,grp_analyst,grp_mlro,grp_auditor" }
+      - { name: AUTH_OIDC_ACCESS_DENIED_MESSAGE, value: "Your group has no access to DataHub." }
+      - { name: AUTH_OIDC_EXTRACT_GROUPS_ENABLED, value: "true" }   # the Keycloak groups become DataHub groups at each sign-in
+      - { name: AUTH_OIDC_GROUPS_CLAIM, value: groups }
       - { name: AUTH_JAAS_ENABLED, value: "false" }              # the built-in user datahub/datahub; people sign in through Keycloak
       - { name: JAVA_OPTS, value: "-Xms128m -Xmx384m -XX:+UseSerialGC -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dlogback.configurationFile=datahub-frontend/conf/logback.xml -Dlogback.debug=false -Dpidfile.path=/dev/null" }
 

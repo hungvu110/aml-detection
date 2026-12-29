@@ -73,6 +73,7 @@ secrets:
     name: datahub-auth-secrets
     keys: { system_client_secret: random, token_service_signing_key: random, token_service_salt: random, frontend_secret: random }
   - { namespace: aml, name: datahub-encryption-secrets, keys: { encryption_key_secret: random } }
+  - { namespace: aml, name: datahub-oidc, keys: { client-secret: random } }            # its Keycloak client (read by the provisioner, below)
 
 # A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
 # that signs in with it. The source wins: a copy that differs is set again.
@@ -107,6 +108,8 @@ readers:
   # entities of the auth manager and the client of the disk guard, whose secret it sets
   - { namespace: platform, secret: keycloak-admin, serviceAccount: { namespace: aml, name: airflow-bootstrap } }
   - { namespace: monitoring, secret: airflow-disk-guard, serviceAccount: { namespace: aml, name: airflow-bootstrap } }
+  # the Keycloak chart's provisioner makes the client `datahub` with this secret
+  - { namespace: aml, secret: datahub-oidc, serviceAccount: { namespace: platform, name: keycloak-provisioner } }
 
 resources:
   requests: { cpu: 10m, memory: 48Mi }
