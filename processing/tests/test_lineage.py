@@ -9,6 +9,14 @@ from aml_processing import daily_job, features_job, labels_job, static_job, tran
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
 
+# what each table of the daily jobs is built from (`frames` in daily_job.run and features_job.run); a change there is made here and in the file
+DAILY_INPUTS = {
+    "silver_daily_<source>": {"account_edge_daily": {"transaction"}, "account_label_daily": {"transaction", "txn_label"}},
+    "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
+                                "account_counterparty": {"account_edge_daily"}},
+}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", *DAILY_INPUTS}
+
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
     jobs = yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]
@@ -41,7 +49,15 @@ def test_the_transaction_job(source):
 @pytest.mark.parametrize("dag, job, only_checked", [("silver_daily_<source>", daily_job, {"account"}), ("features_daily_<source>", features_job, {"account"})])
 def test_a_daily_job_reads_and_writes_what_is_declared(source, dag, job, only_checked):
     names, found = job.tables(source), declared(source, dag)
+    assert found == {names[table]: {names[i] for i in inputs} for table, inputs in DAILY_INPUTS[dag].items()}
     assert set(found) | set().union(*found.values()) == {table for name, table in names.items() if name not in only_checked}
+
+
+def test_each_table_is_made_once_and_by_a_job_that_is_tested_here():
+    made = [(table, source) for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
+            for table in job["tables"]]
+    assert len(made) == len(set(made))
+    assert {j["dag"] for j in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]} == TESTED_DAGS
 
 
 def test_no_label_feeds_silver_or_features():

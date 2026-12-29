@@ -33,6 +33,12 @@ def static_run_id(task_id: str) -> str:
     return "{{ run_id }}:" + task_id
 
 
+def daily_run_id(variant: str | None) -> str:
+    """The run id of a daily load. The DAG runs of the three variants of IBM have the same name for the same day (`scheduled__<day>`), so the
+    variant is added, for the same reason as above."""
+    return "{{ run_id }}" + (f":load_{dag_suffix(variant)}" if variant else "")
+
+
 def static_task_id(source: str, dataset: str, variant: str | None) -> str:
     return "_".join([source, dataset] + ([variant.lower().replace("-", "_")] if variant else []))
 

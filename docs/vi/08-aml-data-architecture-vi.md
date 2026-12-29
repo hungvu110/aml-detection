@@ -606,7 +606,7 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 | Bản thân contract | File ODCS | Nguồn `odcs` của DataHub, **chỉ khi** nó ra khỏi beta (mục 8.8) |
 | Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`). Không có lineage cột |
 | Pipeline, task, lần chạy | Airflow | Làm sau: plugin Airflow của DataHub. Hiện mỗi bảng chỉ ghi tên DAG ghi ra nó |
-| Kết quả kiểm tra | `dq_result` | Kết quả mới nhất của mỗi rule, có số đếm nhưng không có giá trị quan sát được (G13) |
+| Kết quả kiểm tra | `dq_result` | Mỗi rule một trạng thái: đỏ khi kết quả mới nhất của một lần nạp nào đó (một ngày, một biến thể IBM) là lỗi. Có số đếm nhưng không có giá trị quan sát được (G13) |
 | Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
 | Thuật ngữ nghiệp vụ | `governance/glossary.yaml` (24 thuật ngữ) | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
 
