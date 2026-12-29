@@ -1,0 +1,6 @@
+apiVersion: v2
+name: datahub-store
+description: The two stores of DataHub (doc 08 s4.1), its own PostgreSQL (metadata and message queue) and OpenSearch (search and lineage)
+type: application
+version: 0.1.0
+appVersion: "1.10.0"

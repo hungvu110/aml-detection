@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: datahub-postgres
+  labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: datahub-postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: datahub-postgres
+  labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
+spec:
+  serviceName: datahub-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: datahub-postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
+    spec:
+      # The image starts as root, fixes the owner of the volume and drops to the user postgres (as in deploy/helm/postgres).
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - { name: POSTGRES_USER, value: datahub }       # owner of the database; it makes the extension and the schema of the queue
+            - { name: POSTGRES_DB, value: datahub }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.postgres.secret.name }}, key: {{ .Values.postgres.secret.key }} } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, datahub, -d, datahub, -h, 127.0.0.1] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: [pg_isready, -U, datahub, -d, datahub, -h, 127.0.0.1] }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ .Values.storageClass }}
+        resources: { requests: { storage: {{ .Values.postgres.storage }} } }
