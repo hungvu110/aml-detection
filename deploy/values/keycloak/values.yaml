@@ -22,3 +22,14 @@ provisionClients:
     # Its e-mail is the console's lookup identity in Unity Catalog (registered user, deploy/values/unity-catalog/values.yaml):
     # uc.rego gives it BROWSE only, to list catalogs, schemas and tables for the Resources page (doc 14 s9).
     serviceAccountEmail: access-console@aml.local
+  # DataHub (doc 08 s8): the sign-in of its pages. The claim `groups` decides who gets in (deploy/values/datahub/values.yaml).
+  - realm: aml
+    clientId: datahub
+    secret: { namespace: aml, secret: datahub-oidc, key: client-secret }
+    redirectUris: ["https://datahub.aml.localhost/callback/oidc"]
+    postLogoutRedirectUris: ["https://datahub.aml.localhost/"]
+    webOrigins: ["https://datahub.aml.localhost"]
+    protocolMappers:
+      - name: groups
+        protocolMapper: oidc-group-membership-mapper
+        config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
