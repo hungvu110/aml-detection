@@ -1,4 +1,4 @@
-"""The gate of doc 14 s16.3 (phase 5): a table with a C3 or C5 column in its data contract is closed to everyone but its readers of
+"""The gate of doc 14 s16.3 (phase 5): a table of class C3 or C5, or with such a column, in its data contract is closed to everyone but its readers of
 document 06, whatever an admin grants in the console (the fixed denies of Git), and its files too (the MinIO policies).
 
 A new table with names or labels fails here until it has a fixed deny in deploy/helm/opa/files/data.json, or until its readers are
@@ -83,6 +83,7 @@ def test_the_contracts_mark_the_tables_that_hold_names_or_labels():
     tables = sealed_tables()
     assert tables[("aml_ibm", "silver", "account_ext")] == tables[("aml_amlgentex", "silver", "account_ext")] == {"C3"}
     assert tables[("aml_labels", "ibm", "txn_label")] == {"C5"}
+    assert tables[("aml_amlgentex", "bronze", "run_config")] == {"C5"}      # by the class of the table alone: no column is marked
     assert any(schema == "bronze" for _, schema, _ in tables)
 
 

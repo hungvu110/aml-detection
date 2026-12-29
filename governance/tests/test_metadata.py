@@ -15,16 +15,25 @@ EXPECTED = {"bronze": ("grp_admin", "C5"), "silver": ("grp_admin", "C2"), "featu
 
 
 def contracts():
-    for path in sorted((ROOT / "contracts").glob("*/*.odcs.yaml")):
+    paths = sorted((ROOT / "contracts").rglob("*.odcs.yaml"))      # as governance/ddl.py finds them
+    assert paths, "no contract found"
+    for path in paths:
         contract = yaml.safe_load(path.read_text())
         yield path, contract, {p["property"]: p["value"] for p in contract["customProperties"]}
 
 
-def terms_of_document_02() -> set[str]:
+def terms_of_document_02() -> list[tuple[str, str, str, str]]:
+    """(group, term, abbreviation, what it means) of the tables of its section Terminology."""
     text = next((ROOT / "docs/eng").glob("02-*.md")).read_text()
     section = text[text.index("## Terminology"):text.index("## Metrics and formulas")]
-    rows = [line.split("|")[1].strip() for line in section.splitlines() if line.startswith("|")]
-    return {row for row in rows if row not in ("Term", "") and not row.startswith("-")}
+    found = []
+    for part in section.split("\n### ")[1:]:
+        title, body = part.split("\n", 1)
+        head, _, *rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in body.splitlines() if line.startswith("|")]
+        for row in rows:
+            cells = dict(zip(head, row))
+            found.append((title.strip(), cells["Term"], cells.get("Abbreviation", ""), cells["What it means"].rstrip(".")))
+    return found
 
 
 class ContractsTest(unittest.TestCase):
@@ -57,8 +66,10 @@ class GlossaryTest(unittest.TestCase):
         self.groups = yaml.safe_load((ROOT / "governance/glossary.yaml").read_text())["groups"]
         self.terms = [term for group in self.groups for term in group["terms"]]
 
-    def test_the_terms_are_those_of_document_02(self):
-        self.assertEqual({t["name"] for t in self.terms}, terms_of_document_02())
+    def test_the_groups_terms_abbreviations_and_definitions_are_those_of_document_02(self):
+        ours = [(group["name"], term["name"], term.get("abbreviation", ""), term["definition"].strip().rstrip("."))
+                for group in self.groups for term in group["terms"]]
+        self.assertEqual(sorted(ours), sorted(terms_of_document_02()))
 
     def test_every_id_is_unique_and_stable_text_and_every_term_is_defined(self):
         ids = [x["id"] for x in [*self.groups, *self.terms]]
