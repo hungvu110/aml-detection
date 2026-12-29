@@ -1,0 +1,56 @@
+# Which table is made from which (doc 08 s8.7), for DataHub: one entry for each job, and `<source>` stands for amlgentex and ibm in turn.
+# Declared here and not collected from Spark, so that no job depends on DataHub. processing/tests/test_lineage.py compares it with the tables
+# the code of the jobs reads and writes. Only what the rows of a table come from: a table that a check of the gate only looks at is not a source.
+# So no label table and no column of labels ever feeds silver or features (test T13): `patterns` of IBM feeds `txn_label` only.
+jobs:
+- dag: silver_static_datasets
+  sources: [amlgentex]
+  tables:
+    aml_<source>.silver.account: [aml_<source>.bronze.accounts]
+    aml_<source>.silver.account_ext: [aml_<source>.bronze.accounts, aml_<source>.bronze.customer_name_seed]
+- dag: silver_static_datasets
+  sources: [ibm]
+  tables:
+    aml_<source>.silver.account: [aml_<source>.bronze.accounts]
+    aml_<source>.silver.account_ext: [aml_<source>.bronze.accounts, aml_<source>.bronze.entity_name_seed]
+    aml_<source>.silver.bank: [aml_<source>.bronze.accounts]
+- dag: labels_static_datasets
+  sources: [amlgentex]
+  tables:
+    aml_labels.<source>.screening_truth: [aml_<source>.bronze.accounts, aml_<source>.bronze.customer_name_seed]
+    aml_labels.<source>.normal_pattern: [aml_<source>.bronze.normal_models, aml_<source>.bronze.accounts]
+    aml_labels.<source>.laundering_pattern:
+    - aml_<source>.bronze.alert_models
+    - aml_<source>.bronze.accounts
+    - aml_<source>.bronze.tx_log
+    - aml_<source>.bronze.normal_models
+- dag: labels_static_datasets
+  sources: [ibm]
+  tables:
+    aml_labels.<source>.screening_truth: [aml_<source>.bronze.accounts, aml_<source>.bronze.entity_name_seed]
+    aml_labels.<source>.laundering_pattern: [aml_<source>.bronze.patterns]
+- dag: silver_transaction_<source>
+  sources: [amlgentex]
+  tables:
+    aml_<source>.silver.transaction: [aml_<source>.bronze.tx_log]
+    aml_<source>.silver.transaction_ext: [aml_<source>.bronze.tx_log]
+    aml_labels.<source>.txn_label: [aml_<source>.bronze.tx_log, aml_<source>.bronze.alert_models, aml_<source>.bronze.normal_models]
+- dag: silver_transaction_<source>
+  sources: [ibm]
+  tables:
+    aml_<source>.silver.transaction: [aml_<source>.bronze.trans]
+    aml_<source>.silver.transaction_ext: [aml_<source>.bronze.trans]
+    aml_labels.<source>.txn_label: [aml_<source>.bronze.trans, aml_<source>.bronze.patterns]
+- dag: silver_daily_<source>
+  sources: [amlgentex, ibm]
+  tables:
+    aml_<source>.silver.account_edge_daily: [aml_<source>.silver.transaction]
+    aml_labels.<source>.account_label_daily: [aml_<source>.silver.transaction, aml_labels.<source>.txn_label]
+- dag: features_daily_<source>
+  sources: [amlgentex, ibm]
+  tables:
+    aml_<source>.features.account_daily_agg:
+    - aml_<source>.silver.transaction
+    - aml_<source>.silver.account_edge_daily
+    - aml_<source>.features.account_counterparty
+    aml_<source>.features.account_counterparty: [aml_<source>.silver.account_edge_daily]

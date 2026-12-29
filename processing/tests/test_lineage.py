@@ -1,0 +1,54 @@
+"""governance/lineage.yaml, which DataHub shows, against the tables that the code of the jobs reads and writes. No Spark is started."""
+from pathlib import Path
+
+import pytest
+import yaml
+
+from aml_processing import daily_job, features_job, labels_job, static_job, transaction_job
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCES = ("amlgentex", "ibm")
+
+
+def declared(source: str, dag: str) -> dict[str, set[str]]:
+    jobs = yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]
+    [job] = [j for j in jobs if j["dag"] == dag and source in j["sources"]]
+    return {table.replace("<source>", source): {t.replace("<source>", source) for t in inputs} for table, inputs in job["tables"].items()}
+
+
+def used_by(builder, reads: dict[str, str]) -> set[str]:
+    """The tables a builder of a static job takes: the names in its `b["..."]`."""
+    return {reads[name] for name in builder.__code__.co_consts if isinstance(name, str) and name in reads}
+
+
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("dag, plan", [("silver_static_datasets", static_job._outputs), ("labels_static_datasets", labels_job._plan)])
+def test_a_static_job_is_declared_table_by_table(source, dag, plan):
+    reads, outputs = plan(source)
+    assert declared(source, dag) == {output.table: used_by(output.build, reads) for output in outputs}
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_the_transaction_job(source):
+    names, bronze = transaction_job.silver_tables(source), transaction_job.bronze_tables(source)
+    found = declared(source, "silver_transaction_<source>")
+    assert set(found) == {names[n] for n in ("transaction", "transaction_ext", "txn_label")}
+    assert found[names["txn_label"]] == set(bronze.values())
+    assert found[names["transaction"]] == found[names["transaction_ext"]] == {bronze["transactions"]}
+
+
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("dag, job, only_checked", [("silver_daily_<source>", daily_job, {"account"}), ("features_daily_<source>", features_job, {"account"})])
+def test_a_daily_job_reads_and_writes_what_is_declared(source, dag, job, only_checked):
+    names, found = job.tables(source), declared(source, dag)
+    assert set(found) | set().union(*found.values()) == {table for name, table in names.items() if name not in only_checked}
+
+
+def test_no_label_feeds_silver_or_features():
+    """T13, on the declared lineage: a line from a label into silver or features would be a leak, or a mistake that looks like one."""
+    labels = {"aml_ibm.bronze.patterns", "aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models"}
+    for source in SOURCES:
+        for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]:
+            for table, inputs in declared(source, job["dag"]).items() if source in job["sources"] else ():
+                if not table.startswith("aml_labels."):
+                    assert not {i for i in inputs if i.startswith("aml_labels.") or i in labels}, table

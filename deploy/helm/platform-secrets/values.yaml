@@ -94,6 +94,7 @@ copies:
   - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_EVAL }, to: { namespace: aml, secret: uc-clients, key: svc-eval } }
   - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_MLOPS }, to: { namespace: aml, secret: uc-clients, key: svc-mlops } }
   - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_SCHEMA }, to: { namespace: aml, secret: uc-clients, key: svc-schema } }
+  - { from: { namespace: platform, secret: keycloak-clients, key: CLIENT_SVC_METADATA }, to: { namespace: aml, secret: uc-clients, key: svc-metadata } }
 
 # Labels a Secret must carry for the application that reads it.
 labels:

@@ -16,10 +16,29 @@ The catalogue of the platform: which tables exist, who owns them, how sensitive 
 investigators and validators are refused (doc 06 s6.3, test G14). The other ways in are off: the built-in user `datahub`, and accounts
 made in DataHub itself.
 
-- **Nobody administers DataHub yet.** Every user can view; doc 06 gives `grp_admin` the right to edit owners, tags and glossary, which comes
-  with the DAG `metadata_sync`.
+- **`grp_admin` administers DataHub** (the role Admin, given to the group by `metadata_sync`); the other groups view.
 - **The groups are checked at the sign-in only.** Someone taken out of a group keeps their session (24 h at most) and the personal access
   tokens they made: revoke those tokens too.
+
+## What fills it: the DAG `metadata_sync`
+
+Every day, as `svc-metadata` (`dags/metadata_sync.py`, the work is in `dags/aml_common/metadata_sync.py`). It writes through DataHub's OpenAPI v3,
+at once and not through the queue, so what DataHub refuses fails the task. Running it again changes nothing.
+
+| In DataHub | From |
+|---|---|
+| Catalogs, schemas, tables, columns and types | Unity Catalog, for the tables of the contracts |
+| Descriptions, owner (business) and producer (technical), class C0 to C6 as a tag, contract and version | `contracts/` |
+| Lineage from table to table | `governance/lineage.yaml`; `processing/tests/test_lineage.py` compares it with the code of the jobs |
+| Glossary | `governance/glossary.yaml` |
+| The newest result of every quality rule | `aml_analysis.dq.dq_result`, without the values a check has seen (test G13) |
+
+- **Git is the source.** Owners, tags, descriptions and lineage of a table are written again each day: a change made in the UI is lost the next
+  day, make it in the contract. What the UI adds beside them stays (documentation of its own, links, terms on a column).
+- A table that Unity Catalog no longer has is hidden, not erased.
+- It signs in to DataHub with the system key (`datahub-auth-secrets`), which can do everything **in DataHub**, and nothing on the data.
+- DataHub's own ingestion is not used: its Unity Catalog source is built on the library of Databricks, its ODCS source is alpha and shows a
+  contract as an object of its own, and its Delta source reads the files of every table, which `svc-metadata` may not.
 
 ## Choices
 
@@ -27,7 +46,7 @@ made in DataHub itself.
 |---|---|
 | `DATAHUB_MESSAGING_TRANSPORT=pgqueue`, no Kafka | The queue is in PostgreSQL. The chart has no value for it, so it is set by environment variables on GMS, the frontend and the set-up jobs. The chart still writes `KAFKA_BOOTSTRAP_SERVER`; nothing reads it |
 | Search V3 (`entityIndex.mode: v3`) | The default of DataHub 1.10 for a new installation; the chart would start on V2, which then needs a migration |
-| No actions, no AI service, no ingestion from the UI | Metadata comes from the DAG `metadata_sync` only; each of them is one more pod |
+| No actions, no AI service, no ingestion from the UI | Metadata comes from `metadata_sync`; each of them is one more pod |
 | `SECRET_SERVICE_ENCRYPTION_KEY` set by hand | The chart leaves it out when the ingestion from the UI is off, and DataHub then uses a key written in its public source |
 | `provisionSecrets.enabled: false` | The chart makes random secrets while it renders, and Argo CD renders all the time |
 | Discovery of Keycloak at its address inside the cluster | A pod does not trust the local CA; the issuer and the page for the browser stay public |

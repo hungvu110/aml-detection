@@ -2,10 +2,10 @@ name: dags
 # The DAGs reach the cluster straight from main (git-sync), so a pull request must show that they still parse.
 on:
   pull_request:
-    paths: ["dags/**", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+    paths: ["dags/**", "contracts/**", "governance/*.yaml", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
   push:
     branches: [main]
-    paths: ["dags/**", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+    paths: ["dags/**", "contracts/**", "governance/*.yaml", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
 permissions:
   contents: read
 jobs:
@@ -13,8 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Tests of the base SparkApplication
-        run: python3 -m unittest discover -s dags/tests
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Tests of the library of the DAGs (metadata_sync reads the contracts, the glossary and the lineage)
+        run: uv run --no-project --with pyyaml python -m unittest discover -s dags/tests
       - name: Build the Airflow image
         run: docker build -t aml-airflow:check deploy/images/airflow
       - name: Every DAG file imports
