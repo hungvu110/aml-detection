@@ -597,7 +597,7 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 
 ### 8.7 DataHub: lấy metadata từ đâu
 
-*Đã triển khai ngày 30/12/2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 không dùng Kafka, đăng nhập qua Keycloak cho bốn nhóm. Chưa có DAG `metadata_sync` nên catalog còn trống.*
+*Từ 30/12/2026 (`deploy/values/datahub/README.md`): DataHub 1.10.0 không dùng Kafka, đăng nhập qua Keycloak cho bốn nhóm. Chưa có DAG `metadata_sync`; tới khi đó catalog còn trống và chưa ai có quyền quản trị trong DataHub.*
 
 | Loại metadata | Nguồn | Cách |
 |---|---|---|

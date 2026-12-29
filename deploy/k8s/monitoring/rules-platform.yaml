@@ -57,7 +57,8 @@ spec:
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
         - alert: DataHubDown
           expr: >-
-            (kube_deployment_status_replicas_available{namespace="aml",deployment=~"datahub-datahub-.*"} < 1)
+            ((kube_deployment_status_replicas_available{namespace="aml",deployment=~"datahub-datahub-.*"} < 1)
+            and on (namespace, deployment) (kube_deployment_spec_replicas > 0))
             or
             (kube_statefulset_status_replicas_ready{namespace="aml",statefulset=~"datahub-.*"} < 1)
           for: 10m
