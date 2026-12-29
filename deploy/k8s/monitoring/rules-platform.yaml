@@ -55,6 +55,18 @@ spec:
             description: "A Spark job cannot start without Unity Catalog, Keycloak, OPA, MinIO and Postgres (namespace {{ $labels.namespace }})."
             action: "Wait a few minutes after a restart; if it stays down, look at its pod."
             runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R5"
+        - alert: DataHubDown
+          expr: >-
+            (kube_deployment_status_replicas_available{namespace="aml",deployment=~"datahub-datahub-.*"} < 1)
+            or
+            (kube_statefulset_status_replicas_ready{namespace="aml",statefulset=~"datahub-.*"} < 1)
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.deployment }}{{ $labels.statefulset }} is down"
+            description: "The metadata catalogue does not answer. The pipeline does not depend on it."
+            action: "Look at its pod; if the node is short of memory, this can wait until the job ends."
+            runbook: "docs/eng/12-aml-monitoring-plan-en.md section 12, R4"
         - alert: PodRestarting
           expr: increase(kube_pod_container_status_restarts_total{namespace=~"aml|platform"}[30m]) > 3
           labels: {severity: warning}
