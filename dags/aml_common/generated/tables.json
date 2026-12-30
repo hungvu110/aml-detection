@@ -1283,7 +1283,7 @@
     "position": 10,
     "nullable": false,
     "type_json": "{\"name\": \"is_shadow\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "Raised by a version on trial; such an alert never reaches the queue of UC5"
+    "comment": "Found by a version on trial; its alert never reaches the queue of UC5"
    },
    {
     "name": "source_system",
