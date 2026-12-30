@@ -29,10 +29,12 @@ class RulesDagTest(unittest.TestCase):
     def test_the_job_gets_the_month(self):
         self.assertEqual(plain_functions()["rules_arguments"]("amlgentex"), ["amlgentex", "{{ ds[:7] }}", "--run-id", "{{ run_id }}"])
 
-    def test_a_month_waits_for_the_features_of_its_last_day(self):
-        last = plain_functions()["last_day_of_month"]
-        for first, expected in (((2025, 1, 1), (2025, 1, 31)), ((2025, 2, 1), (2025, 2, 28)), ((2024, 2, 1), (2024, 2, 29))):
-            self.assertEqual(last(dt.datetime(*first, tzinfo=dt.timezone.utc), task=None), dt.datetime(*expected, tzinfo=dt.timezone.utc))
+    def test_a_month_waits_for_the_features_of_each_of_its_days(self):
+        days = plain_functions()["days_of_month"]
+        for year, month, count in ((2025, 1, 31), (2025, 2, 28), (2024, 2, 29)):
+            first = dt.datetime(year, month, 1, tzinfo=dt.timezone.utc)
+            self.assertEqual(days(first, task=None), [first + dt.timedelta(days=n) for n in range(count)])
+        self.assertIn("execution_date_fn=days_of_month", SOURCE)
         self.assertIn('external_dag_id=f"features_daily_{source}"', SOURCE)
         self.assertIn('pool="spark"', SOURCE)
 

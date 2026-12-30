@@ -6,8 +6,9 @@
 # How the first thresholds were chosen (30 Dec 2026): from the amounts and the number of alerts of the 365 days of AMLGentex, never from the
 # labels, so that what UC6 measures is not biased. Together about one alert a day for 10 000 accounts. UC6 tries other values.
 #
-#   R2  207 alerts, 157 accounts (min_amount_in 800: 683 alerts, 1200: 72). A transfer between two accounts has a median of 594.
-#   R3  178 alerts, 141 accounts (min_new_counterparties 2: 2548 alerts, 4: 53)
+#   R2  177 alerts, 144 accounts (min_amount_in 800: 571 alerts, 1200: 63). A transfer between two accounts has a median of 594.
+#   R3  168 alerts, 134 accounts (min_new_counterparties 2: 2302 alerts, 4: 53). The first 30 days, when no account has a history, have 21 of them
+#       and the next 30 have 15, so there is no warm-up.
 #
 # Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
 # 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only, and R5 needs the risk tier of UC1.

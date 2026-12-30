@@ -1,7 +1,7 @@
 """The rules of UC3 (doc 02): silver transactions to alerts. Plain functions on DataFrames; nothing here reads or writes a table, or sees a label.
 
 Every rule looks at the money that moves **between two accounts of the system**. A salary comes from outside and daily spending goes outside: counted
-in, they would make almost every account pass its money straight on (3 726 alerts instead of 207 for R2 on AMLGentex, measured on 30 Dec 2026).
+in, they would make many ordinary accounts pass their money straight on (2 430 alerts instead of 177 for R2 on AMLGentex, measured on 30 Dec 2026).
 
 A rule is asked for a range of days, and gives at most one alert for an account on a day, on a day when something happened that belongs to the rule.
 The thresholds are in reference/rules.yaml, with the reasons for them. R2 has one variant, `flow`. The variant on balances of document 02 would say the
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import yaml
-from pyspark.sql import Column, DataFrame, functions as F
+from pyspark.sql import Column, DataFrame, Window, functions as F
 
 from aml_processing.silver_transaction import reference_dir
 
@@ -62,20 +62,24 @@ def _sum(condition: Column, value: Column) -> Column:
 # --- the rules: (ends, first_seen, first, last, params) -> one row for each alert, with its columns `observed` and `txn_ids` ---------------------
 
 def pass_through(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
-    """R2: money comes in and at least `min_out_share` of it leaves within the window. The alert is on a day when money left."""
-    windows = _in_windows(moves, "txn_date", params["window_days"], first, last)
+    """R2: money comes in and at least `min_out_share` of it leaves within the window, on the same day or later (AMLGentex has no hours). What left before
+    the first money came in does not count. The alert is on the day when the share is reached, not again on the days after it."""
     inn, out = F.col("direction") == "IN", F.col("direction") == "OUT"
+    windows = _in_windows(moves, "txn_date", params["window_days"], first, last)
+    windows = windows.withColumn("first_in", F.min(F.when(inn, F.col("txn_date"))).over(Window.partitionBy(*DAY_KEY))).where(F.col("txn_date") >= F.col("first_in"))
     sums = windows.groupBy(*DAY_KEY).agg(_sum(inn, F.col("amount")).alias("amount_in"), _sum(out, F.col("amount")).alias("amount_out"),
-                                         _sum(out & (F.col("txn_date") == F.col("business_date")), F.lit(1)).alias("n_out_today"))
-    hits = sums.where((F.col("amount_in") >= params["min_amount_in"]) & (F.col("n_out_today") > 0)
-                      & (F.col("amount_out") >= F.col("amount_in") * params["min_out_share"]))
+                                         _sum(out & (F.col("txn_date") == F.col("business_date")), F.col("amount")).alias("out_today"))
+    enough = F.col("amount_in") * params["min_out_share"]
+    hits = sums.where((F.col("amount_in") >= params["min_amount_in"]) & (F.col("amount_out") >= enough) & (F.col("amount_out") - F.col("out_today") < enough))
     hits = hits.withColumn("out_share", F.col("amount_out") / F.col("amount_in"))
     return _with_evidence(hits, windows, ["amount_in", "amount_out", "out_share"])
 
 
 def new_counterparties(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
-    """R3: the account sends to, or receives from, at least `min_new_counterparties` accounts it never dealt with before, within the window."""
-    windows = _in_windows(first_seen, "first_date", params["window_days"], first, last)
+    """R3: the account sends to, or receives from, at least `min_new_counterparties` accounts it never dealt with before, within the window. An account
+    that paid it before is not new when it is paid back, so the first day is that of the two directions together."""
+    met = first_seen.withColumn("met", F.min("first_date").over(Window.partitionBy("account_key", "cpty_account_key"))).where(F.col("first_date") == F.col("met"))
+    windows = _in_windows(met.drop("met"), "first_date", params["window_days"], first, last)
     inn, one = F.col("direction") == "IN", F.lit(1)
     counts = windows.groupBy(*DAY_KEY).agg(_sum(inn, one).alias("n_new_in"), _sum(~inn, one).alias("n_new_out"),
                                            _sum(F.col("first_date") == F.col("business_date"), one).alias("n_today"))
@@ -135,11 +139,11 @@ def lookback_days(rules: list[Rule]) -> int:
 
 
 def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], first: date, last: date) -> DataFrame:
-    """The alerts of every rule from `first` to `last`, without the control columns. `transaction` and `first_seen` (features.account_counterparty) must
-    reach back `lookback_days`. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
+    """The alerts of every rule from `first` to `last`, without the control columns. `transaction` must reach back `lookback_days`, and `first_seen`
+    (features.account_counterparty) to the beginning. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
     start = first - timedelta(days=lookback_days(rules))
     moves = ends(transaction.where(F.col("business_date").between(F.lit(start), F.lit(last))))
-    seen = first_seen.where(F.col("first_date").between(F.lit(start), F.lit(last))).select("account_key", "cpty_account_key", "direction", "first_date")
+    seen = first_seen.where(F.col("first_date") <= F.lit(last)).select("account_key", "cpty_account_key", "direction", "first_date")
     found = None
     for rule in rules:
         threshold = F.create_map(*[part for name, value in sorted(rule.params.items()) for part in (F.lit(name), F.lit(float(value)))])

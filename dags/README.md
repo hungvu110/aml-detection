@@ -8,7 +8,7 @@ Airflow DAGs, read by git-sync from `main` (doc 08 s3.1). Thin: the work is in t
 | `bronze_static_datasets` | The eight static sets of AMLGentex and IBM, 14 Spark jobs one at a time, run by hand once | paused until unpaused by hand |
 | `aml_weekly` | `OPTIMIZE` and `VACUUM` of the tables of the contracts, one Spark job for each catalog (`svc-pipeline`), weekly | paused until unpaused by hand |
 | `metadata_sync` | Fills DataHub from Unity Catalog, `contracts/`, `governance/` and `dq_result` (`svc-metadata`), daily, no Spark | runs |
-| `detect_rules_amlgentex` | UC3: the rules of `reference/rules.yaml` on one month of silver, alerts to `gold.alert_raw` (`svc-detect`); waits for the features of the last day of the month | paused until unpaused by hand |
+| `detect_rules_amlgentex` | UC3: the rules of `reference/rules.yaml` on one month of silver, alerts to `gold.alert_raw` (`svc-detect`); waits for the features of every day of the month | paused until unpaused by hand |
 | `spark_smoke` | SparkPi and a Unity Catalog read, by hand | runs |
 | `bronze_ibm_trans_hi_small`, `_hi_large`, `_li_large` | `ibm/trans` landing to `aml_ibm.bronze.trans`, one DAG for each variant: sensor on the manifest of day D, then the Spark job of `ingestion/` | `hi_small` is the first to run; all three are paused until unpaused by hand |
 

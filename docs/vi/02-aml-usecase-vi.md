@@ -220,7 +220,7 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 **Phần đang có (30/12/2026): R2 và R3 trên AMLGentex**, DAG `detect_rules_amlgentex`, mỗi lần chạy một tháng, cảnh báo ghi vào `gold.alert_raw`. Ngưỡng nằm trong `reference/rules.yaml`, một file của repo: pull request chính là bước duyệt ngưỡng, cho đến khi UC6 đề xuất ngưỡng và cần bảng `aml_shared.config.rule_config`. Đo trên dữ liệu thật, các rule khác bảng trên ở những điểm sau:
 
 - **R1 không thể kích hoạt trên AMLGentex.** Không ai nộp tiền mặt vào: cả 871 giao dịch tiền mặt đều là tiền đi ra, và không giao dịch nào quá 1.118. R1 sẽ làm cùng IBM, nơi 10% giao dịch là tiền mặt.
-- **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 3.726 cảnh báo thay vì 207.
+- **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 2.430 cảnh báo thay vì 177.
 - **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
 - **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**; UC6 sẽ đo và thử các ngưỡng khác.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
@@ -358,7 +358,7 @@ Mỗi use case sinh một hoặc vài bảng gold từ các bảng silver ở tr
 | --- | --- | --- | --- | --- |
 | UC1 Rủi ro khách hàng | transaction, account, account\_ext | customer\_risk\_daily | Tra cứu theo tài khoản, BI phân bố hạng rủi ro | Ngày |
 | UC2 Sàng lọc | account, watchlist\_entity | screening\_hit | Hàng đợi xác nhận khớp tên | Ngày và mỗi khi danh sách đổi |
-| UC3 Rule | transaction, rule\_config, customer\_risk\_daily | account\_window\_agg, alert\_raw | Bảng lịch sử bất biến | Ngày |
+| UC3 Rule | transaction, account\_counterparty (R5 sẽ cần customer\_risk\_daily) | alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay cảnh báo của kỳ đó | Mỗi lần một tháng khi nạp lịch sử |
 | UC4 Đồ thị | account\_edge\_daily | graph\_pattern\_hit, alert\_raw | Bảng lịch sử bất biến | Ngày, cửa sổ 7 ngày |
 | UC5 Cảnh báo và hồ sơ | alert\_raw, customer\_risk\_daily, transaction | aml\_case, case\_alert, case\_decision | Postgres + giao diện điều tra, có ghi ngược | Ngày |
 | UC6 Đo và tinh chỉnh | alert\_raw, case\_decision, txn\_label, laundering\_pattern | rule\_performance, typology\_coverage, threshold\_experiment | Dashboard | Tuần hoặc tháng, và khi thử ngưỡng |
