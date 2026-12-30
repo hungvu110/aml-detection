@@ -38,11 +38,10 @@ test_svc_detect_cannot_write_silver if not ask("svc-detect@aml.local", "MODIFY",
 
 test_svc_detect_writes_features if ask("svc-detect@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily"))
 
-# UC3 (doc 06 s4.2): it writes its alerts and the results of its gate, which takes SELECT and MODIFY together; nothing else of gold
-test_svc_detect_writes_its_alerts_and_its_check_results if {
+# UC3 (doc 06 s4.2): it writes its alerts, which takes SELECT and MODIFY together; it reads nothing else of gold
+test_svc_detect_writes_its_alerts if {
 	every privilege in ["SELECT", "MODIFY"] {
 		ask("svc-detect@aml.local", privilege, table("aml_amlgentex", "gold", "alert_raw"))
-		ask("svc-detect@aml.local", privilege, table("aml_analysis", "dq", "dq_result"))
 	}
 }
 

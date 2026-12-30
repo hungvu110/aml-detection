@@ -6,7 +6,8 @@ Reads the silver `transaction` and the first-seen pairs `features.account_counte
 gate, and replaces the alerts of the rules in the period. Running a period again gives the same alerts, and removes those of a version that is gone.
 A month at a time, because a year of history day by day is 365 Spark jobs that each last longer to start than to run.
 
-Runs as svc-detect, which cannot read a label (doc 06 s4.2). The alerts of UC2 and UC4 are in the same table and are left alone.
+Runs as svc-detect, which cannot read a label (doc 06 s4.2). The alerts of UC2 and UC4 are in the same table and are left alone. The results of the gate
+are in the log of the job only: `dq_result` is written by svc-pipeline alone (a golden question of the access policy, doc 14 s10).
 """
 import argparse
 import calendar
@@ -18,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pyspark.sql import SparkSession, functions as F
 
 from aml_governance import contracts as contract_rules
-from aml_ingestion.job import contracts_dir, write_dq
+from aml_ingestion.job import contracts_dir
 from aml_ingestion.log import Log
 from aml_processing import rules as R, silver_static as S
 from aml_processing.transaction_job import _gate_and_write
@@ -49,7 +50,11 @@ def replace_alerts(first: date, last: date):
     return write
 
 
-def run(spark, source: str, when: str, run_id: str, read=None, write=None, record=write_dq, rules_path: str | None = None, log: Log | None = None) -> int:
+def in_the_log_only(rows: list[tuple]) -> None:
+    """The gate logs every check that fails, and closes; svc-detect may not write `dq_result`."""
+
+
+def run(spark, source: str, when: str, run_id: str, read=None, write=None, record=in_the_log_only, rules_path: str | None = None, log: Log | None = None) -> int:
     log = log or Log(spark, name="aml.processing")
     started = time.monotonic()
     read = read or spark.table

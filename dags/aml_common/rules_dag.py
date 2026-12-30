@@ -32,8 +32,8 @@ def rules_arguments(source: str) -> list[str]:
 
 
 def rules_catalogs(source: str) -> tuple[str, ...]:
-    """Silver, features and gold of the source, and the quality results of the gate. Never `aml_labels`."""
-    return (f"aml_{source}", "aml_analysis")
+    """Silver, features and gold of the source. Never `aml_labels`."""
+    return (f"aml_{source}",)
 
 
 def last_day_of_month(logical_date, **_):
