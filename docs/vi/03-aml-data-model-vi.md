@@ -171,7 +171,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
 | `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | (không: mỗi lần sàng lọc vài nghìn dòng) | Cả hai |
-| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
+| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày, hoặc một pattern đồ thị | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
 | `graph_pattern_hit` | UC4 | Một pattern đồ thị, vào ngày của lần chuyển cuối cùng | hit\_id | (không: mỗi tháng chỉ có khoảng chục dòng) | AMLGentex, IBM sau |
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
 | `case_alert` | UC5 | Một alert thuộc một case | case\_id, alert\_id | không | AMLGentex |

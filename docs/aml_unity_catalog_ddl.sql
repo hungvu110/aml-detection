@@ -699,14 +699,17 @@ PARTITIONED BY (business_date)
 COMMENT 'Raw alerts, append only. Holds enough to explain an alert to an auditor without re-running the pipeline. GRAIN: one alert: one rule matching one account on one day';
 
 CREATE TABLE IF NOT EXISTS aml_${src}.gold.graph_pattern_hit (
-    hit_id                             STRING                NOT NULL COMMENT 'UUID',
-    business_date                      DATE                  NOT NULL COMMENT 'Run date',
-    pattern_type                       STRING                NOT NULL COMMENT 'fan_in, fan_out, cycle, scatter_gather',
-    window_start                       DATE                  NOT NULL COMMENT 'Start of the window',
-    window_end                         DATE                  NOT NULL COMMENT 'End of the window',
-    account_keys                       ARRAY<STRING>         NOT NULL COMMENT 'The accounts in the network',
-    edges                              ARRAY<STRING>         NOT NULL COMMENT 'The edges, as src,dst,amount,ts',
-    total_amount                       DECIMAL(18,4)         NOT NULL COMMENT 'Total amount flowing through the network',
+    hit_id                             STRING                NOT NULL COMMENT 'Made from the pattern, its version, the accounts and the day',
+    business_date                      DATE                  NOT NULL COMMENT 'The day of the last transfer, when the pattern is complete',
+    pattern_type                       STRING                NOT NULL COMMENT 'CYCLE or SCATTER_GATHER',
+    pattern_version                    STRING                NOT NULL COMMENT 'The version of its thresholds',
+    account_key                        STRING                NOT NULL COMMENT 'The account the money started from',
+    account_keys                       ARRAY<STRING>         NOT NULL COMMENT 'All the accounts, in the order of the money',
+    first_day                          DATE                  NOT NULL COMMENT 'The day of the first transfer',
+    amount_sent                        DECIMAL(18,4)         NOT NULL COMMENT 'What the starting account sent into the pattern',
+    amount_arrived                     DECIMAL(18,4)         NOT NULL COMMENT 'What came out at the end',
+    txn_ids                            ARRAY<STRING>         NOT NULL COMMENT 'The transactions of the pattern',
+    is_shadow                          BOOLEAN               NOT NULL COMMENT 'Found by a version on trial',
     source_system                      STRING                NOT NULL COMMENT 'AMLGENTEX or IBM',
     run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
     loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
@@ -714,8 +717,7 @@ CREATE TABLE IF NOT EXISTS aml_${src}.gold.graph_pattern_hit (
     CONSTRAINT pk_graph_pattern_hit PRIMARY KEY (hit_id)
 )
 USING DELTA
-PARTITIONED BY (business_date)
-COMMENT 'UC4. A suspicious network: the accounts and edges, as evidence for the investigator. GRAIN: one graph pattern found in one window';
+COMMENT 'UC4. A suspicious network: the accounts and transactions, as evidence for the investigator. GRAIN: one graph pattern on the day of its last transfer';
 
 CREATE TABLE IF NOT EXISTS aml_amlgentex.gold.aml_case (
     case_id                            STRING                NOT NULL COMMENT 'UUID',

@@ -13,8 +13,9 @@ JAN, FEB = dt.date(2025, 1, 30), dt.date(2025, 2, 1)
 CIRCLE = [("t1", 28, "x", "m", 900), ("t2", 30, "m", "y", 870), ("t3", 32, "y", "x", 800)]        # closed on 1 February
 
 
-def run_job(spark, when, accounts="xmy"):
+def run_job(spark, when, accounts="xmy", without=None):
     names, (transaction, edges) = J.tables("amlgentex"), frames(spark, CIRCLE)
+    transaction = transaction.where(transaction.txn_id != (without or ""))
     given = {names["transaction"]: transaction, names["account_edge_daily"]: edges, names["account"]: spark.createDataFrame([(a,) for a in accounts], "account_key string")}
     written, recorded, asked = {}, [], []
 
@@ -41,12 +42,18 @@ def test_a_month_writes_the_hit_and_its_alert(spark):
 def test_a_month_without_a_pattern_is_an_empty_answer_and_one_without_an_edge_fails(spark):
     code, written, _, _ = run_job(spark, "2025-01")
     assert code == 0 and written == {HITS: [], ALERTS: []}
-    code, written, recorded, _ = run_job(spark, "2025-06")
-    assert code == 1 and written == {} and recorded == []
+    for when in ("2025-06", "2025-02-05"):          # on 5 February the window still reaches the edges of the days before
+        code, written, recorded, _ = run_job(spark, when)
+        assert code == 1 and written == {} and recorded == []
 
 
 def test_an_account_that_silver_does_not_know_closes_the_gate(spark):
     code, written, _, _ = run_job(spark, "2025-02", accounts="my")
+    assert code == 1 and written == {}
+
+
+def test_an_edge_without_its_transaction_closes_the_gate(spark):
+    code, written, _, _ = run_job(spark, "2025-02", without="t2")
     assert code == 1 and written == {}
 
 
