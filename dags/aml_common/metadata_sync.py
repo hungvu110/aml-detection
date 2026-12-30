@@ -290,32 +290,34 @@ def contract_entities(tables: dict[str, dict], contracts: dict[str, dict], check
 
     A contract of DataHub is a list of assertions. The first one says whether the table has the columns of the contract, and is computed here
     from Unity Catalog. The others are the rules of the contract file: those that ran are already there (`checked`), and those that never
-    ran are written without a result, so the page shows that they were not checked. One contract for a table: DataHub shows only the first."""
+    ran are written without a result. The page counts only the assertions with a result, so in a table where no rule ran the columns get none
+    either (unless they are wrong): it would read "all passing". One contract for a table: DataHub shows only the first."""
     ran, assertions, found = {a["urn"] for a in checked}, [], []
     for name, table in sorted(tables.items()):
         contract, dataset = contracts[name], dataset_urn(name)
         columns = [{"name": n, "type_text": c["type"], "nullable": not c["required"]} for n, c in contract["columns"].items()]
-        differ, schema_urn = _columns_differ(contract, table), assertion_urn(name, contract["id"], "columns of the contract")
+        differ, schema_urn = _columns_differ(contract, table), assertion_urn(name, "", "columns of the contract")
+        rules = {assertion_urn(name, contract["id"], rule["rule_id"]): rule for rule in contract["rules"]}
+        result = {"type": "FAILURE", "nativeResults": {"columns_that_differ": ", ".join(differ)}} if differ else {"type": "SUCCESS"}
+        said = {
+            "assertionRunSummary": {"lastFailedAtMillis" if differ else "lastPassedAtMillis": now_ms, "assertionStatus": "FAILING" if differ else "PASSING"},
+            "assertionRunEvent": {"timestampMillis": now_ms, "runId": "metadata_sync", "asserteeUrn": dataset, "assertionUrn": schema_urn,
+                                  "status": "COMPLETE", "result": result}} if differ or ran & set(rules) else {}
         assertions.append(_entity(
             schema_urn, assertionInfo={"type": "DATA_SCHEMA", "description": "The table has the columns of its contract", "source": {"type": "EXTERNAL"},
                                        "schemaAssertion": {"entity": dataset, "compatibility": "EXACT_MATCH", "schema": {
                                            "schemaName": name, "platform": PLATFORM, "version": 0, "hash": "",
                                            "platformSchema": {"com.linkedin.schema.OtherSchema": {"rawSchema": ""}},
                                            "fields": [_field(c, contract) for c in columns]}}},
-            dataPlatformInstance={"platform": PLATFORM}, status={"removed": False},
-            assertionRunSummary={"lastFailedAtMillis" if differ else "lastPassedAtMillis": now_ms, "assertionStatus": "FAILING" if differ else "PASSING"},
-            assertionRunEvent={"timestampMillis": now_ms, "runId": "metadata_sync", "asserteeUrn": dataset, "assertionUrn": schema_urn, "status": "COMPLETE",
-                               "result": {"type": "FAILURE", "nativeResults": {"columns_that_differ": ", ".join(differ)}} if differ else {"type": "SUCCESS"}}))
-        parts = {"schema": [schema_urn], "dataQuality": []}
-        for rule in contract["rules"]:
-            urn = assertion_urn(name, contract["id"], rule["rule_id"])
-            parts["schema" if rule["check_type"] == "schema" else "dataQuality"].append(urn)
-            if urn not in ran:
-                assertions.append(_entity(urn, assertionInfo=_rule_info(name, contract["id"], **rule), dataPlatformInstance={"platform": QUALITY_PLATFORM},
-                                          status={"removed": False}))
+            dataPlatformInstance={"platform": PLATFORM}, status={"removed": False}, **said))
+        for urn in [u for u in rules if u not in ran]:
+            info = _rule_info(name, contract["id"], **rules[urn])
+            info["customProperties"]["never_ran"] = "true"          # gone() may hide it without a result of the table; the first result removes the mark
+            assertions.append(_entity(urn, assertionInfo=info, dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False}))
+        # every rule in dataQuality, also those on the types: the page draws only the first assertion of `schema`
         found.append(_entity(
-            contract_urn(name), dataContractProperties={"entity": dataset, "rawContract": contract["text"],
-                                                        **{part: [{"assertion": urn} for urn in urns] for part, urns in parts.items()}},
+            contract_urn(name), dataContractProperties={"entity": dataset, "rawContract": contract["text"], "schema": [{"assertion": schema_urn}],
+                                                        "dataQuality": [{"assertion": urn} for urn in rules]},
             dataContractStatus={"state": "ACTIVE" if contract["status"] == "active" else "PENDING"}, status={"removed": False}))
     return {"assertion": assertions}, {"datacontract": found}
 
@@ -334,11 +336,13 @@ def gone(shown_datasets: dict[str, dict], shown_assertions: dict[str, dict], tab
     if len(old_tables) > MAX_HIDDEN:
         raise SyncError(f"{len(old_tables)} tables that DataHub shows are not in Unity Catalog (more than {MAX_HIDDEN}): nothing is hidden, "
                         "look at Unity Catalog first")
-    # a rule is dropped when its table has results and none for it, and its contract does not name it; a table without any result says nothing
+    # a rule is dropped when its contract does not name it and its table has results, none for it. A table without any result says nothing about
+    # the rules that ran before; a rule that never ran is known from the contract alone
     checked = {a["assertionInfo"]["value"]["customAssertion"]["entity"] for a in checks
                if "assertionRunEvent" in a and "customAssertion" in a["assertionInfo"]["value"]}
     kept = {a["urn"] for a in checks}
-    old_rules = sorted(urn for urn, info in shown_assertions.items() if urn not in kept and _rule_table(urn, info) in checked)
+    old_rules = sorted(urn for urn, info in shown_assertions.items() if urn not in kept and (table := _rule_table(urn, info))
+                       and (table in checked or "never_ran" in info["customProperties"]))
     return {"dataset": [_entity(urn, status={"removed": True}) for urn in old_tables],
             "assertion": [_entity(urn, status={"removed": True}) for urn in old_rules]}
 
