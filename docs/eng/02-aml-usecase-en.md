@@ -202,10 +202,10 @@ UC1's risk tier does not raise alerts directly. It lowers rule thresholds for hi
 
 - **The list:** the people and organisations of OpenSanctions under sanctions or politically exposed, 745,000 entities with 1.13 million names (snapshot of 10 Dec 2026). The original file is not copied into a table: it is 2.4 GiB, and it stays pinned where the data is generated.
 - **No blocking.** 11,500 names against the whole list take about 4 minutes of one core, and a block on the first characters would lose the names that differ there. Above 100,000 names the job stops and says that it needs blocking.
-- **The score is noisy.** A first and last name taken at random has about 200 names of the list at 0.85 or more, and 5 at 0.92 or more (measured with made-up names). So only the 5 closest entities of an account are kept, and `n_candidates` says how many there were.
+- **The score is noisy.** A first and last name taken at random has about 200 names of the list at 0.85 or more, and 5 at 0.92 or more (measured with made-up names). So every match of an account is kept, because people share names and the one under sanctions may be any of them, but only the 5 closest reviews; `n_candidates` says how many entities there were.
 - **The thresholds** are in `reference/screening.yaml`, with a version. They are those above and were not tuned; UC6 measures them against the planted names.
 - **IBM:** an entity that is only a number ("Corporation #82502") has no name to screen and is left out.
-- A hit has the account and the name of the list, never the name of the customer. `MATCH` becomes an alert in UC5, `REVIEW` goes to a person.
+- A hit has the account and the name of the list, not the name of the customer. For a match the two are nearly the same, so whoever reads `screening_hit` learns about what that customer is called: that is what a screening finds. `MATCH` becomes an alert in UC5, `REVIEW` goes to a person.
 
 ### UC3. Rule-based transaction monitoring
 

@@ -25,7 +25,7 @@ PACKAGES: dict[str, dict] = {
     "ingestion": {"tests": "ingestion", "cov": "aml_ingestion", "java": True, "amlgentex": False,
                   "paths": ["ingestion/", "governance/", "contracts/"]},
     "processing": {"tests": "processing", "cov": "aml_processing", "java": True, "amlgentex": False,
-                   "paths": ["processing/", "ingestion/", "governance/", "contracts/"]},
+                   "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/"]},
     # its tests read deploy/helm/opa/files/data.json (the seed) and golden.json
     "access-console": {"tests": "access-console", "cov": "aml_access_console", "java": False, "amlgentex": False,
                        "paths": ["access-console/", "deploy/helm/opa/"]},

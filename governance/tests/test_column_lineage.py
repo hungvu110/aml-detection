@@ -32,6 +32,8 @@ ALLOWED = {
     ("silver.transaction", ROWS): _CASE, ("silver.transaction_ext", ROWS): _CASE,
     ("silver.account_ext", "entity_type"): ({"bronze.accounts.entity_name": {"CONDITIONAL", "TRANSFORMATION"}},
                                             "the legal type at the start of the name (Corporation #123), never the name: the contract allows six values"),
+    ("gold.screening_hit", ROWS): ({f"silver.account_ext.{name}": {"FILTER", "JOIN"} for name in ("customer_name", "entity_name")},
+                                   "the name of a customer decides which accounts have a hit, which is what a screening is; no column holds it"),
 }
 # (table without its catalog) -> the tables it reads beside its declared inputs
 ALLOWED_INPUTS = {"silver.transaction": {"bronze.patterns"}, "silver.transaction_ext": {"bronze.patterns"},      # the same left join

@@ -33,5 +33,5 @@ def entities(lines: DataFrame) -> DataFrame:
     kind = F.when(F.col("schema").isin(*PERSON), "PERSON").when(F.col("schema").isin(*ORGANISATION), "ORGANISATION")
     listed = F.exists("properties.topics", lambda t: t.startswith("sanction") | (t == "role.pep"))
     return (lines.select(F.col("id").alias("entity_id"), kind.alias("entity_type"), "caption", "properties").where(F.col("entity_type").isNotNull() & listed)
-            .withColumn("found", F.udf(comparable_names, NAMES)("caption", "properties.name", "properties.alias")).where(F.col("found").isNotNull())
+            .withColumn("found", F.udf(comparable_names, NAMES).asNondeterministic()("caption", "properties.name", "properties.alias")).where(F.col("found").isNotNull())
             .select("entity_id", "entity_type", "found.*", F.sort_array("properties.country").alias("countries"), F.sort_array("properties.topics").alias("topics")))

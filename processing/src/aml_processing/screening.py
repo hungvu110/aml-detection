@@ -17,7 +17,7 @@ from aml_processing.silver_transaction import reference_dir
 NAME_COLUMN = {"amlgentex": "customer_name", "ibm": "entity_name"}
 PLACEHOLDER = r" #\d+$"             # "Corporation #82502": IBM gives most entities a number and no name, so there is nothing to screen
 MAX_NAMES = 100_000                 # distinct names; above it the comparison needs blocking
-CHUNK = 1_000                       # names of the list compared at once: a matrix of 1 000 x 11 500 scores is 92 MB in each Python worker
+CHUNK, SLICE = 1_000, 10_000        # names of the list, and of the customers, compared at once: a matrix of 80 MB in each Python worker
 FOUND = "array<struct<customer_norm: string, entity_id: string, name_matched: string, score: double>>"
 
 
@@ -30,7 +30,7 @@ class Thresholds:
     version: str
     match_score: float
     review_score: float
-    max_hits_per_account: int
+    max_reviews_per_account: int
 
 
 def load_thresholds(path: str | None = None) -> Thresholds:
@@ -38,9 +38,9 @@ def load_thresholds(path: str | None = None) -> Thresholds:
         said = yaml.safe_load(handle)
     if set(said) != set(Thresholds.__dataclass_fields__):
         raise ScreeningError(f"screening.yaml must have exactly {sorted(Thresholds.__dataclass_fields__)}")
-    found = Thresholds(str(said["version"]), float(said["match_score"]), float(said["review_score"]), int(said["max_hits_per_account"]))
-    if not 0 < found.review_score <= found.match_score <= 1 or found.max_hits_per_account < 1:
-        raise ScreeningError("0 < review_score <= match_score <= 1, and at least one hit for an account")
+    found = Thresholds(str(said["version"]), float(said["match_score"]), float(said["review_score"]), int(said["max_reviews_per_account"]))
+    if not 0 < found.review_score <= found.match_score <= 1 or found.max_reviews_per_account < 1:
+        raise ScreeningError("0 < review_score <= match_score <= 1, and at least one review for an account")
     return found
 
 
@@ -66,11 +66,13 @@ def compare(customer_norms: list[str], chunk: Iterable, least: float) -> list[tu
     from rapidfuzz import process
     from rapidfuzz.distance import JaroWinkler
 
-    rows = list(chunk)
-    if not rows or not customer_norms:
-        return []
-    scores = process.cdist(customer_norms, [r["name_norm"] for r in rows], scorer=JaroWinkler.normalized_similarity, score_cutoff=least, dtype=np.float64)
-    return [(customer_norms[i], rows[j]["entity_id"], rows[j]["name"], float(scores[i, j])) for i, j in np.argwhere(scores >= least)]
+    rows, found = list(chunk), []
+    listed = [r["name_norm"] for r in rows]
+    for start in range(0, len(customer_norms) if rows else 0, SLICE):
+        some = customer_norms[start:start + SLICE]
+        scores = process.cdist(some, listed, scorer=JaroWinkler.normalized_similarity, score_cutoff=least, dtype=np.float64)
+        found += [(some[i], rows[j]["entity_id"], rows[j]["name"], float(scores[i, j])) for i, j in np.argwhere(scores >= least)]
+    return found
 
 
 def matches(names: DataFrame, customer_norms: list[str], least: float) -> DataFrame:
@@ -78,19 +80,23 @@ def matches(names: DataFrame, customer_norms: list[str], least: float) -> DataFr
     spark = names.sparkSession
     shared = spark.sparkContext.broadcast(sorted(customer_norms))
     chunks = max(1, math.ceil(names.count() / CHUNK))
-    found = F.udf(lambda chunk: compare(shared.value, chunk, least), FOUND)
+    found = F.udf(lambda chunk: compare(shared.value, chunk, least), FOUND).asNondeterministic()        # or Spark may run it twice, to filter before the explode
     grouped = names.groupBy(F.pmod(F.xxhash64("entity_id", "name_norm"), F.lit(chunks)).alias("chunk")).agg(F.collect_list(F.struct("entity_id", "name", "name_norm")).alias("names"))
     return grouped.select(F.explode(found("names")).alias("one")).select("one.*")
 
 
 def hits(accounts: DataFrame, found: DataFrame, thresholds: Thresholds) -> DataFrame:
-    """The closest entities of each account: account_key, entity_id, name_matched, match_score, match_class, hit_rank, n_candidates. An entity counts once, by
-    its closest name. Equal scores are put in order by the entity, so the same data gives the same hits."""
+    """The hits of each account: account_key, entity_id, name_matched, match_score, match_class, hit_rank, n_candidates. Every MATCH is kept: people share names,
+    and the one under sanctions may be any of them. Of the REVIEWs only the closest are. An entity counts once, by its closest name. Equal scores are put in
+    order by the entity, so the same data gives the same hits."""
+    found = found.withColumn("score", F.round("score", 4)).where(F.col("score") >= thresholds.review_score)       # rounded once: what is shown is what decides
+    is_match = F.col("score") >= thresholds.match_score
     closest = Window.partitionBy("customer_norm", "entity_id").orderBy(F.desc("score"), "name_matched")
     entities = found.withColumn("_n", F.row_number().over(closest)).where(F.col("_n") == 1).drop("_n")
-    order = Window.partitionBy("customer_norm").orderBy(F.desc("score"), "entity_id")
-    ranked = (entities.withColumn("hit_rank", F.row_number().over(order)).withColumn("n_candidates", F.count("*").over(Window.partitionBy("customer_norm")).cast("int"))
-              .where(F.col("hit_rank") <= thresholds.max_hits_per_account))
+    name = Window.partitionBy("customer_norm")
+    ranked = (entities.withColumn("hit_rank", F.row_number().over(name.orderBy(F.desc("score"), "entity_id")))
+              .withColumn("n_candidates", F.count("*").over(name).cast("int")).withColumn("_matches", F.count(F.when(is_match, 1)).over(name))
+              .where(F.col("hit_rank") <= F.col("_matches") + thresholds.max_reviews_per_account))
     return accounts.join(ranked, "customer_norm").select(
-        "account_key", "entity_id", "name_matched", F.round("score", 4).alias("match_score"),
-        F.when(F.col("score") >= thresholds.match_score, "MATCH").otherwise("REVIEW").alias("match_class"), "hit_rank", "n_candidates")
+        "account_key", "entity_id", "name_matched", F.col("score").alias("match_score"),
+        F.when(is_match, "MATCH").otherwise("REVIEW").alias("match_class"), "hit_rank", "n_candidates")

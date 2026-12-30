@@ -60,6 +60,28 @@
   },
   "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.amount_base": ["FILTER"], "aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
  },
+ "aml_amlgentex.gold.screening_hit": {
+  "inputs": ["aml_amlgentex.silver.account_ext", "aml_shared.reference.watchlist_entity"],
+  "columns": {
+   "hit_id": {"aml_amlgentex.silver.account_ext.account_key": ["TRANSFORMATION"], "aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "business_date": {},
+   "account_key": {"aml_amlgentex.silver.account_ext.account_key": ["IDENTITY"]},
+   "entity_id": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "name_matched": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "match_score": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "match_class": {"aml_shared.reference.watchlist_entity.aliases": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.name": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.name_norm": ["CONDITIONAL"]},
+   "hit_rank": {"aml_shared.reference.watchlist_entity.aliases": ["WINDOW"], "aml_shared.reference.watchlist_entity.aliases_norm": ["WINDOW"], "aml_shared.reference.watchlist_entity.entity_id": ["WINDOW"], "aml_shared.reference.watchlist_entity.name": ["WINDOW"], "aml_shared.reference.watchlist_entity.name_norm": ["WINDOW"]},
+   "n_candidates": {"aml_shared.reference.watchlist_entity.aliases": ["WINDOW"], "aml_shared.reference.watchlist_entity.aliases_norm": ["WINDOW"], "aml_shared.reference.watchlist_entity.entity_id": ["WINDOW"], "aml_shared.reference.watchlist_entity.name": ["WINDOW"], "aml_shared.reference.watchlist_entity.name_norm": ["WINDOW"]},
+   "list_snapshot_date": {},
+   "thresholds_version": {},
+   "status": {},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {"aml_amlgentex.silver.account_ext.customer_name": ["FILTER", "JOIN"], "aml_shared.reference.watchlist_entity.aliases": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.aliases_norm": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.entity_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.name": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.name_norm": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.snapshot_date": ["FILTER"]}
+ },
  "aml_amlgentex.silver.account": {
   "inputs": ["aml_amlgentex.bronze.accounts"],
   "columns": {
@@ -200,6 +222,28 @@
    "schema_version": {}
   },
   "rows": {"aml_ibm.features.account_counterparty.account_key": ["JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_ibm.features.account_counterparty.direction": ["JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER"], "aml_ibm.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
+ },
+ "aml_ibm.gold.screening_hit": {
+  "inputs": ["aml_ibm.silver.account_ext", "aml_shared.reference.watchlist_entity"],
+  "columns": {
+   "hit_id": {"aml_ibm.silver.account_ext.account_key": ["TRANSFORMATION"], "aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "business_date": {},
+   "account_key": {"aml_ibm.silver.account_ext.account_key": ["IDENTITY"]},
+   "entity_id": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "name_matched": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "match_score": {"aml_shared.reference.watchlist_entity.aliases": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["AGGREGATION", "CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name": ["AGGREGATION"], "aml_shared.reference.watchlist_entity.name_norm": ["AGGREGATION"]},
+   "match_class": {"aml_shared.reference.watchlist_entity.aliases": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.aliases_norm": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.entity_id": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.name": ["CONDITIONAL"], "aml_shared.reference.watchlist_entity.name_norm": ["CONDITIONAL"]},
+   "hit_rank": {"aml_shared.reference.watchlist_entity.aliases": ["WINDOW"], "aml_shared.reference.watchlist_entity.aliases_norm": ["WINDOW"], "aml_shared.reference.watchlist_entity.entity_id": ["WINDOW"], "aml_shared.reference.watchlist_entity.name": ["WINDOW"], "aml_shared.reference.watchlist_entity.name_norm": ["WINDOW"]},
+   "n_candidates": {"aml_shared.reference.watchlist_entity.aliases": ["WINDOW"], "aml_shared.reference.watchlist_entity.aliases_norm": ["WINDOW"], "aml_shared.reference.watchlist_entity.entity_id": ["WINDOW"], "aml_shared.reference.watchlist_entity.name": ["WINDOW"], "aml_shared.reference.watchlist_entity.name_norm": ["WINDOW"]},
+   "list_snapshot_date": {},
+   "thresholds_version": {},
+   "status": {},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {"aml_ibm.silver.account_ext.entity_name": ["FILTER", "JOIN"], "aml_shared.reference.watchlist_entity.aliases": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.aliases_norm": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.entity_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.name": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.name_norm": ["FILTER", "GROUP_BY", "JOIN"], "aml_shared.reference.watchlist_entity.snapshot_date": ["FILTER"]}
  },
  "aml_ibm.silver.account": {
   "inputs": ["aml_ibm.bronze.accounts"],
