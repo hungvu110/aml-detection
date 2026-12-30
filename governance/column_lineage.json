@@ -1,5 +1,6 @@
 {
  "aml_amlgentex.features.account_counterparty": {
+  "inputs": ["aml_amlgentex.features.account_counterparty", "aml_amlgentex.silver.account_edge_daily"],
   "columns": {
    "account_key": {"aml_amlgentex.silver.account_edge_daily.dst_account_key": ["IDENTITY"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["IDENTITY"]},
    "cpty_account_key": {"aml_amlgentex.silver.account_edge_daily.dst_account_key": ["IDENTITY"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["IDENTITY"]},
@@ -13,6 +14,7 @@
   "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "JOIN"]}
  },
  "aml_amlgentex.features.account_daily_agg": {
+  "inputs": ["aml_amlgentex.features.account_counterparty", "aml_amlgentex.silver.account_edge_daily", "aml_amlgentex.silver.transaction"],
   "columns": {
    "account_key": {"aml_amlgentex.silver.transaction.from_account_key": ["IDENTITY"], "aml_amlgentex.silver.transaction.to_account_key": ["IDENTITY"]},
    "business_date": {"aml_amlgentex.silver.transaction.business_date": ["IDENTITY"]},
@@ -38,6 +40,7 @@
   "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
  },
  "aml_amlgentex.silver.account": {
+  "inputs": ["aml_amlgentex.bronze.accounts"],
   "columns": {
    "account_key": {"aml_amlgentex.bronze.accounts.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.shard_id": ["TRANSFORMATION"]},
    "shard_id": {"aml_amlgentex.bronze.accounts.shard_id": ["IDENTITY"]},
@@ -55,6 +58,7 @@
   "rows": {}
  },
  "aml_amlgentex.silver.account_edge_daily": {
+  "inputs": ["aml_amlgentex.silver.transaction"],
   "columns": {
    "business_date": {"aml_amlgentex.silver.transaction.business_date": ["IDENTITY"]},
    "src_account_key": {"aml_amlgentex.silver.transaction.from_account_key": ["IDENTITY"]},
@@ -72,6 +76,7 @@
   "rows": {"aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY"]}
  },
  "aml_amlgentex.silver.account_ext": {
+  "inputs": ["aml_amlgentex.bronze.accounts", "aml_amlgentex.bronze.customer_name_seed"],
   "columns": {
    "account_key": {"aml_amlgentex.bronze.accounts.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.shard_id": ["TRANSFORMATION"]},
    "age": {"aml_amlgentex.bronze.accounts.age": ["TRANSFORMATION"]},
@@ -87,6 +92,7 @@
   "rows": {"aml_amlgentex.bronze.accounts.account_id": ["JOIN"], "aml_amlgentex.bronze.accounts.shard_id": ["JOIN"], "aml_amlgentex.bronze.customer_name_seed.account_id": ["JOIN"], "aml_amlgentex.bronze.customer_name_seed.shard_id": ["JOIN"]}
  },
  "aml_amlgentex.silver.transaction": {
+  "inputs": ["aml_amlgentex.bronze.tx_log", "file:fx_rate.csv"],
   "columns": {
    "txn_id": {"aml_amlgentex.bronze.tx_log.amount": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.is_sar": ["WINDOW"], "aml_amlgentex.bronze.tx_log.model_type": ["WINDOW"], "aml_amlgentex.bronze.tx_log.name_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.name_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.pattern_id": ["WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.shard_id": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.step": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.type": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_amlgentex.bronze.tx_log.ingest_date": ["IDENTITY"]},
@@ -114,6 +120,7 @@
   "rows": {"aml_amlgentex.bronze.tx_log.bank_orig": ["SORT"], "aml_amlgentex.bronze.tx_log.ingest_date": ["FILTER", "JOIN", "SORT"], "aml_amlgentex.bronze.tx_log.name_orig": ["SORT"], "aml_amlgentex.bronze.tx_log.shard_id": ["SORT"], "file:fx_rate.csv.currency": ["JOIN"], "file:fx_rate.csv.valid_from": ["JOIN"]}
  },
  "aml_amlgentex.silver.transaction_ext": {
+  "inputs": ["aml_amlgentex.bronze.tx_log"],
   "columns": {
    "txn_id": {"aml_amlgentex.bronze.tx_log.amount": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.is_sar": ["WINDOW"], "aml_amlgentex.bronze.tx_log.model_type": ["WINDOW"], "aml_amlgentex.bronze.tx_log.name_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.name_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.pattern_id": ["WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.shard_id": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.step": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.type": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_amlgentex.bronze.tx_log.ingest_date": ["IDENTITY"]},
@@ -134,6 +141,7 @@
   "rows": {"aml_amlgentex.bronze.tx_log.ingest_date": ["FILTER"]}
  },
  "aml_ibm.features.account_counterparty": {
+  "inputs": ["aml_ibm.features.account_counterparty", "aml_ibm.silver.account_edge_daily"],
   "columns": {
    "account_key": {"aml_ibm.silver.account_edge_daily.dst_account_key": ["IDENTITY"], "aml_ibm.silver.account_edge_daily.src_account_key": ["IDENTITY"]},
    "cpty_account_key": {"aml_ibm.silver.account_edge_daily.dst_account_key": ["IDENTITY"], "aml_ibm.silver.account_edge_daily.src_account_key": ["IDENTITY"]},
@@ -147,6 +155,7 @@
   "rows": {"aml_ibm.features.account_counterparty.account_key": ["JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_ibm.features.account_counterparty.direction": ["JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER"], "aml_ibm.silver.account_edge_daily.business_date": ["FILTER"], "aml_ibm.silver.account_edge_daily.dst_account_key": ["FILTER", "JOIN"], "aml_ibm.silver.account_edge_daily.src_account_key": ["FILTER", "JOIN"]}
  },
  "aml_ibm.features.account_daily_agg": {
+  "inputs": ["aml_ibm.features.account_counterparty", "aml_ibm.silver.account_edge_daily", "aml_ibm.silver.transaction"],
   "columns": {
    "account_key": {"aml_ibm.silver.transaction.from_account_key": ["IDENTITY"], "aml_ibm.silver.transaction.to_account_key": ["IDENTITY"]},
    "business_date": {"aml_ibm.silver.transaction.business_date": ["IDENTITY"]},
@@ -172,6 +181,7 @@
   "rows": {"aml_ibm.features.account_counterparty.account_key": ["JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_ibm.features.account_counterparty.direction": ["JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER"], "aml_ibm.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
  },
  "aml_ibm.silver.account": {
+  "inputs": ["aml_ibm.bronze.accounts"],
   "columns": {
    "account_key": {"aml_ibm.bronze.accounts.account_number": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.variant": ["TRANSFORMATION"]},
    "shard_id": {},
@@ -189,6 +199,7 @@
   "rows": {}
  },
  "aml_ibm.silver.account_edge_daily": {
+  "inputs": ["aml_ibm.silver.transaction"],
   "columns": {
    "business_date": {"aml_ibm.silver.transaction.business_date": ["IDENTITY"]},
    "src_account_key": {"aml_ibm.silver.transaction.from_account_key": ["IDENTITY"]},
@@ -206,6 +217,7 @@
   "rows": {"aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY"]}
  },
  "aml_ibm.silver.account_ext": {
+  "inputs": ["aml_ibm.bronze.accounts", "aml_ibm.bronze.entity_name_seed"],
   "columns": {
    "account_key": {"aml_ibm.bronze.accounts.account_number": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.variant": ["TRANSFORMATION"]},
    "entity_name": {"aml_ibm.bronze.accounts.entity_name": ["CONDITIONAL", "TRANSFORMATION"], "aml_ibm.bronze.entity_name_seed.entity_name": ["CONDITIONAL", "TRANSFORMATION"]},
@@ -218,6 +230,7 @@
   "rows": {"aml_ibm.bronze.accounts.entity_id": ["JOIN"], "aml_ibm.bronze.accounts.variant": ["JOIN"], "aml_ibm.bronze.entity_name_seed.entity_id": ["JOIN"], "aml_ibm.bronze.entity_name_seed.variant": ["JOIN"]}
  },
  "aml_ibm.silver.bank": {
+  "inputs": ["aml_ibm.bronze.accounts"],
   "columns": {
    "variant": {"aml_ibm.bronze.accounts.variant": ["IDENTITY"]},
    "bank_id": {"aml_ibm.bronze.accounts.bank_id": ["TRANSFORMATION"]},
@@ -233,6 +246,7 @@
   "rows": {"aml_ibm.bronze.accounts.bank_id": ["GROUP_BY"], "aml_ibm.bronze.accounts.variant": ["GROUP_BY"]}
  },
  "aml_ibm.silver.transaction": {
+  "inputs": ["aml_ibm.bronze.patterns", "aml_ibm.bronze.trans", "file:fx_rate.csv"],
   "columns": {
    "txn_id": {"aml_ibm.bronze.trans.amount_paid": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.amount_received": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.is_laundering": ["WINDOW"], "aml_ibm.bronze.trans.payment_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.payment_format": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.receiving_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.ts": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.variant": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_ibm.bronze.trans.ts": ["TRANSFORMATION"]},
@@ -260,6 +274,7 @@
   "rows": {"aml_ibm.bronze.patterns.amount_paid": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.amount_received": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.from_account_raw": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.from_bank": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.payment_currency": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.payment_format": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.receiving_currency": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.to_account_raw": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.to_bank": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.ts": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.variant": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.bronze.trans.amount_paid": ["JOIN"], "aml_ibm.bronze.trans.amount_received": ["JOIN"], "aml_ibm.bronze.trans.from_account_raw": ["JOIN", "SORT"], "aml_ibm.bronze.trans.from_bank": ["JOIN", "SORT"], "aml_ibm.bronze.trans.ingest_date": ["FILTER"], "aml_ibm.bronze.trans.payment_currency": ["JOIN"], "aml_ibm.bronze.trans.payment_format": ["JOIN"], "aml_ibm.bronze.trans.receiving_currency": ["JOIN"], "aml_ibm.bronze.trans.to_account_raw": ["JOIN"], "aml_ibm.bronze.trans.to_bank": ["JOIN"], "aml_ibm.bronze.trans.ts": ["JOIN", "SORT"], "aml_ibm.bronze.trans.variant": ["FILTER", "JOIN", "SORT"], "file:fx_rate.csv.currency": ["JOIN"], "file:fx_rate.csv.valid_from": ["JOIN"]}
  },
  "aml_ibm.silver.transaction_ext": {
+  "inputs": ["aml_ibm.bronze.patterns", "aml_ibm.bronze.trans"],
   "columns": {
    "txn_id": {"aml_ibm.bronze.trans.amount_paid": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.amount_received": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.is_laundering": ["WINDOW"], "aml_ibm.bronze.trans.payment_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.payment_format": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.receiving_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.ts": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.variant": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_ibm.bronze.trans.ts": ["TRANSFORMATION"]},
@@ -274,6 +289,7 @@
   "rows": {"aml_ibm.bronze.patterns.amount_paid": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.amount_received": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.from_account_raw": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.from_bank": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.payment_currency": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.payment_format": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.receiving_currency": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.to_account_raw": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.to_bank": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.ts": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.variant": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.bronze.trans.amount_paid": ["JOIN"], "aml_ibm.bronze.trans.amount_received": ["JOIN"], "aml_ibm.bronze.trans.from_account_raw": ["JOIN"], "aml_ibm.bronze.trans.from_bank": ["JOIN"], "aml_ibm.bronze.trans.ingest_date": ["FILTER"], "aml_ibm.bronze.trans.payment_currency": ["JOIN"], "aml_ibm.bronze.trans.payment_format": ["JOIN"], "aml_ibm.bronze.trans.receiving_currency": ["JOIN"], "aml_ibm.bronze.trans.to_account_raw": ["JOIN"], "aml_ibm.bronze.trans.to_bank": ["JOIN"], "aml_ibm.bronze.trans.ts": ["JOIN"], "aml_ibm.bronze.trans.variant": ["FILTER", "JOIN"]}
  },
  "aml_labels.amlgentex.account_label_daily": {
+  "inputs": ["aml_amlgentex.silver.transaction", "aml_labels.amlgentex.txn_label"],
   "columns": {
    "account_key": {"aml_amlgentex.silver.transaction.from_account_key": ["TRANSFORMATION"], "aml_amlgentex.silver.transaction.to_account_key": ["TRANSFORMATION"]},
    "business_date": {"aml_amlgentex.silver.transaction.business_date": ["IDENTITY"]},
@@ -288,6 +304,7 @@
   "rows": {"aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY"], "aml_amlgentex.silver.transaction.txn_id": ["JOIN"], "aml_labels.amlgentex.txn_label.business_date": ["FILTER"], "aml_labels.amlgentex.txn_label.is_sar": ["FILTER"], "aml_labels.amlgentex.txn_label.txn_id": ["JOIN"]}
  },
  "aml_labels.amlgentex.laundering_pattern": {
+  "inputs": ["aml_amlgentex.bronze.accounts", "aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models", "aml_amlgentex.bronze.tx_log"],
   "columns": {
    "pattern_id": {"aml_amlgentex.bronze.alert_models.model_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.alert_models.shard_id": ["TRANSFORMATION"]},
    "account_key": {"aml_amlgentex.bronze.accounts.bank_id": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.bronze.alert_models.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.alert_models.shard_id": ["TRANSFORMATION"]},
@@ -304,6 +321,7 @@
   "rows": {"aml_amlgentex.bronze.accounts.account_id": ["JOIN"], "aml_amlgentex.bronze.accounts.shard_id": ["JOIN"], "aml_amlgentex.bronze.alert_models.account_id": ["JOIN"], "aml_amlgentex.bronze.alert_models.model_id": ["JOIN"], "aml_amlgentex.bronze.alert_models.shard_id": ["JOIN"], "aml_amlgentex.bronze.normal_models.model_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.bronze.normal_models.shard_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.bronze.tx_log.is_sar": ["FILTER"], "aml_amlgentex.bronze.tx_log.pattern_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.bronze.tx_log.shard_id": ["GROUP_BY", "JOIN"]}
  },
  "aml_labels.amlgentex.normal_pattern": {
+  "inputs": ["aml_amlgentex.bronze.accounts", "aml_amlgentex.bronze.normal_models"],
   "columns": {
    "pattern_id": {"aml_amlgentex.bronze.normal_models.model_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.normal_models.shard_id": ["TRANSFORMATION"]},
    "account_key": {"aml_amlgentex.bronze.accounts.bank_id": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.bronze.normal_models.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.normal_models.shard_id": ["TRANSFORMATION"]},
@@ -317,6 +335,7 @@
   "rows": {"aml_amlgentex.bronze.accounts.account_id": ["JOIN"], "aml_amlgentex.bronze.accounts.shard_id": ["JOIN"], "aml_amlgentex.bronze.normal_models.account_id": ["JOIN"], "aml_amlgentex.bronze.normal_models.shard_id": ["JOIN"]}
  },
  "aml_labels.amlgentex.screening_truth": {
+  "inputs": ["aml_amlgentex.bronze.accounts", "aml_amlgentex.bronze.customer_name_seed"],
   "columns": {
    "account_key": {"aml_amlgentex.bronze.accounts.bank_id": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.bronze.customer_name_seed.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.customer_name_seed.shard_id": ["TRANSFORMATION"]},
    "planted_entity_id": {"aml_amlgentex.bronze.customer_name_seed.planted_entity_id": ["IDENTITY"]},
@@ -330,6 +349,7 @@
   "rows": {"aml_amlgentex.bronze.accounts.account_id": ["JOIN"], "aml_amlgentex.bronze.accounts.shard_id": ["JOIN"], "aml_amlgentex.bronze.customer_name_seed.account_id": ["JOIN"], "aml_amlgentex.bronze.customer_name_seed.planted_entity_id": ["FILTER"], "aml_amlgentex.bronze.customer_name_seed.shard_id": ["JOIN"]}
  },
  "aml_labels.amlgentex.txn_label": {
+  "inputs": ["aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models", "aml_amlgentex.bronze.tx_log"],
   "columns": {
    "txn_id": {"aml_amlgentex.bronze.tx_log.amount": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.days_in_bank_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.is_sar": ["WINDOW"], "aml_amlgentex.bronze.tx_log.model_type": ["WINDOW"], "aml_amlgentex.bronze.tx_log.name_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.name_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.newbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.oldbalance_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.pattern_id": ["WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_dest": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.phone_changes_orig": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.shard_id": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.step": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_amlgentex.bronze.tx_log.type": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_amlgentex.bronze.tx_log.ingest_date": ["IDENTITY"]},
@@ -345,6 +365,7 @@
   "rows": {"aml_amlgentex.bronze.alert_models.model_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.bronze.alert_models.shard_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.bronze.normal_models.model_id": ["JOIN"], "aml_amlgentex.bronze.normal_models.shard_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.bronze.tx_log.ingest_date": ["FILTER"], "aml_amlgentex.bronze.tx_log.pattern_id": ["JOIN"], "aml_amlgentex.bronze.tx_log.shard_id": ["JOIN"]}
  },
  "aml_labels.ibm.account_label_daily": {
+  "inputs": ["aml_ibm.silver.transaction", "aml_labels.ibm.txn_label"],
   "columns": {
    "account_key": {"aml_ibm.silver.transaction.from_account_key": ["TRANSFORMATION"], "aml_ibm.silver.transaction.to_account_key": ["TRANSFORMATION"]},
    "business_date": {"aml_ibm.silver.transaction.business_date": ["IDENTITY"]},
@@ -359,6 +380,7 @@
   "rows": {"aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY"], "aml_ibm.silver.transaction.txn_id": ["JOIN"], "aml_labels.ibm.txn_label.business_date": ["FILTER"], "aml_labels.ibm.txn_label.is_sar": ["FILTER"], "aml_labels.ibm.txn_label.txn_id": ["JOIN"]}
  },
  "aml_labels.ibm.laundering_pattern": {
+  "inputs": ["aml_ibm.bronze.patterns"],
   "columns": {
    "pattern_id": {"aml_ibm.bronze.patterns.attempt_id": ["TRANSFORMATION"], "aml_ibm.bronze.patterns.variant": ["TRANSFORMATION"]},
    "account_key": {"aml_ibm.bronze.patterns.from_account_raw": ["TRANSFORMATION"], "aml_ibm.bronze.patterns.from_bank": ["TRANSFORMATION"], "aml_ibm.bronze.patterns.to_account_raw": ["TRANSFORMATION"], "aml_ibm.bronze.patterns.to_bank": ["TRANSFORMATION"], "aml_ibm.bronze.patterns.variant": ["TRANSFORMATION"]},
@@ -375,6 +397,7 @@
   "rows": {"aml_ibm.bronze.patterns.attempt_id": ["GROUP_BY", "JOIN"], "aml_ibm.bronze.patterns.variant": ["GROUP_BY", "JOIN"]}
  },
  "aml_labels.ibm.screening_truth": {
+  "inputs": ["aml_ibm.bronze.accounts", "aml_ibm.bronze.entity_name_seed"],
   "columns": {
    "account_key": {"aml_ibm.bronze.accounts.account_number": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_ibm.bronze.accounts.variant": ["TRANSFORMATION"]},
    "planted_entity_id": {"aml_ibm.bronze.entity_name_seed.planted_entity_id": ["IDENTITY"]},
@@ -388,6 +411,7 @@
   "rows": {"aml_ibm.bronze.accounts.entity_id": ["JOIN"], "aml_ibm.bronze.accounts.variant": ["JOIN"], "aml_ibm.bronze.entity_name_seed.entity_id": ["JOIN"], "aml_ibm.bronze.entity_name_seed.planted_entity_id": ["FILTER"], "aml_ibm.bronze.entity_name_seed.variant": ["JOIN"]}
  },
  "aml_labels.ibm.txn_label": {
+  "inputs": ["aml_ibm.bronze.patterns", "aml_ibm.bronze.trans"],
   "columns": {
    "txn_id": {"aml_ibm.bronze.trans.amount_paid": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.amount_received": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.from_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.is_laundering": ["WINDOW"], "aml_ibm.bronze.trans.payment_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.payment_format": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.receiving_currency": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_account_raw": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.to_bank": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.ts": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"], "aml_ibm.bronze.trans.variant": ["CONDITIONAL", "TRANSFORMATION", "WINDOW"]},
    "business_date": {"aml_ibm.bronze.trans.ts": ["TRANSFORMATION"]},

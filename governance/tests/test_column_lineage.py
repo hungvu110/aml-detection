@@ -1,5 +1,7 @@
 """No label and no customer name reaches silver, features or gold: test T13 of doc 06, on every column (governance/column_lineage.json, which the
-workflow `lineage` keeps equal to what the code of the jobs does). Standard library and PyYAML only: the workflow `contracts` runs it."""
+workflow `lineage` keeps equal to what the code of the jobs does). Standard library and PyYAML only: the workflow `contracts` runs it.
+
+What it cannot see: a value that a job collects in its driver and puts back as a constant, and which kind of join was used. No job does the first."""
 import copy
 import json
 import unittest
@@ -11,85 +13,132 @@ ROOT = Path(__file__).resolve().parents[2]
 LINEAGE = json.loads((ROOT / "governance" / "column_lineage.json").read_text())
 SEALED = ("C3", "C5")            # doc 06 s3: names, and labels
 ROWS = "(rows)"                  # what decides which rows a table has: joins, filters, groups
+LABEL_BRONZE = ("alert_models", "normal_models", "patterns")      # doc 06 s2.3: a label as a whole, so every column of them counts as one
+NOT_MADE_FROM_TABLES = {"aml_analysis.dq.dq_result"}              # the gate of every job writes it
 
-# (table without its catalog, column) -> (the sealed sources it may have, why that tells nothing). A new line here is a decision: say why.
+# (table without its catalog, column) -> ({sealed source: the ways it may be used}, why that tells nothing). Another source, or another way, fails.
+# A new line here is a decision: say why.
+_ORDER = ({name: {"WINDOW"} for name in ("bronze.tx_log.is_sar", "bronze.tx_log.pattern_id", "bronze.tx_log.model_type", "bronze.trans.is_laundering")},
+          "only puts lines that are the same in every other column in a fixed order, before they are numbered")
+_CASE_KEY = ("ts", "from_bank", "from_account_raw", "to_bank", "to_account_raw", "amount_received", "receiving_currency", "amount_paid", "payment_currency",
+             "payment_format")
+_CASE = ({"bronze.patterns.variant": {"JOIN", "GROUP_BY", "FILTER"}, **{f"bronze.patterns.{name}": {"JOIN", "GROUP_BY"} for name in _CASE_KEY}},
+         "a left join on a key made unique first: it adds the case for txn_label, and no row comes or goes. That it stays a left join is tested in "
+         "processing/tests/test_silver_transaction.py")
 ALLOWED = {
-    ("silver.transaction", "txn_id"): ({"bronze.tx_log.is_sar", "bronze.tx_log.pattern_id", "bronze.tx_log.model_type", "bronze.trans.is_laundering"},
-                                       "only puts lines that are the same in every other column in a fixed order, before they are numbered"),
-    ("silver.transaction", ROWS): ({"bronze.patterns.*"}, "a left join on a key made unique first: it adds the case for txn_label, and no row comes or goes"),
-    ("silver.account_ext", "entity_type"): ({"bronze.accounts.entity_name"}, "the legal type at the start of the name (Corporation #123), never the name"),
+    ("silver.transaction", "txn_id"): _ORDER, ("silver.transaction_ext", "txn_id"): _ORDER,
+    ("silver.transaction", ROWS): _CASE, ("silver.transaction_ext", ROWS): _CASE,
+    ("silver.account_ext", "entity_type"): ({"bronze.accounts.entity_name": {"CONDITIONAL", "TRANSFORMATION"}},
+                                            "the legal type at the start of the name (Corporation #123), never the name: the contract allows six values"),
 }
-ALLOWED["silver.transaction_ext", "txn_id"], ALLOWED["silver.transaction_ext", ROWS] = ALLOWED["silver.transaction", "txn_id"], ALLOWED["silver.transaction", ROWS]
+# (table without its catalog) -> the tables it reads beside its declared inputs
+ALLOWED_INPUTS = {"silver.transaction": {"bronze.patterns"}, "silver.transaction_ext": {"bronze.patterns"},      # the same left join
+                  "features.account_counterparty": {"features.account_counterparty"}}                            # the pairs seen before the day
 
 
-def levels() -> dict[str, str]:
-    """Full column name -> C3 or C5, for the columns that the contracts mark and every column of the label tables."""
-    found = {}
+def contract_tables():
+    """(full table name, kind, {column: class}) of every table of the contracts."""
     for path in (ROOT / "contracts").rglob("*.odcs.yaml"):
         contract = yaml.safe_load(path.read_text())
         properties = {p["property"]: p["value"] for p in contract["customProperties"]}
         for catalog in properties["catalogs"]:
             for table in contract["schema"]:
-                for column in table["properties"]:
-                    level = "C5" if properties["kind"] == "label" else column.get("classification")
-                    if level in SEALED:
-                        found[f"{catalog}.{contract['id'].split('.')[0]}.{table['physicalName']}.{column['name']}"] = level
+                yield (f"{catalog}.{contract['id'].split('.')[0]}.{table['physicalName']}", properties["kind"],
+                       {c["name"]: c.get("classification") for c in table["properties"]})
+
+
+def levels() -> dict[str, str]:
+    """Full column name -> C3 or C5: the columns that the contracts mark, and every column of a table that is a label as a whole."""
+    found = {}
+    for name, kind, columns in contract_tables():
+        whole = kind == "label" or (".bronze." in name and name.rsplit(".", 1)[1] in LABEL_BRONZE)
+        found.update({f"{name}.{column}": "C5" if whole else level for column, level in columns.items() if whole or level in SEALED})
     return found
 
 
-LEVELS = levels()
+def declared_inputs() -> dict[str, set[str]]:
+    found = {}
+    for job in yaml.safe_load((ROOT / "governance" / "lineage.yaml").read_text())["jobs"]:
+        for source in job["sources"]:
+            for table, inputs in job["tables"].items():
+                found[table.replace("<source>", source)] = {i.replace("<source>", source) for i in inputs}
+    return found
+
+
+LEVELS, DECLARED = levels(), declared_inputs()
 
 
 def leaks(lineage: dict) -> list[str]:
     """Every sealed column that a table outside the labels takes something from, unless the target has the same level or ALLOWED says why not.
     Looking at one step is enough: whatever is made from silver is made from columns that passed here."""
-    level, found = LEVELS, []
+    found = []
     for table, said in lineage.items():
         if table.startswith("aml_labels."):
             continue
         catalog, short = table.split(".", 1)
         for column, sources in [*said["columns"].items(), (ROWS, said["rows"])]:
-            allowed = ALLOWED.get((short, column), (set(), ""))[0]
+            allowed = ALLOWED.get((short, column), ({}, ""))[0]
             for source, how in sources.items():
-                name = source.removeprefix(f"{catalog}.")
-                if source in level and level.get(f"{table}.{column}") != level[source] and not {name, f"{name.rsplit('.', 1)[0]}.*"} & allowed:
-                    found.append(f"{table}.{column} <- {source} ({level[source]}, {', '.join(how)})")
+                if source in LEVELS and LEVELS.get(f"{table}.{column}") != LEVELS[source] and not set(how) <= allowed.get(source.removeprefix(f"{catalog}."), set()):
+                    found.append(f"{table}.{column} <- {source} ({LEVELS[source]}, {', '.join(how)})")
+        # a table can be used without any of its columns (a count of its rows)
+        extra = {f"{catalog}.{name}" for name in ALLOWED_INPUTS.get(short, set())}
+        found += [f"{table} reads {name}, which governance/lineage.yaml does not name" for name in said["inputs"]
+                  if not name.startswith("file:") and name not in DECLARED.get(table, set()) | extra]
     return found
 
 
 class ColumnLineageTest(unittest.TestCase):
+    def broken(self, table: str, column: str, source: str, *how: str) -> list[str]:
+        lineage = copy.deepcopy(LINEAGE)
+        said = lineage[table]
+        (said["rows"] if column == ROWS else said["columns"][column])[source] = list(how)
+        return leaks(lineage)
+
     def test_no_label_and_no_name_reaches_silver_features_or_gold(self):
         self.assertEqual(leaks(LINEAGE), [])
 
     def test_a_label_in_a_value_and_a_label_in_a_filter_are_both_found(self):
-        table = "aml_amlgentex.features.account_daily_agg"
-        for place, column in (("columns", "n_in"), ("rows", ROWS)):
-            broken = copy.deepcopy(LINEAGE)
-            target = broken[table]["rows"] if place == "rows" else broken[table]["columns"][column]
-            target["aml_labels.amlgentex.txn_label.is_sar"] = ["CONDITIONAL"]
-            self.assertEqual(leaks(broken), [f"{table}.{column} <- aml_labels.amlgentex.txn_label.is_sar (C5, CONDITIONAL)"])
-        broken = copy.deepcopy(LINEAGE)
-        broken["aml_ibm.silver.account"]["columns"]["bank"]["aml_ibm.bronze.accounts.entity_name"] = ["IDENTITY"]
-        self.assertEqual(len(leaks(broken)), 1)
+        table, label = "aml_amlgentex.features.account_daily_agg", "aml_labels.amlgentex.txn_label.is_sar"
+        self.assertEqual(self.broken(table, "n_in", label, "CONDITIONAL"), [f"{table}.n_in <- {label} (C5, CONDITIONAL)"])
+        self.assertEqual(self.broken(table, ROWS, label, "FILTER"), [f"{table}.{ROWS} <- {label} (C5, FILTER)"])
+        self.assertEqual(len(self.broken("aml_ibm.silver.account", "bank", "aml_ibm.bronze.accounts.entity_name", "IDENTITY")), 1)
+
+    def test_an_exception_is_for_one_way_of_using_a_column(self):
+        for table, column, source, *how in (
+                ("aml_ibm.silver.transaction", "txn_id", "aml_ibm.bronze.trans.is_laundering", "TRANSFORMATION", "WINDOW"),       # hashed into the id
+                ("aml_ibm.silver.transaction", ROWS, "aml_ibm.bronze.patterns.attempt_id", "FILTER"),                            # drops the listed lines
+                ("aml_ibm.silver.transaction", ROWS, "aml_ibm.bronze.patterns.to_bank", "FILTER"),
+                ("aml_ibm.silver.account_ext", "entity_type", "aml_ibm.bronze.accounts.entity_name", "IDENTITY")):                # the name itself
+            with self.subTest(source=source, how=how):
+                self.assertEqual(len(self.broken(table, column, source, *how)), 1)
+
+    def test_every_column_of_a_label_table_is_a_label(self):
+        self.assertEqual(len(self.broken("aml_amlgentex.silver.transaction", ROWS, "aml_amlgentex.bronze.alert_models.shard_id", "JOIN")), 1)
+        self.assertEqual(len(self.broken("aml_ibm.features.account_daily_agg", ROWS, "aml_ibm.bronze.patterns.variant", "FILTER")), 1)
+
+    def test_a_label_table_that_is_only_counted_is_found(self):
+        lineage = copy.deepcopy(LINEAGE)
+        lineage["aml_ibm.features.account_daily_agg"]["inputs"].append("aml_labels.ibm.txn_label")
+        self.assertEqual(leaks(lineage), ["aml_ibm.features.account_daily_agg reads aml_labels.ibm.txn_label, which governance/lineage.yaml does not name"])
 
     def test_every_exception_is_still_needed(self):
-        used = {(table.split(".", 1)[1], column) for table, said in LINEAGE.items() for column, sources in [*said["columns"].items(), (ROWS, said["rows"])]
-                if any(source in LEVELS for source in sources)}
-        self.assertLessEqual(set(ALLOWED), used)
+        for (short, column), (sources, _) in ALLOWED.items():
+            tables = [t for t in LINEAGE if t.split(".", 1)[1] == short]
+            found = {s.split(".", 1)[1]: set(how) for t in tables for s, how in (LINEAGE[t]["rows"] if column == ROWS else LINEAGE[t]["columns"].get(column, {})).items()}
+            for source, ways in sources.items():
+                with self.subTest(short, column=column, source=source):
+                    self.assertEqual(found.get(source), ways)
+        for short, inputs in ALLOWED_INPUTS.items():
+            self.assertLessEqual(inputs, {i.split(".", 1)[1] for t, said in LINEAGE.items() if t.split(".", 1)[1] == short for i in said["inputs"] if "." in i})
 
-    def test_it_agrees_with_the_declared_table_lineage(self):
-        """Each declared table is there, and takes its values from its declared inputs only. A file (the exchange rates) is no table of the catalogue."""
-        declared = {}
-        for job in yaml.safe_load((ROOT / "governance" / "lineage.yaml").read_text())["jobs"]:
-            for source in job["sources"]:
-                for table, inputs in job["tables"].items():
-                    declared[table.replace("<source>", source)] = {i.replace("<source>", source) for i in inputs}
-        self.assertEqual(set(LINEAGE), set(declared))
+    def test_it_agrees_with_the_declared_table_lineage_and_no_table_is_missing(self):
+        """Each declared table reads all its declared inputs. A table of the contracts outside bronze that no job here makes would go unchecked."""
+        self.assertEqual(set(LINEAGE), set(DECLARED))
+        self.assertEqual({name for name, *_ in contract_tables() if ".bronze." not in name} - NOT_MADE_FROM_TABLES, set(LINEAGE))
         for table, said in LINEAGE.items():
-            values = {s.rsplit(".", 1)[0] for sources in said["columns"].values() for s in sources if not s.startswith("file:")}
             with self.subTest(table):
-                self.assertLessEqual(values, declared[table])
-                self.assertLessEqual(declared[table], values | {s.rsplit(".", 1)[0] for s in said["rows"]})
+                self.assertLessEqual(DECLARED[table], set(said["inputs"]))
 
 
 if __name__ == "__main__":
