@@ -16,6 +16,7 @@ from pathlib import Path
 
 import yaml
 
+from aml_common import rule_text
 from aml_common.uc_apply import UnityCatalog
 
 REPO = Path(__file__).resolve().parents[2]            # git-sync brings the whole repository, not only dags/
@@ -38,9 +39,11 @@ CLASSES = {
 FIELD_TYPES = {"string": "StringType", "int": "NumberType", "bigint": "NumberType", "double": "NumberType", "boolean": "BooleanType",
                "date": "DateType", "timestamp": "TimeType"}
 QUALITY_COLUMNS = ["table_name", "rule_id", "contract_id", "contract_version", "check_type", "level", "success", "unexpected_count", "published",
-                   "business_date", "run_id", "checked_at"]          # not observed_value nor expected: they can hold values of the data
+                   "business_date", "run_id", "checked_at", "observed_value", "expected"]
+# the last two can hold values of the data: only a number of rows is taken from them (rule_text.rows_seen and number), and the text stays here
 
 
+LABEL_BRONZE = ("alert_models", "normal_models", "patterns")       # doc 06 s2.3: tables of bronze that are a label as a whole
 MAX_HIDDEN = 5          # more tables gone at once than this is an outage or a half-built catalogue, not a clean-up
 LOAD_NAME = re.compile(r":([A-Za-z]\w*)$")          # `<DAG run>:<load>`, see landing.static_run_id; a run id without it ends with a time, `...+00:00`
 
@@ -90,23 +93,26 @@ def _checks_of(contract: dict) -> list:
 
 def load_contracts(root: Path = REPO) -> dict[str, dict]:
     """Full table name -> what its contract says."""
-    found = {}
+    found, notes = {}, yaml.safe_load((root / "governance" / "rule_notes.yaml").read_text())
     for path in sorted((root / "contracts").rglob("*.odcs.yaml")):
         text = path.read_text()
         contract = yaml.safe_load(text)
-        rules = [{"rule_id": c.rule_id, "check_type": c.check_type, "level": c.level} for c in _checks_of(contract)]
+        checks = _checks_of(contract)
         properties = {p["property"]: p["value"] for p in contract["customProperties"]}
         members = {m["role"]: m["username"] for m in contract["team"]["members"]}
         for table in contract["schema"]:
             for catalog in properties["catalogs"]:
-                found[f"{catalog}.{contract['id'].split('.')[0]}.{table['physicalName']}"] = {
+                name = f"{catalog}.{contract['id'].split('.')[0]}.{table['physicalName']}"
+                found[name] = {
                     "id": contract["id"], "version": str(contract["version"]), "purpose": contract["description"]["purpose"],
                     "kind": properties["kind"], "level": properties["classification"], "owner": members["owner"], "producer": members["producer"],
-                    "status": contract["status"], "rules": rules, "text": text,
+                    "status": contract["status"], "text": text,
                     "columns": {c["name"]: {"description": c.get("description", ""), "level": c.get("classification"),
                                             "key": bool(c.get("primaryKey")), "type": c["physicalType"], "required": bool(c.get("required"))}
                                 for c in table["properties"]},
                 }
+                found[name]["rules"] = [{"rule_id": c.rule_id, "check_type": c.check_type, "level": c.level, "check": c,
+                                         "text": rule_text.explain(c, name, found[name], notes, str(path.relative_to(root)))} for c in checks]
     return found
 
 
@@ -244,7 +250,7 @@ def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineag
 
 
 def rule_states(rows: list[dict]) -> list[dict]:
-    """One entry for each rule of each table: {"row", "loads", "failed", "checked_at"}.
+    """One entry for each rule of each table: {"row", "loads", "failed", "results", "checked_at"}.
 
     A table is loaded in parts (a day, a variant of IBM), and each part passes or fails by itself. The newest result of each part counts, and
     the rule is red while one part is: a part that passes later says nothing about the one that failed. `row` is the newest failure, or the
@@ -269,7 +275,7 @@ def rule_states(rows: list[dict]) -> list[dict]:
     for rule in sorted(parts):
         results = sorted(parts[rule].values(), key=lambda r: r["checked_at"])
         failed = [r for r in results if not r["success"]]
-        states.append({"row": (failed or results)[-1], "loads": len(results), "failed": len(failed), "checked_at": results[-1]["checked_at"]})
+        states.append({"row": (failed or results)[-1], "loads": len(results), "failed": len(failed), "results": results, "checked_at": results[-1]["checked_at"]})
     return states
 
 
@@ -277,28 +283,92 @@ def assertion_urn(table: str, contract_id: str, rule_id: str) -> str:
     return "urn:li:assertion:" + hashlib.md5(f"{table}|{contract_id}|{rule_id}".encode()).hexdigest()  # noqa: S324 (a stable id)
 
 
-def _rule_info(table: str, contract_id: str, rule_id: str, check_type: str, level: str) -> dict:
-    return {"type": "CUSTOM", "description": f"{rule_id} ({check_type}, {level.lower()})",
-            "customAssertion": {"type": check_type, "entity": dataset_urn(table)}, "source": {"type": "EXTERNAL"},
-            "customProperties": {"rule_id": rule_id, "contract": contract_id}}
+def _rule_info(table: str, contract_id: str, rule_id: str, check_type: str, level: str, said: dict | None, results: list[str] = ()) -> dict:
+    """said: the words of the rule (rule_text.explain), None for a rule that the contract no longer has. results: its numbers, on top of its logic, which
+    is the part of the page that is open."""
+    info = {"type": "CUSTOM", "description": f"{rule_id} ({check_type}, {level.lower()})", "source": {"type": "EXTERNAL"},
+            "customAssertion": {"type": check_type, "entity": dataset_urn(table)}, "customProperties": {"rule_id": rule_id, "contract": contract_id}}
+    if said:
+        info["description"] = said["title"]
+        info["customAssertion"]["logic"] = "\n".join([*(f"-- {line}" for line in results), said["logic"]])
+        if said["columns"]:
+            info["customAssertion"]["fields"] = [field_urn(table, column) for column in said["columns"]]
+        info["customProperties"].update({key: said[key] for key in ("why", "if_it_fails", "column_meaning", "checked_by", "defined_in") if said[key]})
+    return info
 
 
-def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
+def _is_label_table(full_name: str) -> bool:
+    """How many rows such a table has tells how many answers there are (C5), and people who may not read the labels open DataHub."""
+    catalog, schema, table = full_name.split(".")
+    return catalog == "aml_labels" or (schema == "bronze" and table in LABEL_BRONZE)
+
+
+def _rows_of_loads(rows: list[dict]) -> dict[tuple, int]:
+    """(table, day, run) -> the rows of that load, which the checks on a column report. A check written in SQL reports only the rows that fail."""
+    found: dict[tuple, int] = {}
+    for row in rows:
+        seen = rule_text.rows_seen(row["observed_value"])
+        if seen is not None:
+            load = (row["table_name"], row["business_date"], row["run_id"])
+            found[load] = max(seen, found.get(load, 0))
+    return found
+
+
+def _numbers(state: dict, kind: str | None, loads: dict[tuple, int]) -> tuple[dict[str, str], list[str]]:
+    """(the numbers of the newest result and of all loads, the same as sentences). Counts of rows only, and no count for a label table."""
+    row, hide = state["row"], _is_label_table(state["row"]["table_name"])
+    numbers = {"this load: business day": str(row["business_date"]), "this load: written": "yes" if row["published"] else "no",
+               "all loads: loads failed": f"{state['failed']} of {state['loads']}", "rule: level": str(row["level"]).lower(),
+               "rule: version of the contract": str(row["contract_version"])}
+    if kind in ("row_count_vs_manifest", "row_count_vs_source"):
+        found, expected = rule_text.number(row["observed_value"]), rule_text.number(row["expected"])
+        if hide or found is None or expected is None:
+            return numbers, []
+        numbers.update({"this load: rows found": f"{found:,}", "this load: rows expected": f"{expected:,}"})
+        return numbers, [f"Newest result ({row['business_date']}): {found:,} rows, {expected:,} expected"]
+
+    def counted(results: list[dict]) -> list[tuple[int, int]]:
+        return [(int(r["unexpected_count"]), loads[load]) for r in results
+                if r["unexpected_count"] is not None and (load := (r["table_name"], r["business_date"], r["run_id"])) in loads]
+
+    this, every = counted([row]), counted(state["results"])
+    if not this:
+        return numbers, []                     # a check of the schema reads no row
+    if kind == "keys_in_parent":
+        if not hide:
+            numbers.update({"this load: keys not found": f"{this[0][0]:,}", "this load: rows checked": f"{this[0][1]:,}"})
+        return numbers, [] if hide else [f"Newest result ({row['business_date']}): {this[0][0]:,} keys not found, in {this[0][1]:,} rows"]
+    now, total = rule_text.share(*this[0], hide=hide), rule_text.share(sum(f for f, _ in every), sum(t for _, t in every), hide=hide)
+    numbers.update({"this load: rows passed": now, "all loads: rows passed": total})
+    if not hide:
+        numbers["this load: rows failed"] = f"{this[0][0]:,}"
+    word = "Newest failed load" if state["failed"] else "Newest load"
+    sentence = [f"{word} ({row['business_date']}): {now.replace(' (', ' rows passed (') if '(' in now else now + ' of the rows passed'}"]
+    if len(every) > 1:
+        sentence.append(f"All {len(every)} loads: {total.replace(' (', ' rows passed (') if '(' in total else total + ' of the rows passed'}")
+    return numbers, sentence
+
+
+def check_entities(rows: list[dict], known: set[str], contracts: dict[str, dict] | None = None) -> dict[str, list[dict]]:
     """One assertion for each rule that ran, with its state. Rows of a table that is not in the catalogue are left out."""
-    found = []
-    for state in rule_states([r for r in rows if r["table_name"] in known]):
+    rows = [r for r in rows if r["table_name"] in known]
+    rules = {(table, contract["id"], r["rule_id"]): r for table, contract in (contracts or {}).items() for r in contract["rules"]}
+    found, loads = [], _rows_of_loads(rows)
+    for state in rule_states(rows):
         row, table = state["row"], dataset_urn(state["row"]["table_name"])
-        urn = assertion_urn(row["table_name"], row["contract_id"], row["rule_id"])
-        details = {"level": str(row["level"]), "business_date": str(row["business_date"]), "published": str(row["published"]).lower(),
-                   "contract_version": str(row["contract_version"]), "loads": str(state["loads"]), "loads_failed": str(state["failed"])}
+        urn, rule = assertion_urn(row["table_name"], row["contract_id"], row["rule_id"]), rules.get((row["table_name"], row["contract_id"], row["rule_id"]))
+        details, sentences = _numbers(state, rule["check"].kind if rule else None, loads)
         result = {"type": "FAILURE" if state["failed"] else "SUCCESS", "nativeResults": details}
-        if row["unexpected_count"] is not None:
+        if row["unexpected_count"] is not None and not _is_label_table(row["table_name"]):
             result["unexpectedCount"] = int(row["unexpected_count"])
+            if (rows_of_load := loads.get((row["table_name"], row["business_date"], row["run_id"]))) is not None:
+                result["rowCount"] = rows_of_load
         at = int(state["checked_at"].timestamp() * 1000)
         # DataHub 1.10.0 updates this summary after each result, but fails to make the first one; its filter on failing rules reads it
         summary = {"lastFailedAtMillis" if state["failed"] else "lastPassedAtMillis": at, "assertionStatus": "FAILING" if state["failed"] else "PASSING"}
         found.append(_entity(
-            urn, assertionInfo=_rule_info(row["table_name"], row["contract_id"], row["rule_id"], str(row["check_type"]), str(row["level"])),
+            urn, assertionInfo=_rule_info(row["table_name"], row["contract_id"], row["rule_id"], str(row["check_type"]), str(row["level"]),
+                                          rule and rule["text"], sentences),
             dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False}, assertionRunSummary=summary,
             assertionRunEvent={"timestampMillis": at, "runId": row["run_id"], "asserteeUrn": table,
                                "assertionUrn": urn, "status": "COMPLETE", "result": result}))
@@ -338,7 +408,8 @@ def contract_entities(tables: dict[str, dict], contracts: dict[str, dict], check
                                            "fields": [_field(c, contract) for c in columns]}}},
             dataPlatformInstance={"platform": PLATFORM}, status={"removed": False}, **said))
         for urn in [u for u in rules if u not in ran]:
-            info = _rule_info(name, contract["id"], **rules[urn])
+            rule = rules[urn]
+            info = _rule_info(name, contract["id"], rule["rule_id"], rule["check_type"], rule["level"], rule["text"])
             info["customProperties"]["never_ran"] = "true"          # gone() may hide it without a result of the table; the first result removes the mark
             assertions.append(_entity(urn, assertionInfo=info, dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False}))
         # every rule in dataQuality, also those on the types: the page draws only the first assertion of `schema`
@@ -426,7 +497,7 @@ def sync(catalog, datahub, checks, now_ms: int, root: Path = REPO, tables: list[
     found = {name: table for name in names if (table := catalog.get(name)) is not None}
     if not found:
         raise SyncError("Unity Catalog shows none of the tables of the contracts: nothing is written, or every table would be hidden")
-    checked = check_entities(checks(), set(found))
+    checked = check_entities(checks(), set(found), contracts)
     contract_checks, contract_pages = contract_entities(found, contracts, checked["assertion"], now_ms)
     steps = [("shared", shared_entities(contracts)), ("glossary", glossary_entities(load_glossary(root))),
              ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms, load_column_lineage(root))),
