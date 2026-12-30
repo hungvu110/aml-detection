@@ -604,7 +604,8 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 | Dataset, schema | UC OSS | `metadata_sync` đọc REST API của UC OSS. Bảng không còn trong UC OSS thì bị ẩn trong DataHub, không bị xoá |
 | Owner, domain, mô tả, tag C0–C6 | Contract ODCS (`team`, `description`, `classification`) | Cùng DAG, đọc file trong Git |
 | Bản thân contract | File ODCS | Nguồn `odcs` của DataHub, **chỉ khi** nó ra khỏi beta (mục 8.8) |
-| Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`). Không có lineage cột |
+| Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`) |
+| Lineage cột | `governance/column_lineage.json` | Không khai báo tay mà sinh ra từ code: CI chạy các job với OpenLineage trên bảng trống (`processing/tools/column_lineage.py`) và báo lỗi khi file đã commit không khớp với code. DataHub hiện mỗi cột được tạo từ cột nào và bằng cách nào; join, lọc và nhóm, vốn ảnh hưởng mọi cột như nhau, nằm trong thuộc tính `rows_decided_by`. OpenLineage không chạy trong cụm: nó chỉ hiểu Unity Catalog mã nguồn mở trên Spark 4, và ở đó không job nào phụ thuộc DataHub |
 | Pipeline, task, lần chạy | Airflow | Làm sau: plugin Airflow của DataHub. Hiện mỗi bảng chỉ ghi tên DAG ghi ra nó |
 | Kết quả kiểm tra | `dq_result` | Mỗi rule một trạng thái: đỏ khi kết quả mới nhất của một lần nạp nào đó (một ngày, một biến thể IBM) là lỗi. Có số đếm nhưng không có giá trị quan sát được (G13) |
 | Data contract của bảng (trang Quality, Data Contract) | `contracts/` | Các cột, được so với Unity Catalog ở mỗi lần chạy, và mọi rule trong file kèm trạng thái. Rule chưa từng chạy hiện ra mà không có kết quả. Nội dung file được lưu kèm |

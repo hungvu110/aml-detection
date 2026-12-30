@@ -16,4 +16,10 @@ records every result in `dq_result` (`published` says whether the partition was 
 uv run pytest governance        # needs Java: the tests run Great Expectations on a local Spark
 ```
 
+## Lineage
+
+`lineage.yaml` (table to table) is declared; `column_lineage.json` (column to column) is made from the code of the jobs. When the workflow `lineage` fails after a
+change of a job, look at the difference it prints, take the file from its artifact `column-lineage`, and commit it. When `tests/test_column_lineage.py` fails, a
+label or a customer name reaches a table that must not have it: change the job; add an exception only when it tells nothing, and say why.
+
 Not built yet: the quality gate for silver and later layers, quarantine, volume and freshness checks, pushing the results into DataHub.

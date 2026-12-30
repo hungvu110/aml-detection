@@ -1,7 +1,9 @@
 # Which table is made from which (doc 08 s8.7), for DataHub: one entry for each job, and `<source>` stands for amlgentex and ibm in turn.
 # Declared here and not collected from Spark, so that no job depends on DataHub. processing/tests/test_lineage.py compares it with the tables
 # the code of the jobs reads and writes. Only what the rows of a table come from: a table that a check of the gate only looks at is not a source.
-# So no label table and no column of labels ever feeds silver or features (test T13): `patterns` of IBM feeds `txn_label` only.
+# So no label table and no column of labels ever feeds silver or features (test T13): `patterns` of IBM feeds `txn_label` only. The lineage of the
+# columns is in column_lineage.json: it is not declared but made from the code (processing/tools/column_lineage.py), and
+# tests/test_column_lineage.py checks T13 on it, column by column.
 jobs:
 - dag: silver_static_datasets
   sources: [amlgentex]

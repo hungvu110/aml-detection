@@ -30,6 +30,7 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
 | Catalogs, schemas, tables, columns and types | Unity Catalog, for the tables of the contracts |
 | Descriptions, owner (business) and producer (technical), class C0 to C6 as a tag, contract and version | `contracts/` |
 | Lineage from table to table | `governance/lineage.yaml`; `processing/tests/test_lineage.py` compares it with the code of the jobs |
+| Lineage from column to column, and how a column is made | `governance/column_lineage.json`, made from the code of the jobs in CI (`processing/tools/column_lineage.py`) |
 | Glossary | `governance/glossary.yaml` |
 | The state of every quality rule: red while the newest result of one load (a day, a variant) is a failure | `aml_analysis.dq.dq_result`, without the values a check has seen (test G13) |
 | The data contract of a table (page Quality, Data Contract): its columns compared with Unity Catalog, and every rule, also those that never ran | `contracts/`, by the same code as the quality gate |
