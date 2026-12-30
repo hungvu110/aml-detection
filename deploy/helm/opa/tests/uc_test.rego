@@ -38,6 +38,16 @@ test_svc_detect_cannot_write_silver if not ask("svc-detect@aml.local", "MODIFY",
 
 test_svc_detect_writes_features if ask("svc-detect@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily"))
 
+# UC3 (doc 06 s4.2): it writes its alerts and the results of its gate, which takes SELECT and MODIFY together; nothing else of gold
+test_svc_detect_writes_its_alerts_and_its_check_results if {
+	every privilege in ["SELECT", "MODIFY"] {
+		ask("svc-detect@aml.local", privilege, table("aml_amlgentex", "gold", "alert_raw"))
+		ask("svc-detect@aml.local", privilege, table("aml_analysis", "dq", "dq_result"))
+	}
+}
+
+test_svc_detect_cannot_read_the_cases if not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "aml_case"))
+
 test_svc_detect_cannot_reach_a_schema_it_has_no_right_on if not ask("svc-detect@aml.local", "USE_SCHEMA", schema("aml_ibm", "bronze"))
 
 # One catalog is not another (doc 06 T19 for the catalog part).

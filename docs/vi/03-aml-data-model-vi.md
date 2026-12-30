@@ -171,7 +171,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
 | `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | business\_date | Cả hai |
-| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày | alert\_id | business\_date | Cả hai |
+| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
 | `graph_pattern_hit` | UC4 | Một pattern đồ thị tìm được trong một cửa sổ | hit\_id | business\_date | Cả hai |
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
 | `case_alert` | UC5 | Một alert thuộc một case | case\_id, alert\_id | không | AMLGentex |
@@ -502,7 +502,7 @@ Gold chia ba nhóm: kết quả phát hiện (UC1–UC4), case (UC5) và đo lư
 | `alert_raw` | UC2, UC3, UC4 | alert\_id | business\_date, account\_key, detector (SCREENING, RULE, GRAPH), rule\_id, rule\_version, variant, observed\_value (MAP), threshold (MAP), txn\_ids (ARRAY), is\_shadow | Cả hai |
 | `graph_pattern_hit` | UC4 | hit\_id | business\_date, pattern\_type, window\_start, window\_end, account\_keys (ARRAY), edges (ARRAY of src, dst, amount, ts), total\_amount | Cả hai |
 
-`alert_raw` là bảng chỉ ghi thêm, không sửa. Mỗi alert giữ đủ rule, phiên bản, variant, giá trị đo được, ngưỡng và danh sách giao dịch, đủ để giải trình mà không phải chạy lại. Alert của phiên bản rule đang chạy shadow có `is_shadow = true` và không được UC5 đọc.
+`alert_raw` không sửa từng dòng: chạy lại một kỳ thì thay các alert của rule trong kỳ đó, và mã alert suy ra từ rule, phiên bản, tài khoản và ngày nên không đổi (30/12/2026). Mỗi alert giữ đủ rule, phiên bản, variant, giá trị đo được, ngưỡng và danh sách giao dịch, đủ để giải trình mà không phải chạy lại. Alert của phiên bản rule đang chạy shadow có `is_shadow = true` và không được UC5 đọc.
 
 ### Case (UC5, chỉ AMLGentex)
 

@@ -215,6 +215,14 @@ The starting rule set. Thresholds are invented and would be converted into the d
 | R4 High-risk counterparty | Sending to or receiving from a bank on the FATF list, or a bank whose `bank_category` is `CRYPTO_EXCHANGE` | 1 day | High-risk jurisdiction, crypto exposure | No (X never deals with this group) | IBM only (needs `silver.bank`) |
 | R5 High-risk customer | As R1–R3, but with thresholds 30% lower if the UC1 tier is high | As the underlying rule | Combination | Y is caught earlier | AMLGentex only (needs UC1's risk tier) |
 
+**What runs (30 Dec 2026): R2 and R3 on AMLGentex**, the DAG `detect_rules_amlgentex`, one month at a time, alerts in `gold.alert_raw`. The thresholds are in `reference/rules.yaml`, a file of the repository: a pull request is the approval of a threshold, until UC6 proposes thresholds and needs the table `aml_shared.config.rule_config`. Measured on the data, they differ from the table above:
+
+- **R1 cannot fire on AMLGentex.** Nobody pays cash in: its 871 cash transactions all go out, and none is above 1,118. R1 comes with IBM, where 10 percent of the transactions are cash.
+- **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 3,726 alerts instead of 207.
+- **R2 has no balance variant.** In AMLGentex a balance changes by exactly the amount of each transaction, so the balance says what the flow says. `features.account_daily_agg_ext` is not built.
+- **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**; UC6 measures them and tries others.
+- The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
+
 R4 comes back into scope now that the real files have been measured, but it is **no longer a pure geography rule**. The reason: IBM's `silver.bank` can assign a country to 97.7 percent of accounts (59.9 percent from names that carry a country, 37.8 percent inferred from a US naming style, recorded in `bank_country_source`) — coverage is more than sufficient. But the 31 countries present are almost all major economies and **none sits on the FATF black list**, so the geography branch will fire almost never.
 
 What the data does carry is the `Crytpo Bank` group — 220,335 accounts, 2.3 percent — separated out as `bank_category = CRYPTO_EXCHANGE`. Crypto-exchange exposure is a real AML typology and is measurable here, so R4 covers both branches: the FATF list (kept because it is the correct business rule, even if it rarely matches) and the crypto counterparty (the branch that actually runs). R4 is an **IBM-only** rule, symmetrical with R5 being AMLGentex-only.

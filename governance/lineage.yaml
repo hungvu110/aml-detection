@@ -56,3 +56,7 @@ jobs:
     - aml_<source>.silver.account_edge_daily
     - aml_<source>.features.account_counterparty
     aml_<source>.features.account_counterparty: [aml_<source>.silver.account_edge_daily]
+- dag: detect_rules_<source>
+  sources: [amlgentex]
+  tables:
+    aml_<source>.gold.alert_raw: [aml_<source>.silver.transaction, aml_<source>.features.account_counterparty]

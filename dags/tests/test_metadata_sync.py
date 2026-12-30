@@ -343,7 +343,7 @@ class MetadataSyncTest(unittest.TestCase):
 
     def test_nothing_is_written_when_a_table_has_an_unknown_type_or_no_contract(self):
         broken = copy.deepcopy(DEFINITIONS[0])
-        broken["columns"][0]["type_text"] = "map<string,string>"
+        broken["columns"][0]["type_text"] = "struct<a:string>"
         name = f"{broken['catalog']}.{broken['schema']}.{broken['name']}"
         with self.assertRaisesRegex(sync.SyncError, "no DataHub type"):
             sync.dataset_entities({name: broken}, sync.load_contracts(), {}, NOW)

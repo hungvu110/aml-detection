@@ -14,6 +14,8 @@ Bronze to silver Spark jobs (doc 03, doc 08 s3). A uv workspace member: `src/aml
 | `features_daily.py` | Plain DataFrame functions of the features, phase A: the IN/OUT pairs of `account_edge_daily`, the first-seen pairs `account_counterparty`, `account_daily_agg` |
 | `features_job.py` | The job `silver_to_features.py <source> <business_date> --run-id <id>`: reads the day of silver and the pairs seen before (never `aml_labels`), a gate on each table, replaces day D of `account_daily_agg` and of `account_counterparty` (1 file per million rows, at most 4). DAG `dags/features_daily.py` |
 | `daily_job.py` | The job `silver_to_daily.py <source> <business_date> --run-id <id>`: reads the day of silver, builds the two tables, a gate on each (their keys must exist in `silver.account`), and only then the day of each is replaced. DAGs `dags/daily_account.py` (`silver_daily_<source>`), one a day, each waits for the transaction DAG of the same day |
+| `rules.py` | Plain DataFrame functions: the rules of UC3 (R2 pass-through, R3 new counterparties) and `load_rules`, which reads `reference/rules.yaml` and refuses what it does not understand |
+| `rules_job.py` | The job `detect_rules.py <source> <month or day> --run-id <id>`: reads silver `transaction` and `features.account_counterparty` (never `aml_labels`), a gate, replaces the alerts of the rules of the period in `gold.alert_raw`. Runs as `svc-detect`. DAG `dags/detect_rules.py` |
 
 The DAG is `dags/silver_static_datasets.py` (by hand, one Spark job for each source, identity `svc-pipeline`). The tables come from the contracts in
 `contracts/silver/`; the job never creates one. The checks of the gate are the rules of those contracts, and every run writes its results to

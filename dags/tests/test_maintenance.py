@@ -22,6 +22,9 @@ class MaintenanceTablesTest(unittest.TestCase):
         self.assertIn("aml_ibm.bronze.trans", maintenance.tables_of("aml_ibm"))
         self.assertIn("aml_amlgentex", maintenance.catalogs())
 
+    def test_gold_is_left_out_because_svc_pipeline_has_no_right_on_it(self):
+        self.assertFalse([name for catalog in maintenance.catalogs() for name in maintenance.tables_of(catalog) if ".gold." in name])
+
 
 if __name__ == "__main__":
     unittest.main()

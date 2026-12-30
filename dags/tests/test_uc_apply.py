@@ -97,6 +97,7 @@ class DeltaStoreTest(unittest.TestCase):
         fake.Schema = list
         schema = types.ModuleType("deltalake.schema")
         schema.PrimitiveType, schema.ArrayType = str, (lambda element, contains_null: ("array", element))
+        schema.MapType = lambda key, value, value_contains_null: ("map", key, value)
         saved = {name: sys.modules.get(name) for name in ("deltalake", "deltalake.schema")}
         sys.modules.update({"deltalake": fake, "deltalake.schema": schema})
         try:
@@ -112,6 +113,11 @@ class DeltaStoreTest(unittest.TestCase):
         wanted = {"delta.autoOptimize.autoCompact": "true"}
         location, kwargs = self._create({**TABLE, "properties": wanted})
         self.assertEqual((location, kwargs["configuration"], kwargs["partition_by"]), (TABLE["location"], wanted, ["d"]))
+
+    def test_a_map_column_is_created_and_compared_the_way_delta_spells_it(self):
+        column = {"name": "threshold", "type_name": "MAP", "type_text": "map<string,double>", "position": 0, "nullable": False}
+        self.assertEqual(_spark_type(column), {"type": "map", "keyType": "string", "valueType": "double", "valueContainsNull": True})
+        self.assertEqual(self._create({**TABLE, "columns": [column]})[1]["schema"], [("threshold", ("map", "string", "double"), False)])
 
     def test_a_table_without_properties_gets_none(self):
         self.assertIsNone(self._create(TABLE)[1]["configuration"])

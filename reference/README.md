@@ -2,6 +2,11 @@
 
 Reference data that no source generates. The silver transaction job reads it from the image (`/opt/aml/reference/`).
 
+## rules.yaml
+
+The rules of UC3 and their thresholds, one entry for each version on each source, with how they were chosen. The job `detect_rules` reads it. A version that
+has raised alerts is never edited: add a new one.
+
 ## fx_rate.csv
 
 `usd_per_unit`: how many US dollars one unit of the currency is worth. One row for each currency and calendar month; a row holds from its

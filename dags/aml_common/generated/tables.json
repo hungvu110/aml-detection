@@ -1029,6 +1029,154 @@
  },
  {
   "catalog": "aml_amlgentex",
+  "schema": "gold",
+  "name": "alert_raw",
+  "comment": "The raw alerts, before UC5 groups them into cases. Each row says which rule and version raised it, what was observed, the thresholds and the transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day",
+  "location": "s3://aml-lake/gold/alert_raw/amlgentex",
+  "columns": [
+   {
+    "name": "alert_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"alert_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Made from the detector, the rule, its version, the account and the day, so that running a period again gives the same id"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The day the alert was raised; the window of the rule ends on it"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account that was alerted on"
+   },
+   {
+    "name": "detector",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"detector\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "What raised it, RULE (UC3), GRAPH (UC4) or SCREENING (UC2)"
+   },
+   {
+    "name": "rule_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"rule_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The rule of document 02, for example R2"
+   },
+   {
+    "name": "rule_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"rule_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of its thresholds, in reference/rules.yaml"
+   },
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "Which way the rule is computed, for a rule that has several"
+   },
+   {
+    "name": "observed_value",
+    "type_name": "MAP",
+    "type_text": "map<string,double>",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"observed_value\", \"type\": {\"type\": \"map\", \"keyType\": \"string\", \"valueType\": \"double\", \"valueContainsNull\": true}, \"nullable\": false, \"metadata\": {}}",
+    "comment": "What was measured, by name"
+   },
+   {
+    "name": "threshold",
+    "type_name": "MAP",
+    "type_text": "map<string,double>",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"threshold\", \"type\": {\"type\": \"map\", \"keyType\": \"string\", \"valueType\": \"double\", \"valueContainsNull\": true}, \"nullable\": false, \"metadata\": {}}",
+    "comment": "The parameters of the rule version, by name"
+   },
+   {
+    "name": "txn_ids",
+    "type_name": "ARRAY",
+    "type_text": "array<string>",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"txn_ids\", \"type\": {\"type\": \"array\", \"elementType\": \"string\", \"containsNull\": true}, \"nullable\": false, \"metadata\": {}}",
+    "comment": "The transactions that raised the alert"
+   },
+   {
+    "name": "is_shadow",
+    "type_name": "BOOLEAN",
+    "type_text": "boolean",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"is_shadow\", \"type\": \"boolean\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Raised by a version on trial; such an alert never reaches the queue of UC5"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_amlgentex",
   "schema": "silver",
   "name": "account",
   "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",

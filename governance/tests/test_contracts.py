@@ -30,6 +30,11 @@ def test_an_array_column_is_checked_as_an_array_whatever_its_element():
     assert checks["type_typologies"].params == {"column": "typologies", "type": "ArrayType"}
 
 
+def test_a_map_column_is_checked_as_a_map():
+    checks = by_id(checks_of(contract([{"name": "threshold", "physicalType": "map<string,double>"}])))
+    assert checks["type_threshold"].params == {"column": "threshold", "type": "MapType"}
+
+
 def test_required_means_not_null_and_unique_means_unique():
     checks = by_id(checks_of(contract([{"name": "id", "physicalType": "string", "required": True, "unique": True}, {"name": "note", "physicalType": "string"}])))
     assert checks["required_id"].kind == "not_null" and checks["required_id"].check_type == "completeness"

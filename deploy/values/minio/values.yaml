@@ -186,7 +186,9 @@ policies:
       - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-config/*] }
-      - { actions: *write, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*] }
+      - { actions: *write, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/gold/graph_pattern_hit/*, arn:aws:s3:::aml-lake/gold/customer_risk_daily/*] }
+      # what its jobs write they must also read: Delta reads the log of a table before every write. Its alerts, and the results of its gate
+      - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/alert_raw/*, arn:aws:s3:::aml-lake/aml_analysis/dq/*] }
       # the customer and entity names (C3): this identity runs hand-written jobs, so the files are closed too, not only the
       # table in Unity Catalog (fixed deny customer-names, doc 14 s16.3)
       - { effect: Deny, actions: *all, resources: [arn:aws:s3:::aml-lake/silver/account_ext, arn:aws:s3:::aml-lake/silver/account_ext/*] }
