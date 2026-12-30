@@ -874,7 +874,7 @@ Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã
 
 G17, phần khóa bí mật của G18 và nửa mạng của G19 đã chạy thật ngày 12/12/2026 trên MinIO và History Server đã triển khai: `svc-history` bị 403 ở `aml-lake`, `aml-labels` và `aml-bronze` và không ghi hay xóa được trong `aml-sparklogs`; một event log 812 sự kiện không chứa khóa của ba job, khóa của `svc-history` hay mật khẩu root; và pod khác không kết nối được cổng 18080 của pod History Server. Ngày 13/12/2026 nửa đăng nhập của G19 cũng đã chạy thật: đăng nhập bằng từng người trong chín user qua Keycloak và `oauth2-proxy`, chỉ `analyst1`, `analyst2`, `admin1` và `admin2` vào được UI, năm người kia nhận 403, mật khẩu sai bị từ chối và truy cập ẩn danh bị chuyển sang trang đăng nhập Keycloak. Phần tên khách hàng đã cấy của G18 chờ một job sàng lọc.
 
-T13 đáng chú ý vì nó chặn lỗi kiểu "ai đó thêm `is_sar` vào bảng feature". Nó cần so với danh sách cột nhãn đã biết (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
+T13 đáng chú ý vì nó chặn lỗi kiểu "ai đó thêm `is_sar` vào bảng feature". Nó cần so với danh sách cột nhãn đã biết (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`). Từ 30/12/2026 nó còn xét mỗi cột được tạo từ đâu (`governance/tests/test_column_lineage.py`): nhãn hoặc tên khách hàng đi vào một giá trị, một điều kiện, một phép join hay một phép lọc đều làm CI báo lỗi, dù cột mới tên là gì. Vài chỗ có dùng cột nhãn mà không để lộ điều gì được liệt kê ở đó kèm lý do.
 
 ### 8.2 Nhật ký truy cập
 

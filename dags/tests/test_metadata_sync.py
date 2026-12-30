@@ -161,6 +161,30 @@ class MetadataSyncTest(unittest.TestCase):
         fields = {f["fieldPath"]: f for f in aspects["schemaMetadata"]["fields"]}
         self.assertTrue(fields["business_date"]["isPartitioningKey"] and fields["txn_id"]["isPartOfKey"])
 
+    def test_a_column_shows_the_columns_it_is_made_from_and_how(self):
+        table = "aml_amlgentex.features.account_daily_agg"
+        lineage = self.table(table)["upstreamLineage"]
+        source = "urn:li:schemaField:(" + sync.dataset_urn("aml_amlgentex.silver.transaction") + ",{})"
+        mine = {f["transformOperation"]: f for f in lineage["fineGrainedLineages"] if f["downstreams"][0].endswith(",amt_cash_in)")}
+        self.assertEqual({how: f["upstreams"] for how, f in mine.items()},
+                         {"AGGREGATION, CONDITIONAL": [source.format("amount_base")], "CONDITIONAL": [source.format("payment_type")]})
+        self.assertEqual(mine["CONDITIONAL"]["downstreams"], [f"urn:li:schemaField:({sync.dataset_urn(table)},amt_cash_in)"])
+        self.assertIn("aml_amlgentex.features.account_counterparty.account_key (JOIN)", self.table(table)["datasetProperties"]["customProperties"]["rows_decided_by"])
+
+    def test_the_columns_come_only_from_tables_that_the_table_lineage_names(self):
+        columns = {f"{t['catalog']}.{t['schema']}.{t['name']}": {c["name"] for c in t["columns"]} for t in DEFINITIONS}
+        count = 0
+        for aspects in run()[1]["dataset"].values():
+            lineage = aspects["upstreamLineage"]
+            tables = {u["dataset"] for u in lineage["upstreams"]}
+            for fine in lineage["fineGrainedLineages"]:
+                for urn in fine["upstreams"]:
+                    dataset, column = urn.removeprefix("urn:li:schemaField:(").removesuffix(")").rsplit(",", 1)
+                    self.assertIn(dataset, tables)
+                    self.assertIn(column, columns[dataset.split(",")[1]])
+                    count += 1
+        self.assertGreater(count, 200)
+
     def test_the_name_column_carries_its_own_class_and_the_labels_belong_to_the_validator(self):
         fields = {f["fieldPath"]: f.get("globalTags") for f in self.table("aml_ibm.silver.account_ext")["schemaMetadata"]["fields"]}
         self.assertEqual(fields["entity_name"], {"tags": [{"tag": "urn:li:tag:C3"}]})

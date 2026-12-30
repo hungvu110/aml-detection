@@ -604,7 +604,8 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 | Datasets, schemas | UC OSS | `metadata_sync` reads the UC OSS REST API. A table that UC OSS no longer has is hidden in DataHub, not erased |
 | Owners, domain, descriptions, C0–C6 tags | ODCS contracts (`team`, `description`, `classification`) | The same DAG, reading the files from Git |
 | The contracts themselves | ODCS files | DataHub's `odcs` source, **only once** it leaves beta (section 8.8) |
-| Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`). No column lineage |
+| Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`) |
+| Column lineage | `governance/column_lineage.json` | Not declared: made from the code. CI runs the jobs with OpenLineage on empty tables (`processing/tools/column_lineage.py`) and fails when the committed file is not what the code gives. DataHub shows from which columns each column is made and how; joins, filters and groups, which touch every column, are the property `rows_decided_by`. OpenLineage does not run in the cluster: it knows the open source Unity Catalog on Spark 4 only, and there no job depends on DataHub |
 | Pipelines, tasks, runs | Airflow | Later: DataHub's Airflow plugin. Today a table only names the DAG that writes it |
 | Check results | `dq_result` | One state for each rule: red while the newest result of one load (a day, an IBM variant) is a failure. With counts but without observed values (G13) |
 | Data contract of a table (page Quality, Data Contract) | `contracts/` | The columns, compared with Unity Catalog at each run, and every rule of the file with its state. A rule that never ran is shown without a result. The text of the file is kept with it |

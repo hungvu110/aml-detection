@@ -874,7 +874,7 @@ Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Post
 
 G17, the secret-key part of G18 and the network half of G19 ran for real on 12 Dec 2026 against the deployed MinIO and History Server: `svc-history` got 403 on `aml-lake`, `aml-labels` and `aml-bronze` and could not write or delete in `aml-sparklogs`; an event log of 812 events held none of three job keys, the `svc-history` key or the root password; and another pod could not connect to port 18080 of the History Server pod. On 13 Dec 2026 the login half of G19 ran for real too: signing in as each of the nine users through Keycloak and `oauth2-proxy`, only `analyst1`, `analyst2`, `admin1` and `admin2` reached the UI, the other five got 403, a wrong password was refused and an anonymous request was sent to the Keycloak login. The planted-name part of G18 waits for a screening job.
 
-T13 matters because it stops errors like "someone added `is_sar` to a feature table". It needs a comparison with the list of known label columns (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`).
+T13 matters because it stops errors like "someone added `is_sar` to a feature table". It needs a comparison with the list of known label columns (`is_sar`, `is_laundering`, `pattern_id`, `model_type`, `planted_entity_id`, `typology`, `label_semantics`). Since 30 Dec 2026 it also looks at what every column is made from (`governance/tests/test_column_lineage.py`): a label or a customer name that enters a value, a condition, a join or a filter fails CI, whatever the new column is called. The few places where a label column is used without telling anything are listed there with the reason.
 
 ### 8.2 Access logs
 

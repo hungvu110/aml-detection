@@ -67,6 +67,10 @@ def term_urn(term_id: str) -> str:
     return f"urn:li:glossaryTerm:{term_id}"
 
 
+def field_urn(full_name: str, column: str) -> str:
+    return f"urn:li:schemaField:({dataset_urn(full_name)},{column})"
+
+
 def contract_urn(full_name: str) -> str:
     return "urn:li:dataContract:" + hashlib.md5(full_name.encode()).hexdigest()  # noqa: S324 (a stable id: a table has one contract)
 
@@ -115,6 +119,11 @@ def load_lineage(root: Path = REPO) -> dict[str, dict]:
                 found[table.replace("<source>", source)] = {"dag": job["dag"].replace("<source>", source),
                                                             "inputs": [i.replace("<source>", source) for i in inputs]}
     return found
+
+
+def load_column_lineage(root: Path = REPO) -> dict[str, dict]:
+    """Full table name -> {"columns": {column: {source column: [how]}}, "rows": {source column: [how]}}, made by processing/tools/column_lineage.py."""
+    return json.loads((root / "governance" / "column_lineage.json").read_text())
 
 
 def load_glossary(root: Path = REPO) -> list[dict]:
@@ -184,7 +193,22 @@ def _field(column: dict, contract: dict) -> dict:
     return field
 
 
-def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineage: dict[str, dict], now_ms: int) -> dict[str, list[dict]]:
+def _columns_from(full_name: str, said: dict) -> list[dict]:
+    """The column lineage of a table as DataHub keeps it: one entry for each column and each way it is made (AGGREGATION, IDENTITY...). A source that is
+    a file, such as the exchange rates, is not in the catalogue."""
+    found = []
+    for column, sources in said["columns"].items():
+        ways: dict[str, list[str]] = {}
+        for source, how in sources.items():
+            if not source.startswith("file:"):
+                ways.setdefault(", ".join(how), []).append(field_urn(*source.rsplit(".", 1)))
+        found += [{"upstreamType": "FIELD_SET", "upstreams": urns, "downstreamType": "FIELD", "downstreams": [field_urn(full_name, column)],
+                   "transformOperation": how, "confidenceScore": 1.0} for how, urns in ways.items()]
+    return found
+
+
+def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineage: dict[str, dict], now_ms: int,
+                     column_lineage: dict[str, dict] | None = None) -> dict[str, list[dict]]:
     """tables: full name -> what Unity Catalog says of it (columns, location). A table without a contract is an error: every one has one."""
     stamp = {"time": now_ms, "actor": ACTOR}
     found = []
@@ -192,9 +216,11 @@ def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineag
         if full_name not in contracts:
             raise SyncError(f"{full_name} is in Unity Catalog and has no contract")
         contract, (catalog, schema, name) = contracts[full_name], full_name.split(".")
-        made = lineage.get(full_name)
+        made, said = lineage.get(full_name), (column_lineage or {}).get(full_name, {"columns": {}, "rows": {}})
         properties = {"contract": contract["id"], "contract_version": contract["version"], "kind": contract["kind"], "written_by": contract["producer"],
-                      **({"dag": made["dag"]} if made else {})}
+                      **({"dag": made["dag"]} if made else {}),
+                      # joins, filters and groups touch every column alike: as arrows they would hide the others, so they are a text
+                      **({"rows_decided_by": "; ".join(f"{source} ({', '.join(how)})" for source, how in said["rows"].items())} if said["rows"] else {})}
         aspects = {
             "status": {"removed": False},
             "datasetProperties": {"name": name, "qualifiedName": full_name, "description": contract["purpose"], "customProperties": properties},
@@ -210,7 +236,8 @@ def dataset_entities(tables: dict[str, dict], contracts: dict[str, dict], lineag
             "subTypes": {"typeNames": ["Table"]},
             "container": {"container": container_urn(f"{catalog}.{schema}")},
             "browsePathsV2": {"path": [{"id": container_urn(n), "urn": container_urn(n)} for n in (catalog, f"{catalog}.{schema}")]},
-            "upstreamLineage": {"upstreams": [{"dataset": dataset_urn(i), "type": "TRANSFORMED", "auditStamp": stamp} for i in made["inputs"]] if made else []},
+            "upstreamLineage": {"upstreams": [{"dataset": dataset_urn(i), "type": "TRANSFORMED", "auditStamp": stamp} for i in made["inputs"]] if made else [],
+                                "fineGrainedLineages": _columns_from(full_name, said)},
         }
         found.append(_entity(dataset_urn(full_name), **aspects))
     return {"dataset": found}
@@ -402,7 +429,7 @@ def sync(catalog, datahub, checks, now_ms: int, root: Path = REPO, tables: list[
     checked = check_entities(checks(), set(found))
     contract_checks, contract_pages = contract_entities(found, contracts, checked["assertion"], now_ms)
     steps = [("shared", shared_entities(contracts)), ("glossary", glossary_entities(load_glossary(root))),
-             ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms)),
+             ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms, load_column_lineage(root))),
              ("checks", checked), ("contract_checks", contract_checks), ("contracts", contract_pages)]
     counts = {name: datahub.write(entities) for name, entities in steps}
     counts["hidden"] = datahub.write(gone(datahub.existing("dataset", "status"), datahub.existing("assertion", "assertionInfo"),
