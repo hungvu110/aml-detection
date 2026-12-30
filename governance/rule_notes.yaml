@@ -69,3 +69,6 @@ rows_match_source:
 silver.bank rows_match_source:
   says: One row for each bank of the bronze accounts
   why: The job makes the banks from the accounts. More rows would mean a bank that is there twice, fewer a bank that was lost.
+every_alert_has_its_transactions:
+  says: Every alert names the transactions that raised it
+  why: An investigator must see what the alert is about. An alert without a transaction also means that the pairs of accounts and the transactions do not agree.

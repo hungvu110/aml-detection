@@ -138,7 +138,7 @@ schema:
     required: true
     description: Version of the table definition in code
   quality:
-  - id: account_exists
+  - id: account_keys_exist
     type: custom
     engine: aml
     implementation: |
