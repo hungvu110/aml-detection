@@ -146,7 +146,7 @@ Notes:
 
 `svc-metadata` has no cell: it only reads metadata through the UC OSS API and the `aml_analysis.dq` table (C6), reads no data table, and writes only to DataHub. `validator` records validation outcomes in `model_gov` through its `transition` function, using a small app or `psql`; reports go to the `aml-evidence` bucket. `svc-history` has no cell either: it reads only the Spark event logs in `aml-sparklogs`, which belong to no data zone, and writes nothing.
 
-`svc-detect` also reads `gold.alert_raw` (its own alerts) and writes the check results of its gate in `aml_analysis.dq` (30 Dec 2026). Neither can be avoided: Delta reads the log of a table before every write, Unity Catalog lets a table be written only with SELECT and MODIFY together, and every job records its checks.
+`svc-detect` also reads `gold.alert_raw`, its own alerts (30 Dec 2026): Delta reads the log of a table before every write, and Unity Catalog lets a table be written only with SELECT and MODIFY together. It still does not write `dq_result`, so the check results of its jobs are in their logs only.
 
 The AML Access Console has a Unity Catalog identity of its own, `access-console@aml.local` (the service account of its Keycloak client), which is not a role and has no cell either: `uc.rego` lets it BROWSE the names of catalogs, schemas and tables, for the console's Resources page, and nothing else. It is set in Git (`data.console_lookup`, next to `bootstrap_admin`), so the console cannot widen it (document 14, section 9).
 

@@ -19,7 +19,7 @@ def plain_functions():
 
 class RulesDagTest(unittest.TestCase):
     def test_the_detection_never_gets_the_label_catalog_and_runs_as_its_own_identity(self):
-        self.assertEqual(plain_functions()["rules_catalogs"]("amlgentex"), ("aml_amlgentex", "aml_analysis"))
+        self.assertEqual(plain_functions()["rules_catalogs"]("amlgentex"), ("aml_amlgentex",))
         self.assertIn('IDENTITY = "svc-detect"', SOURCE)
         self.assertNotIn("SPARK_POD", SOURCE)          # the task pod of svc-pipeline
 
