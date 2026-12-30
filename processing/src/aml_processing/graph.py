@@ -38,25 +38,27 @@ def _leg() -> Column:
 # --- the patterns: (edges, first, last, params) -> one row for each hit: account_key, end_key, account_keys, legs, first_day, business_date ---
 
 def cycles(edges: DataFrame, first: date, last: date, params: dict) -> DataFrame:
+    """One join for each transfer, on one frame that holds the open paths and the closed ones. A union of the cycles of each length would compute the short
+    paths again for every length, and Spark would spend minutes on the plan."""
     days, most = int(params["window_days"]), int(params["max_accounts"])
-    steps = edges.select(F.col("src_account_key").alias("at"), F.col("dst_account_key").alias("to"), F.col("business_date").alias("to_day"),
+    steps = edges.select(F.col("src_account_key").alias("payer"), F.col("dst_account_key").alias("to"), F.col("business_date").alias("to_day"),
                          F.col("first_ts").alias("to_first"), F.col("last_ts").alias("to_last"), _leg().alias("leg"))
-    # `since`: the earliest moment at which the money can be at the account `at`
+    # `at` is where the money is, null once it is back. `since`: the earliest moment at which it can be there. `business_date`: the day it came back
     paths = edges.select(F.col("src_account_key").alias("account_key"), F.array("src_account_key", "dst_account_key").alias("account_keys"),
                          F.array(_leg()).alias("legs"), F.col("business_date").alias("first_day"), F.col("first_ts").alias("since"),
-                         F.col("dst_account_key").alias("at"))
-    closed = None
+                         F.col("dst_account_key").alias("at"), F.lit(None).cast("date").alias("business_date"))
+    back, on = F.col("to") == F.col("account_key"), ~F.array_contains("account_keys", F.col("to"))
     for transfers in range(2, most + 1):
-        longer = (paths.join(steps, "at").where((F.col("to_last") >= F.col("since")) & (F.col("to_day") < F.date_add("first_day", days)))
-                  .withColumn("legs", F.concat("legs", F.array("leg"))))
-        if transfers >= LEAST_ACCOUNTS:
-            back = longer.where((F.col("to") == F.col("account_key")) & F.col("to_day").between(F.lit(first), F.lit(last))).select(
-                "account_key", F.col("account_key").alias("end_key"), "account_keys", "legs", "first_day", F.col("to_day").alias("business_date"))
-            closed = back if closed is None else closed.unionByName(back)
-        paths = longer.where(~F.array_contains("account_keys", F.col("to"))).select(
-            "account_key", F.concat("account_keys", F.array("to")).alias("account_keys"), "legs", "first_day",
-            F.greatest("since", "to_first").alias("since"), F.col("to").alias("at"))
-    return _one_for_each_circle(closed)
+        goes = on if transfers < LEAST_ACCOUNTS else back if transfers == most else back | on
+        in_time = (F.col("to_last") >= F.col("since")) & (F.col("to_day") < F.date_add("first_day", days))
+        paths = (paths.join(steps, (F.col("at") == F.col("payer")) & in_time & goes, "left")
+                 .where(F.col("to").isNotNull() | F.col("business_date").isNotNull())            # an open path that goes nowhere ends here
+                 .select("account_key", F.when(on, F.concat("account_keys", F.array("to"))).otherwise(F.col("account_keys")).alias("account_keys"),
+                         F.when(F.col("to").isNotNull(), F.concat("legs", F.array("leg"))).otherwise(F.col("legs")).alias("legs"), "first_day",
+                         F.greatest("since", "to_first").alias("since"), F.when(on, F.col("to")).alias("at"),
+                         F.coalesce("business_date", F.when(back, F.col("to_day"))).alias("business_date")))
+    closed = paths.where(F.col("business_date").between(F.lit(first), F.lit(last)))
+    return _one_for_each_circle(closed.select("account_key", F.col("account_key").alias("end_key"), "account_keys", "legs", "first_day", "business_date"))
 
 
 def _one_for_each_circle(closed: DataFrame) -> DataFrame:
@@ -77,9 +79,9 @@ def scatter_gathers(edges: DataFrame, first: date, last: date, params: dict) -> 
                        F.col("last_ts").alias("in_last"), _leg().alias("in_leg"))
     passed = out.join(inn, "middleman").where((F.col("in_last") >= F.col("out_first")) & (F.col("in_day") < F.date_add("out_day", days))
                                               & (F.col("account_key") != F.col("end_key")))
-    ends = passed.where(F.col("in_day").between(F.lit(first), F.lit(last))).select("account_key", "end_key", F.col("in_day").alias("business_date")).distinct()
-    windows = ends.join(passed, ["account_key", "end_key"]).where((F.col("in_day") <= F.col("business_date"))
-                                                                 & (F.col("out_day") > F.date_sub("business_date", days)))
+    # one row for each day whose window holds both transfers
+    windows = passed.withColumn("business_date", F.explode(F.sequence("in_day", F.date_add("out_day", days - 1)))).where(
+        F.col("business_date").between(F.lit(first), F.lit(last)))
     found = windows.groupBy("account_key", "end_key", "business_date").agg(
         F.sort_array(F.collect_set("middleman")).alias("middlemen"), F.min("out_day").alias("first_day"),
         F.countDistinct(F.when(F.col("in_day") < F.col("business_date"), F.col("middleman"))).alias("n_before"),
@@ -111,30 +113,31 @@ def found(transaction: DataFrame, edges: DataFrame, patterns: list[Rule], first:
     """The hits of every pattern from `first` to `last`, without the control columns, and with `threshold` for the alerts. `edges` (silver.account_edge_daily)
     must reach back `rules.lookback_days`. The id follows from the pattern, its version, the accounts and the day: running a range again gives the same hits."""
     between = edges.where(F.col("src_account_key") != F.col("dst_account_key"))
-    hits = None
+    hits = threshold = None
     for pattern in patterns:
-        threshold = F.create_map(*[part for name, value in sorted(pattern.params.items()) for part in (F.lit(name), F.lit(float(value)))])
         one = PATTERNS[pattern.rule_id][0](between, first, last, pattern.params).select(
             F.substring(F.sha2(F.concat_ws("|", F.lit("GRAPH"), F.lit(pattern.rule_id), F.lit(pattern.version), "account_keys",
                                            F.col("business_date").cast("string")), 256), 1, 32).alias("hit_id"),
             "business_date", F.lit(pattern.rule_id).alias("pattern_type"), F.lit(pattern.version).alias("pattern_version"), "account_key", "end_key",
-            "account_keys", "first_day", "legs", F.lit(pattern.is_shadow).alias("is_shadow"), threshold.alias("threshold"))
+            "account_keys", "first_day", F.lit(pattern.is_shadow).alias("is_shadow"), "legs")
         hits = one if hits is None else hits.unionByName(one)
-    return _with_transactions(hits, transaction).drop("legs", "end_key")
+        values = F.create_map(*[part for name, value in sorted(pattern.params.items()) for part in (F.lit(name), F.lit(float(value)))])
+        this = (F.col("pattern_type") == pattern.rule_id) & (F.col("pattern_version") == pattern.version)
+        threshold = F.when(this, values) if threshold is None else threshold.when(this, values)
+    return _with_transactions(hits, transaction).withColumn("threshold", threshold).drop("end_key")
 
 
 def _with_transactions(hits: DataFrame, transaction: DataFrame) -> DataFrame:
-    """A hit that misses the transactions of even one of its edges has no `txn_ids`: the gate then refuses the run, instead of a hit that disappears, or that
-    shows only a part of the money, without a word."""
-    legs = hits.select("hit_id", "account_key", "end_key", F.explode("legs").alias("leg")).select(
-        "hit_id", "account_key", "end_key", F.col("leg.src").alias("src"), F.col("leg.dst").alias("dst"), F.col("leg.day").alias("day"))
+    """The transactions of the edges of each hit. A hit that misses those of even one edge has no `txn_ids`: the gate then refuses the run, instead of a hit
+    that disappears, or that shows only a part of the money, without a word."""
+    hit = [name for name in hits.columns if name != "legs"]
+    legs = hits.select(*hit, F.explode("legs").alias("leg")).select(*hit, F.col("leg.src").alias("src"), F.col("leg.dst").alias("dst"), F.col("leg.day").alias("day"))
     moves = transaction.select(F.col("from_account_key").alias("src"), F.col("to_account_key").alias("dst"), F.col("business_date").alias("day"),
                                "txn_id", "amount_base")
-    seen = legs.join(moves, ["src", "dst", "day"], "left").groupBy("hit_id").agg(
+    return legs.join(moves, ["src", "dst", "day"], "left").groupBy(*hit).agg(
         F.when(F.count(F.when(F.col("txn_id").isNull(), 1)) == 0, F.sort_array(F.collect_set("txn_id"))).alias("txn_ids"),
         F.sum(F.when(F.col("src") == F.col("account_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_sent"),
         F.sum(F.when(F.col("dst") == F.col("end_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_arrived"))
-    return hits.join(seen, "hit_id", "left")
 
 
 def alerts(hits: DataFrame) -> DataFrame:
