@@ -43,7 +43,8 @@ QUALITY_COLUMNS = ["table_name", "rule_id", "contract_id", "contract_version", "
 # the last two can hold values of the data: only a number of rows is taken from them (rule_text.rows_seen and number), and the text stays here
 
 
-LABEL_BRONZE = ("alert_models", "normal_models", "patterns")       # doc 06 s2.3: tables of bronze that are a label as a whole
+# tables of bronze whose every row is an answer: the labels (doc 06 s2.3) and the planted names of IBM (UC2). customer_name_seed has a row for each account
+LABEL_BRONZE = ("alert_models", "normal_models", "patterns", "entity_name_seed")
 MAX_HIDDEN = 5          # more tables gone at once than this is an outage or a half-built catalogue, not a clean-up
 LOAD_NAME = re.compile(r":([A-Za-z]\w*)$")          # `<DAG run>:<load>`, see landing.static_run_id; a run id without it ends with a time, `...+00:00`
 
@@ -317,6 +318,7 @@ def _rows_of_loads(rows: list[dict]) -> dict[tuple, int]:
 def _numbers(state: dict, kind: str | None, loads: dict[tuple, int]) -> tuple[dict[str, str], list[str]]:
     """(the numbers of the newest result and of all loads, the same as sentences). Counts of rows only, and no count for a label table."""
     row, hide = state["row"], _is_label_table(state["row"]["table_name"])
+    newest = f"Newest {'failed ' if state['failed'] else ''}load ({row['business_date']})"
     numbers = {"this load: business day": str(row["business_date"]), "this load: written": "yes" if row["published"] else "no",
                "all loads: loads failed": f"{state['failed']} of {state['loads']}", "rule: level": str(row["level"]).lower(),
                "rule: version of the contract": str(row["contract_version"])}
@@ -325,28 +327,37 @@ def _numbers(state: dict, kind: str | None, loads: dict[tuple, int]) -> tuple[di
         if hide or found is None or expected is None:
             return numbers, []
         numbers.update({"this load: rows found": f"{found:,}", "this load: rows expected": f"{expected:,}"})
-        return numbers, [f"Newest result ({row['business_date']}): {found:,} rows, {expected:,} expected"]
+        return numbers, [f"{newest}: {found:,} rows, {expected:,} expected"]
 
     def counted(results: list[dict]) -> list[tuple[int, int]]:
         return [(int(r["unexpected_count"]), loads[load]) for r in results
                 if r["unexpected_count"] is not None and (load := (r["table_name"], r["business_date"], r["run_id"])) in loads]
 
     this, every = counted([row]), counted(state["results"])
-    if not this:
+    if not every:
         return numbers, []                     # a check of the schema reads no row
     if kind == "keys_in_parent":
-        if not hide:
+        if this and not hide:
             numbers.update({"this load: keys not found": f"{this[0][0]:,}", "this load: rows checked": f"{this[0][1]:,}"})
-        return numbers, [] if hide else [f"Newest result ({row['business_date']}): {this[0][0]:,} keys not found, in {this[0][1]:,} rows"]
-    now, total = rule_text.share(*this[0], hide=hide), rule_text.share(sum(f for f, _ in every), sum(t for _, t in every), hide=hide)
-    numbers.update({"this load: rows passed": now, "all loads: rows passed": total})
-    if not hide:
-        numbers["this load: rows failed"] = f"{this[0][0]:,}"
-    word = "Newest failed load" if state["failed"] else "Newest load"
-    sentence = [f"{word} ({row['business_date']}): {now.replace(' (', ' rows passed (') if '(' in now else now + ' of the rows passed'}"]
-    if len(every) > 1:
-        sentence.append(f"All {len(every)} loads: {total.replace(' (', ' rows passed (') if '(' in total else total + ' of the rows passed'}")
-    return numbers, sentence
+        return numbers, [] if hide or not this else [f"{newest}: {this[0][0]:,} keys not found, in {this[0][1]:,} rows"]
+    failed_rows, all_rows = sum(f for f, _ in every), sum(t for _, t in every)
+    total = rule_text.share(failed_rows, all_rows, hide=hide)
+    numbers["all loads: rows passed"] = total
+    if this:
+        numbers["this load: rows passed"] = rule_text.share(*this[0], hide=hide)
+        if not hide:
+            numbers["this load: rows failed"] = f"{this[0][0]:,}"
+
+    def passed(share: str) -> str:
+        return f"{share} of the rows passed" if hide else share.replace(" (", " rows passed (")
+
+    sentences = []
+    if this and (hide or this[0][1]):          # nothing passed or failed in an empty load
+        sentences.append(f"{newest}: {passed(numbers['this load: rows passed'])}")
+    if state["loads"] > 1 and (hide or all_rows):
+        which = f"All {state['loads']} loads" if len(every) == state["loads"] else f"{len(every)} of {state['loads']} loads have numbers"
+        sentences.append(f"{which}: {passed(total)}")
+    return numbers, sentences
 
 
 def check_entities(rows: list[dict], known: set[str], contracts: dict[str, dict] | None = None) -> dict[str, list[dict]]:
@@ -483,7 +494,7 @@ class DataHub:
 
 
 def read_checks(location: str, options: dict) -> list[dict]:
-    """The rows of dq_result, only the columns that hold no value of the data."""
+    """The rows of dq_result, only the columns that are used. Two of them can hold a value of the data, see QUALITY_COLUMNS."""
     from deltalake import DeltaTable
 
     return DeltaTable(location, storage_options=options).to_pyarrow_table(columns=QUALITY_COLUMNS).to_pylist()

@@ -40,8 +40,9 @@ def _sentence_and_logic(check, table: str, types: dict[str, str]) -> tuple[str, 
     if kind == "not_null":
         return f"{p['column']} is never empty", _failing(f"{p['column']} IS NULL")
     if kind == "type":
-        return (f"{p['column']} is of type {types[p['column']]}",
-                f"-- Compares the kind of type in the schema and reads no row (the digits of a decimal are not compared).\n{p['column']}: {p['type']}")
+        kind_of = {"DecimalType": "a decimal", "ArrayType": "an array", "MapType": "a map"}.get(p["type"], f"of type {types[p['column']]}")
+        return (f"{p['column']} is {kind_of}", "-- Compares the kind of type in the schema and reads no row. The digits of a decimal, and what an array holds, are not "
+                                               f"compared.\n{p['column']}: {p['type']}      (contract: {types[p['column']]})")
     if kind == "columns_match":
         return (f"The table has exactly the {len(p['columns'])} columns of its contract",
                 f"-- Compares the names in the schema, in any order, and reads no row.\n{', '.join(p['columns'])}")
@@ -53,20 +54,20 @@ def _sentence_and_logic(check, table: str, types: dict[str, str]) -> tuple[str, 
     if kind == "in_set":
         values = p["values"]
         title = f"{p['column']} is always {values[0]}" if len(values) == 1 else f"{p['column']} is one of {len(values)} allowed values"
-        return title, "-- An empty value is not looked at here.\n" + _failing(f"{p['column']} NOT IN ({', '.join(_literal(v) for v in values)})")
+        return title, "-- An empty value is not looked at here, and counts as passed.\n" + _failing(f"{p['column']} NOT IN ({', '.join(_literal(v) for v in values)})")
     if kind == "unexpected_rows":
         return "", _failing(p["query"].split(" WHERE ", 1)[1])
     if kind == "keys_in_parent":
         parent = f"{table.split('.')[0]}.silver.{p['parent']}"
         if table.startswith("aml_labels."):
             parent = f"aml_{table.split('.')[1]}.silver.{p['parent']}"
-        parts = [f"SELECT COUNT(*) AS keys_missing\nFROM new_rows\nWHERE {c} IS NOT NULL\n  AND NOT EXISTS (SELECT 1 FROM {parent} WHERE {p['parent_column']} = {c})"
-                 for c in p["columns"]]
+        counts = [f"(SELECT COUNT(*) FROM new_rows AS n\n   WHERE n.{c} IS NOT NULL\n     AND NOT EXISTS (SELECT 1 FROM {parent} AS a WHERE a.{p['parent_column']} = n.{c}))"
+                  for c in p["columns"]]
         verb = "exists" if len(p["columns"]) == 1 else "exist"
-        return f"{_and(p['columns'])} {verb} in silver.{p['parent']}", "\n+\n".join(parts)
+        return f"{_and(p['columns'])} {verb} in silver.{p['parent']}", "SELECT\n  " + "\n  + ".join(counts) + "\n  AS keys_missing"
     if kind in ("row_count_vs_manifest", "row_count_vs_source"):
         manifest = kind.endswith("manifest")
-        other = "the total of the manifest that came with the files" if manifest else "the number of rows of the bronze data it is made from"
+        other = "the total of the manifest that came with the files" if manifest else "the number that the job counted on its bronze source"
         title = "As many rows as the manifest of the source announced" if manifest else "As many rows as the bronze data it is made from"
         allowed = f", with a difference of at most {p['tolerance']}" if p.get("tolerance") else ""
         return title, f"SELECT COUNT(*) FROM new_rows\n-- must equal {other}{allowed}"
@@ -77,7 +78,7 @@ def _sentence_and_logic(check, table: str, types: dict[str, str]) -> tuple[str, 
 
 def explain(check, table: str, contract: dict, notes: dict[str, dict], defined_in: str) -> dict:
     """contract: {"columns": {name: {"type", "description"}}}. A rule written in SQL without a note keeps its id as its sentence."""
-    note = notes.get(check.rule_id, {})
+    note = notes.get(f"{check.contract_id} {check.rule_id}") or notes.get(check.rule_id, {})
     columns = check.params.get("columns") or ([check.params["column"]] if "column" in check.params else [])
     if check.kind == "unexpected_rows":
         columns = [c for c in contract["columns"] if re.search(rf"\b{re.escape(c)}\b", check.params["query"])]
@@ -110,5 +111,5 @@ def share(failed: int, total: int, hide: bool = False) -> str:
     """`5,431 of 5,432 (99.98%)`, never rounded up to 100%. `hide` keeps the percentage only: the number of rows of a label table tells how many labels there are."""
     percent = f"{(total - failed) * 10_000 // total / 100:g}%" if total else ""
     if hide:
-        return percent or "no row"
+        return percent or "100%"            # "no row" would say that there is no label
     return f"{total - failed:,} of {total:,}" + (f" ({percent})" if percent else "")
