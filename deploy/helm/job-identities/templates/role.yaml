@@ -1,5 +1,6 @@
-# What the driver of a Spark job needs in its own namespace to start and clean up its executors. Same rules as the role that the Spark
-# Operator chart creates for its shared account, which this chart replaces. None of it is about Secrets: no identity can read a Secret
+# What the driver of a Spark job needs in its own namespace to start and clean up its executors (read in the source of Spark 3.5.2): it makes
+# its executors and one ConfigMap, and at its end deletes by label its pods, ConfigMaps, Services and volume claims. It changes nothing but
+# pods. On which objects: the admission policies job-pods and job-objects. None of it is about Secrets: no identity can read a Secret
 # through the Kubernetes API (a pod gets its MinIO key from an environment variable that the pod spec fills from a Secret).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -9,8 +10,14 @@ metadata:
     app.kubernetes.io/part-of: aml
 rules:
   - apiGroups: [""]
-    resources: [pods, configmaps, persistentvolumeclaims, services]
+    resources: [pods]
     verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, services]
+    verbs: [get, list, watch, delete, deletecollection]
 ---
 # The Airflow task pod of a DAG runs under the identity of the DAG and submits its Spark jobs (SparkKubernetesOperator). The admission
 # policy spark-identity limits what it may submit to jobs that run as itself.

@@ -16,8 +16,8 @@ The list of identities is in the chart's `values.yaml`; this folder has no overr
 | `svc-history` | Reads the Spark event logs (the Spark History Server, not a job; no driver role) | `svc-history` |
 
 The account has the same name as the identity, which is also its user name in MinIO, Postgres, UC and Keycloak (doc 06 s2.2). Each carries the label
-`aml.dev/machine-identity` and the annotation `aml.dev/runs`. Each is bound to the role `spark-driver`, which lets a driver create, read, change and delete
-pods, services, ConfigMaps and PersistentVolumeClaims in the namespace `aml`. It is meant for its own executors, but the role covers all of them (see below). No access to Secrets through the API.
+`aml.dev/machine-identity` and the annotation `aml.dev/runs`. Each is bound to the role `spark-driver`, which lets a driver make its
+executors and one ConfigMap, and delete pods, ConfigMaps, Services and PersistentVolumeClaims at its end; the admission policies below say which ones. No access to Secrets through the API.
 
 Use it in a SparkApplication as `spec.driver.serviceAccount: svc-detect`, together with that identity's key:
 `envSecretKeyRefs: { AWS_SECRET_ACCESS_KEY: { name: minio-users, key: svc-detect } }` (example in `../spark-operator/README.md`). Executors run under the driver's account.
@@ -33,9 +33,11 @@ Use it in a SparkApplication as `spec.driver.serviceAccount: svc-detect`, togeth
 - **Enforced: a job makes pods only as itself.** A driver may create pods, so its code could start one under another identity with the key of that identity. The admission
   policy `job-pods` refuses, for a request of `svc-X`, a pod (new or changed) under any other account. Doc 06 test T27.
 - **The client secret in `uc-clients`** (used by Spark jobs to sign in to Unity Catalog) follows the same rule as the MinIO key: key `X` only for `svc-X`, never the whole Secret.
-- **The role is wide inside `aml`.** Kubernetes cannot say "only the pods of this job", so a driver can delete any pod of the namespace, including MinIO. That is how Spark on Kubernetes works.
-  It can also change the ConfigMaps and Services of the other applications, and mount their volumes (or a folder of the node) in a pod of its own. So `job-pods` closes the direct
-  way to another identity, not every way: a ConfigMap may hold a script or a setting that a pod of another account runs.
-  A separate namespace for jobs would remove it; it is not done.
+- **Enforced: a job touches only the objects of Spark jobs.** The role `spark-driver` cannot change a ConfigMap, and cannot create or change a Service or a PersistentVolumeClaim. The
+  admission policy `job-objects` refuses what is left (create or delete) on an object without the label `spark-app-selector`, so OPA's rules or Airflow's settings are out of reach. Doc 06 test T28.
+- **Enforced: a Spark pod mounts no disk.** The policy `spark-volumes` refuses the volume of another application (MinIO, a database) or a folder of the node, for the executors and,
+  through the Spark Operator, for the drivers. The Pod Security Standard `baseline`, a label of the namespace, refuses for every pod of `aml` what reaches the node. Doc 06 test T29.
+- **Still open.** RBAC cannot say "only the pods of this job", so a driver can delete any pod of the namespace, including MinIO (they start again). A pod of a job can also name a Secret
+  that no policy covers (only the keys of MinIO, Unity Catalog's clients and DataHub are covered). A separate namespace for jobs would remove both; it is not done.
 - **`svc-metadata`** runs the DAG `metadata_sync` (30 Dec 2026): no driver role, its own key in `minio-users` and `uc-clients`, and the system key of DataHub.
 - **No account for** the other MinIO accounts: doc 08 s3.2 lists six. `svc-history` exists only because the policy needs the History Server to run under its own account.

@@ -1,0 +1,45 @@
+# A Spark pod mounts no disk (doc 08 s3.2): not the volume of another application (the disks of MinIO hold the data of every identity) and
+# not a folder of the node. Spark needs scratch space, its configuration and its token, nothing else.
+#
+# It looks at who asks for the pod: a driver (svc-*) for its executors, and the Spark Operator for the drivers, with the volumes a
+# SparkApplication asks for. The pods that Airflow, Argo CD's applications and the others make keep their volumes. The other ways to the
+# node (hostPath, privileged, the processes of the node) are closed for every pod of aml by the Pod Security Standard `baseline`, a label
+# of the namespace (deploy/helm/platform-secrets/templates/namespaces.yaml).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: spark-volumes
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: requester-makes-spark-pods
+      expression: >-
+        request.userInfo.username.startsWith('system:serviceaccount:aml:svc-') ||
+        request.userInfo.username == 'system:serviceaccount:spark-operator:spark-operator-controller'
+  validations:
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v,
+        has(v.emptyDir) || has(v.configMap) || has(v.projected) || has(v.downwardAPI) || has(v.secret))
+      message: "A Spark pod mounts no disk: only emptyDir, configMap, projected, downwardAPI and secret volumes."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: spark-volumes-aml
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  policyName: spark-volumes
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: aml

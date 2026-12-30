@@ -256,7 +256,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it, so the `ValidatingAdmissionPolicy` `datahub-key` lets only pods under DataHub's own ServiceAccounts and `svc-metadata` use it |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
-| Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so a `ValidatingAdmissionPolicy` enforces the link: a pod under `svc-X` can read only the key `X` of the Secret `minio-users`, never the whole Secret, and `minio-root` is for the MinIO pods only. A second policy, `job-pods`, lets a job create or change only pods that run as itself |
+| Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so a `ValidatingAdmissionPolicy` enforces the link: a pod under `svc-X` can read only the key `X` of the Secret `minio-users`, never the whole Secret, and `minio-root` is for the MinIO pods only. A second policy, `job-pods`, lets a job create or change only pods that run as itself; `job-objects` and `spark-volumes` keep it away from the ConfigMaps, Services and disks of the other applications |
 | Argo CD | Keycloak realm `platform` (OIDC with PKCE): `grp_platform_admin` is `role:admin`, `grp_platform_viewer` is `role:readonly`, nobody else has a right; the local `admin` account stays as the way in when Keycloak is down | None: no job calls Argo CD, and CI only commits to Git |
 
 ### 6.4 Limits of each component
@@ -847,6 +847,8 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T25 | A job pod of identity X | Reference the key of another identity, the whole Secret `minio-users`, or `minio-root` | Refused by admission; the pod is not created |
 | T26 | Any pod in `aml` that is not DataHub's | Reference the Secret `datahub-auth-secrets`; as `svc-metadata`, another key than `system_client_secret` or the whole Secret. The same for `datahub-db`, which `svc-metadata` may not use at all | Refused by admission; the pod is not created |
 | T27 | The code of a job of identity X | Create a pod under the ServiceAccount of another identity, or change the image of such a pod | Refused by admission |
+| T28 | The code of a job | Create, change or delete a ConfigMap, a Service or a volume claim that is not of a Spark job (for example the rules of OPA) | Refused by RBAC or admission |
+| T29 | The code of a job, or a SparkApplication | A pod with the volume of another application, a folder of the node, or a privileged container | Refused by admission |
 
 Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Postgres 16) and for DataHub and the quality gate (G13–G16, document 08). Added on 10 Dec 2026. The tests for the Spark History Server (G17–G19, document 08, section 3.6) were added on 12 Dec 2026.
 
@@ -959,7 +961,7 @@ One hardening direction for hand-written jobs, not yet verified: instead of givi
 | 4 | Rego `aml.spark` and `opa test`; the Spark extension (section 6.6) for a few tables; lock Kyuubi configuration; answer section 9.3 | T2, T4, T15, T16, T18–T24 |
 | 5 | `policy.yaml` and the generator (MinIO, OPA bundle, Keycloak, UC, Postgres); the drift-check DAG | T17; edit the real configuration by hand and the DAG reports drift |
 | 6 | Central logging and a sample query for the auditor | Can answer "who read account X" |
-| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T24 runs on Free Edition (T25 to T27 are about Kubernetes) |
+| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T24 runs on Free Edition (T25 to T29 are about Kubernetes) |
 
 Phases 1 and 2 give the most value for the least effort, because they enforce the two hard boundaries (sealed labels and four eyes). Phase 4 is the biggest technical risk, because the extension is hand-written code; build a small prototype before writing the generator in phase 5.
 
