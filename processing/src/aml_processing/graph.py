@@ -62,7 +62,7 @@ def cycles(edges: DataFrame, first: date, last: date, params: dict) -> DataFrame
 def _one_for_each_circle(closed: DataFrame) -> DataFrame:
     """The same accounts in the same order, closed on the same day, are one hit, wherever it is said to start and however often two of them paid each other. Kept:
     the latest money, and when all of it moved on one day the start that sent the most, because every step keeps a part."""
-    start = F.array_position("account_keys", F.array_min("account_keys")).cast("int")
+    start = F.expr("CAST(array_position(account_keys, array_min(account_keys)) AS INT)")
     circle = F.concat(F.slice("account_keys", start, F.size("account_keys")), F.slice("account_keys", F.lit(1), start - 1))
     best = Window.partitionBy("circle", "business_date").orderBy(F.desc("first_day"), F.desc(F.col("legs")[0]["amount"]), "account_key", "legs")
     return closed.withColumn("circle", circle).withColumn("best", F.row_number().over(best)).where("best = 1").drop("circle", "best")
