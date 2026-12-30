@@ -32,7 +32,7 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
 | Lineage from table to table | `governance/lineage.yaml`; `processing/tests/test_lineage.py` compares it with the code of the jobs |
 | Lineage from column to column, and how a column is made | `governance/column_lineage.json`, made from the code of the jobs in CI (`processing/tools/column_lineage.py`) |
 | Glossary | `governance/glossary.yaml` |
-| The state of every quality rule: red while the newest result of one load (a day, a variant) is a failure; how many rows passed | `aml_analysis.dq.dq_result`: numbers of rows only, never a value a check has seen (test G13), and only the percentage for a label table |
+| The state of every quality rule: red while the newest result of one load (a day, a variant) is a failure; how many rows passed | `aml_analysis.dq.dq_result`: numbers of rows only, never a value a check has seen (test G13), and only the percentage for a table whose rows are answers |
 | What a rule means: its sentence, logic as SQL, reason, consequence | `contracts/` and `governance/rule_notes.yaml`, in words by `dags/aml_common/rule_text.py` |
 | The data contract of a table (page Quality, Data Contract): its columns compared with Unity Catalog, and every rule, also those that never ran | `contracts/`, by the same code as the quality gate |
 

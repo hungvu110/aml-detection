@@ -285,13 +285,39 @@ class MetadataSyncTest(unittest.TestCase):
 
     def test_the_number_of_rows_of_a_label_table_is_not_shown(self):
         """How many labels there are is an answer (C5), and people who may not read the labels open DataHub."""
-        for table, column in (("aml_labels.ibm.account_label_daily", "account_key"), ("aml_ibm.bronze.patterns", "variant")):
+        for table, column in (("aml_labels.ibm.account_label_daily", "account_key"), ("aml_ibm.bronze.patterns", "variant"),
+                              ("aml_ibm.bronze.entity_name_seed", "entity_id"), ("aml_amlgentex.bronze.alert_models", "shard_id")):
             contract = sync.load_contracts()[table]["id"]
-            seen = {f"required_{column}": "0 of 4321 rows", "rows_match_manifest": "4321", "account_keys_exist": "0 keys not in account"}
-            written = run([check(table_name=table, contract_id=contract, rule_id=r, observed_value=v, expected="4321") for r, v in seen.items()])[1]
+            seen = {f"required_{column}": "0 of 87654321 rows", "rows_match_manifest": "87654321", "account_keys_exist": "0 keys not in account"}
+            written = run([check(table_name=table, contract_id=contract, rule_id=r, observed_value=v, expected="87654321") for r, v in seen.items()])[1]
             found = written["assertion"][sync.assertion_urn(table, contract, f"required_{column}")]
             self.assertEqual(found["assertionRunEvent"]["result"]["nativeResults"]["this load: rows passed"], "100%")
-            self.assertNotIn("4321", json.dumps(written, default=str).replace(",", ""))
+            self.assertNotIn("87654321", json.dumps(written, default=str).replace(",", ""))
+            failed = run([check(table_name=table, contract_id=contract, rule_id=f"required_{column}", success=False, unexpected_count=76543210,
+                                observed_value="76543210 of 87654321 rows")])[1]
+            self.assertFalse([n for n in ("76543210", "87654321") if n in json.dumps(failed, default=str).replace(",", "")])
+
+    def test_the_sentences_stay_true_when_a_load_failed_or_has_no_number(self):
+        rule, later = "unique_txn_id", check()["checked_at"] + dt.timedelta(minutes=5)
+        urn = sync.assertion_urn(TRANSACTION, "silver.transaction", rule)
+
+        def logic(*rows):
+            return run(rows)[1]["assertion"][urn]["assertionInfo"]["customAssertion"]["logic"]
+
+        failed = check(rule_id=rule, success=False, unexpected_count=1, business_date=dt.date(2022, 8, 22), run_id="r0")
+        no_number = check(rule_id=rule, success=False, unexpected_count=None, observed_value="", business_date=dt.date(2022, 8, 21), run_id="r1",
+                          checked_at=check()["checked_at"] - dt.timedelta(minutes=5))
+        passed = check(rule_id=rule, checked_at=later)
+        said = logic(failed, no_number, passed)
+        self.assertIn("-- Newest failed load (2022-08-22)", said)
+        self.assertIn("-- 2 of 3 loads have numbers: 399 of 400 rows passed (99.75%)", said)
+        self.assertNotIn("rows passed", logic(check(rule_id=rule, observed_value="0 of 0 rows")))
+        only_all = logic({**no_number, "checked_at": later}, passed)          # the newest failure has no number: say what is known
+        self.assertNotIn("Newest", only_all)
+        self.assertIn("-- 1 of 2 loads have numbers: 200 of 200 rows passed (100%)", only_all)
+        keys = [check(rule_id="account_keys_exist", success=False, unexpected_count=2, observed_value="2 keys not in account"), check(rule_id=rule)]
+        found = run(keys)[1]["assertion"][sync.assertion_urn(TRANSACTION, "silver.transaction", "account_keys_exist")]
+        self.assertIn("-- Newest failed load (2022-08-24): 2 keys not found, in 200 rows", found["assertionInfo"]["customAssertion"]["logic"])
 
     def test_a_rule_shows_what_it_says_how_it_works_and_its_column(self):
         for rows in ([], [check(rule_id="required_amount")]):          # also a rule that never ran

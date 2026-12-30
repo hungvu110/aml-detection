@@ -1,6 +1,7 @@
 # What the quality rules mean, for the people who read them in DataHub (doc 08 s8.7). Key: the id of the rule in contracts/.
 #   says  the rule in one sentence, as its title. Needed for every rule written in SQL: the others get their sentence from the contract.
 #   why   what it protects from
+# `<contract id> <rule id>` is for one table, where the rule means something else there.
 # dags/tests/test_rule_text.py fails when a rule written in SQL has no entry here, and when an entry has no rule any more.
 a_labelled_day_has_a_typology:
   says: Every labelled day of an account names at least one typology
@@ -60,8 +61,11 @@ planted_entity_id_not_empty:
   says: Every planted name says which entity of the list it comes from
   why: Without it, a match of UC2 cannot be told right from wrong.
 account_keys_exist:
-  why: An account that the directory does not know has no customer and no bank. A join would drop it, and its money would vanish from the totals.
+  why: silver.account is the directory of every account. A row with an account that is not in it would be dropped by the first join, without an error.
 rows_match_manifest:
   why: Rows lost or read twice on the way from the source are found here, before anybody uses the day.
 rows_match_source:
   why: The job changes the shape of the rows, never their number. A difference means a join that dropped or multiplied them.
+silver.bank rows_match_source:
+  says: One row for each bank of the bronze accounts
+  why: The job makes the banks from the accounts. More rows would mean a bank that is there twice, fewer a bank that was lost.
