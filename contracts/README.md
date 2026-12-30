@@ -28,3 +28,4 @@ with data needs a migration that is not written yet. DataHub shows each contract
 
 Tables that the gate has never checked (30 Dec 2026): `bronze.trans` of IBM, whose days were loaded on 15 and 16 December, before the gate existed
 (the silver tables built from it were checked), and `dq_result`, which the gate writes.
+DataHub says of these two that the contract is not validated yet.

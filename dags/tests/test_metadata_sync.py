@@ -9,7 +9,6 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "governance" / "src"))
 
 from aml_common import metadata_sync as sync  # noqa: E402
 
@@ -74,27 +73,49 @@ class DataContractTest(unittest.TestCase):
             self.assertIn("kind: DataContract", contract["dataContractProperties"]["rawContract"])
 
     def test_a_contract_lists_every_rule_of_its_file_and_only_rules_that_exist(self):
-        from aml_governance.contracts import checks_of, load
-
-        rules = checks_of(load(sync.REPO / "contracts/silver/transaction.odcs.yaml"))
+        """The page draws only the first assertion of `schema`, so every rule is in `dataQuality`, those on the column types too."""
+        rules = {r["rule_id"] for r in sync.load_contracts()[TRANSACTION]["rules"]}
+        self.assertLessEqual({"columns_match", "type_txn_id", "required_txn_id", "unique_txn_id"}, rules)
         _, written = run([check()])
         said = self.contract(written)["dataContractProperties"]
-        first, *types = [a["assertion"] for a in said["schema"]]
+        [first] = [a["assertion"] for a in said["schema"]]
         quality = [a["assertion"] for a in said["dataQuality"]]
-        self.assertEqual(written["assertion"][first]["assertionInfo"]["type"], "DATA_SCHEMA")      # the page shows the columns of the first one
-        self.assertEqual({*types, *quality}, {sync.assertion_urn(TRANSACTION, "silver.transaction", r.rule_id) for r in rules})
-        self.assertEqual(len(types), sum(r.check_type == "schema" for r in rules))
-        self.assertLessEqual({first, *types, *quality}, set(written["assertion"]))
+        self.assertEqual(written["assertion"][first]["assertionInfo"]["type"], "DATA_SCHEMA")
+        self.assertEqual(sorted(quality), sorted(sync.assertion_urn(TRANSACTION, "silver.transaction", rule) for rule in rules))
+        self.assertLessEqual({first, *quality}, set(written["assertion"]))
 
     def test_a_rule_that_never_ran_is_shown_without_a_result(self):
         never = run()[1]["assertion"][sync.assertion_urn("aml_ibm.bronze.trans", "bronze.trans", "payment_format_valid")]
         self.assertEqual(set(never), {"assertionInfo", "dataPlatformInstance", "status"})
 
+    def test_a_table_that_was_never_checked_does_not_look_like_it_meets_its_contract(self):
+        """The page counts only the assertions with a result: one green schema and 49 rules without a result would read "all passing"."""
+        def schema(rows, catalog=None):
+            _, written = run(rows, catalog=catalog)
+            return written["assertion"][self.contract(written)["dataContractProperties"]["schema"][0]["assertion"]]
+
+        for part in ("assertionRunEvent", "assertionRunSummary"):
+            self.assertNotIn(part, schema([]))
+            self.assertIn(part, schema([check(rule_id="unique_txn_id")]))
+        catalog = FakeCatalog()
+        catalog.tables = copy.deepcopy(catalog.tables)
+        catalog.tables[TRANSACTION]["columns"].pop(0)
+        self.assertEqual(schema([], catalog)["assertionRunEvent"]["result"]["type"], "FAILURE")      # wrong columns are said in any case
+
+    def test_a_rule_that_never_ran_and_left_the_contract_is_hidden(self):
+        name, table = "aml_ibm.bronze.trans", "bronze.trans"
+        ours = {urn: a["assertionInfo"] for urn, a in run()[1]["assertion"].items()}
+        renamed = sync.assertion_urn(name, table, "type_old_name")
+        ours[renamed] = copy.deepcopy(ours[sync.assertion_urn(name, table, "type_variant")])
+        ours[renamed]["customProperties"]["rule_id"] = "type_old_name"
+        counts, written = run(hub=FakeDataHub(assertions=ours))
+        self.assertEqual((counts["hidden"], written["assertion"][renamed]), (1, {"status": {"removed": True}}))
+
     def schema_result(self, change=lambda columns: None):
         catalog = FakeCatalog()
         catalog.tables = copy.deepcopy(catalog.tables)
         change(catalog.tables[TRANSACTION]["columns"])
-        _, written = run(catalog=catalog)
+        _, written = run([check(rule_id="unique_txn_id")], catalog=catalog)
         return written["assertion"][self.contract(written)["dataContractProperties"]["schema"][0]["assertion"]]["assertionRunEvent"]["result"]
 
     def test_the_columns_of_the_table_are_compared_with_the_contract(self):
