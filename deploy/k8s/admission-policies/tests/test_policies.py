@@ -226,7 +226,8 @@ def test_a_spark_pod_mounts_no_disk(server, by):
     def refused(source: dict) -> str:
         return server.create(pod("svc-pipeline", {"pod": {"volumes": [{"name": "v", **source}]}}), by=by)
 
-    for source in ({"emptyDir": {}}, {"configMap": {"name": "c"}}, {"projected": {"sources": [{"serviceAccountToken": {"path": "t"}}]}}):
+    for source in ({"emptyDir": {}}, {"configMap": {"name": "c"}}, {"secret": {"secretName": "s"}},
+                   {"downwardAPI": {"items": [{"path": "p", "fieldRef": {"fieldPath": "metadata.name"}}]}}, {"projected": {"sources": [{"serviceAccountToken": {"path": "t"}}]}}):
         assert refused(source) == "", source
     claim = {"spec": OBJECTS["PersistentVolumeClaim"]["spec"]}
     for source in ({"persistentVolumeClaim": {"claimName": "export-0-minio-0"}}, {"ephemeral": {"volumeClaimTemplate": claim}},
@@ -244,8 +245,9 @@ def test_no_pod_of_aml_reaches_the_node(server):
     """Pod Security Standard `baseline`, a label of the namespace (deploy/helm/platform-secrets)."""
     for spec in ({"pod": {"volumes": [{"name": "v", "hostPath": {"path": "/"}}]}}, {"pod": {"hostPID": True}},
                  {"container": {"securityContext": {"privileged": True}}}):
-        for by in ("svc-pipeline", OPERATOR, "airflow-scheduler"):
-            assert server.create(pod("svc-pipeline", spec), by=by), (spec, by)
+        for by in ("", "svc-pipeline", OPERATOR, "airflow-scheduler"):
+            refusal = server.create(pod("svc-pipeline", spec), by=by)
+            assert "PodSecurity" in refusal or "no disk" in refusal, (spec, by, refusal)
         assert "PodSecurity" in server.create(pod("default", spec)), spec
 
 

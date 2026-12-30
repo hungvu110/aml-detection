@@ -34,10 +34,14 @@ Use it in a SparkApplication as `spec.driver.serviceAccount: svc-detect`, togeth
   policy `job-pods` refuses, for a request of `svc-X`, a pod (new or changed) under any other account. Doc 06 test T27.
 - **The client secret in `uc-clients`** (used by Spark jobs to sign in to Unity Catalog) follows the same rule as the MinIO key: key `X` only for `svc-X`, never the whole Secret.
 - **Enforced: a job touches only the objects of Spark jobs.** The role `spark-driver` cannot change a ConfigMap, and cannot create or change a Service or a PersistentVolumeClaim. The
-  admission policy `job-objects` refuses what is left (create or delete) on an object without the label `spark-app-selector`, so OPA's rules or Airflow's settings are out of reach. Doc 06 test T28.
+  admission policy `job-objects` refuses what is left (create or delete) on an object without the label `spark-app-selector`, so a job cannot rewrite OPA's rules or Airflow's settings. Doc 06 test T28.
 - **Enforced: a Spark pod mounts no disk.** The policy `spark-volumes` refuses the volume of another application (MinIO, a database) or a folder of the node, for the executors and,
   through the Spark Operator, for the drivers. The Pod Security Standard `baseline`, a label of the namespace, refuses for every pod of `aml` what reaches the node. Doc 06 test T29.
-- **Still open.** RBAC cannot say "only the pods of this job", so a driver can delete any pod of the namespace, including MinIO (they start again). A pod of a job can also name a Secret
-  that no policy covers (only the keys of MinIO, Unity Catalog's clients and DataHub are covered). A separate namespace for jobs would remove both; it is not done.
+- **Still open**, because the jobs share the namespace of the applications. Their code comes from this repository only, so these need bad code in a job first:
+  - a driver can delete any pod of the namespace, including MinIO (they start again), and replace the ConfigMap of another Spark job;
+  - a pod of a job can name a Secret that no policy covers (only the keys of MinIO, Unity Catalog's clients and DataHub are covered);
+  - a pod of a job chooses its labels, so it can join the pods behind the Service of an application, for example OPA.
+
+  A separate namespace for the jobs would remove them all except the ConfigMap of another job; it is not done.
 - **`svc-metadata`** runs the DAG `metadata_sync` (30 Dec 2026): no driver role, its own key in `minio-users` and `uc-clients`, and the system key of DataHub.
 - **No account for** the other MinIO accounts: doc 08 s3.2 lists six. `svc-history` exists only because the policy needs the History Server to run under its own account.

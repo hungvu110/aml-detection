@@ -3,7 +3,7 @@
 # again, the rules of OPA, the configuration of Airflow or the script of a Job that runs under another account.
 #
 # RBAC (deploy/helm/job-identities, spark-driver) says what may be done, but cannot say on which objects. The label does not name the
-# identity: a job can still delete the ConfigMap of another Spark job.
+# identity: a job can still delete the ConfigMap of another Spark job, or put another in its place.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
