@@ -38,6 +38,7 @@ def test_money_that_comes_in_and_leaves_the_next_day_is_an_alert_with_its_eviden
     ("too little came in", [("t1", 5, "x", "a", 999), ("t2", 5, "a", "b", 999)]),
     ("too much stayed", [("t1", 5, "x", "a", 1000), ("t2", 5, "a", "b", 899)]),
     ("it left after the window", [("t1", 5, "x", "a", 1000), ("t2", 7, "a", "b", 1000)]),
+    ("it left before the money came: only 1 left after it", [("t0", 5, "a", "b", 950), ("t1", 6, "x", "a", 1000), ("t2", 6, "a", "b", 1)]),
     ("a salary that is spent: both ends outside", [("t1", 5, None, "a", 5000), ("t2", 5, "a", None, 5000)]),
     ("money sent to itself", [("t1", 5, "a", "a", 5000)]),
 ])
@@ -47,6 +48,13 @@ def test_what_is_not_a_pass_through(spark, why, tx):
 
 def test_the_thresholds_themselves_are_enough(spark):
     assert list(raised(spark, [R2], [("t1", 5, "x", "a", 1000), ("t2", 5, "a", "b", 900)])) == [("R2", "a", 5)]
+
+
+def test_the_same_money_is_one_alert(spark):
+    tx = [("t1", 5, "x", "a", 1000), ("t2", 5, "a", "b", 950), ("t3", 6, "a", "b", 1)]
+    assert list(raised(spark, [R2], tx)) == [("R2", "a", 5)]
+    more = [*tx, ("t4", 6, "y", "a", 1000), ("t5", 6, "a", "b", 950)]           # new money the next day, also passed on: another alert
+    assert list(sorted(raised(spark, [R2], more))) == [("R2", "a", 5), ("R2", "a", 6)]
 
 
 def test_a_window_reaches_back_before_the_first_day_and_an_alert_belongs_to_one_period_only(spark):
@@ -68,6 +76,12 @@ def test_three_new_counterparties_on_a_day_in_one_direction(spark):
 def test_two_in_and_two_out_are_not_three(spark):
     tx = [("t1", 5, "x", "b", 10), ("t2", 5, "x", "c", 10), ("t3", 5, "e", "x", 10), ("t4", 5, "f", "x", 10)]
     assert raised(spark, [R3], tx, [("x", "b", "OUT", 5), ("x", "c", "OUT", 5), ("x", "e", "IN", 5), ("x", "f", "IN", 5)]) == {}
+
+
+def test_paying_back_accounts_that_paid_before_is_not_dealing_with_new_ones(spark):
+    tx = [(f"t{c}", 20, "x", c, 10) for c in "bce"]
+    paid_before = [("x", c, "IN", 3) for c in "bce"]
+    assert raised(spark, [R3], tx, [*paid_before, *[("x", c, "OUT", 20) for c in "bce"]], first=15) == {}
 
 
 def test_a_longer_window_adds_up_the_days_and_ends_on_a_day_with_a_new_one(spark):

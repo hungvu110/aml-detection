@@ -1,8 +1,8 @@
 """DAG of the rules of UC3 (doc 02, doc 08 s3.1). Imports Airflow.
 
 `build_rules_dag` makes the DAG of one source: for each month one Spark job runs the rules on the month and replaces its alerts in `gold.alert_raw`. It
-waits (a sensor that frees its worker) until the features DAG of the source has finished the last day of the month, because rule R3 needs the pairs of
-accounts first seen on every day. A month and not a day, because the history is loaded once: 12 jobs instead of 365. It runs as svc-detect, without
+waits (a sensor that frees its worker) until the features DAG of the source has finished every day of the month, because rule R3 needs the pairs of
+accounts first seen on each. A day of the features that failed is repaired by running it **and the days after it** again: they took its pairs for new. A month and not a day, because the history is loaded once: 12 jobs instead of 365. It runs as svc-detect, without
 the catalog `aml_labels`: the detection never sees a label (doc 06 s4.2).
 """
 from calendar import monthrange
@@ -36,9 +36,9 @@ def rules_catalogs(source: str) -> tuple[str, ...]:
     return (f"aml_{source}",)
 
 
-def last_day_of_month(logical_date, **_):
-    """The features run that the month waits for."""
-    return logical_date.replace(day=monthrange(logical_date.year, logical_date.month)[1])
+def days_of_month(logical_date, **_):
+    """The features runs that the month waits for: all its days, or a failed day in the middle would go unseen."""
+    return [logical_date.replace(day=day) for day in range(1, monthrange(logical_date.year, logical_date.month)[1] + 1)]
 
 
 def build_rules_dag(*, dag_id: str, description: str, source: str, first_day: str, last_day: str) -> DAG:
@@ -49,7 +49,7 @@ def build_rules_dag(*, dag_id: str, description: str, source: str, first_day: st
             task_id="wait_for_features",
             external_dag_id=f"features_daily_{source}",
             external_task_id=features_task_id(source),
-            execution_date_fn=last_day_of_month,
+            execution_date_fn=days_of_month,
             mode="reschedule", poke_interval=300, timeout=int(timedelta(days=7).total_seconds()),
         )
         job = SparkKubernetesOperator(

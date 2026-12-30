@@ -218,7 +218,7 @@ The starting rule set. Thresholds are invented and would be converted into the d
 **What runs (30 Dec 2026): R2 and R3 on AMLGentex**, the DAG `detect_rules_amlgentex`, one month at a time, alerts in `gold.alert_raw`. The thresholds are in `reference/rules.yaml`, a file of the repository: a pull request is the approval of a threshold, until UC6 proposes thresholds and needs the table `aml_shared.config.rule_config`. Measured on the data, they differ from the table above:
 
 - **R1 cannot fire on AMLGentex.** Nobody pays cash in: its 871 cash transactions all go out, and none is above 1,118. R1 comes with IBM, where 10 percent of the transactions are cash.
-- **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 3,726 alerts instead of 207.
+- **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 2,430 alerts instead of 177.
 - **R2 has no balance variant.** In AMLGentex a balance changes by exactly the amount of each transaction, so the balance says what the flow says. `features.account_daily_agg_ext` is not built.
 - **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**; UC6 measures them and tries others.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
@@ -356,7 +356,7 @@ Each use case produces one or a few gold tables from the silver tables above, an
 | --- | --- | --- | --- | --- |
 | UC1 Customer risk | transaction, account, account_ext | customer_risk_daily | Lookup by account, BI on the risk tier distribution | Daily |
 | UC2 Screening | account, watchlist_entity | screening_hit | A queue for confirming name matches | Daily, and whenever the list changes |
-| UC3 Rules | transaction, rule_config, customer_risk_daily | account_window_agg, alert_raw | Immutable history table | Daily |
+| UC3 Rules | transaction, account_counterparty (R5 will need customer_risk_daily) | alert_raw | History table; running a period again replaces its alerts | A month at a time for the history |
 | UC4 Graph | account_edge_daily | graph_pattern_hit, alert_raw | Immutable history table | Daily, over a 7-day window |
 | UC5 Alerts and cases | alert_raw, customer_risk_daily, transaction | aml_case, case_alert, case_decision | Postgres plus an investigation interface, written back | Daily |
 | UC6 Measure and tune | alert_raw, case_decision, txn_label, laundering_pattern | rule_performance, typology_coverage, threshold_experiment | Dashboard | Weekly or monthly, and whenever a threshold is tried |
