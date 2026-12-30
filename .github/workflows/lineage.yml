@@ -1,0 +1,29 @@
+name: lineage
+# governance/column_lineage.json, which DataHub shows, is what the code of the jobs gives: they run with OpenLineage on empty tables (2 minutes).
+on:
+  pull_request:
+    paths: ["processing/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
+  push:
+    branches: [main]
+    paths: ["processing/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: lineage-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  UV_PYTHON: "3.11"
+jobs:
+  columns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: The committed column lineage is what the code gives
+        run: uv run --package aml-processing --all-extras python processing/tools/column_lineage.py --check
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: column-lineage, path: column_lineage.json, if-no-files-found: ignore }
