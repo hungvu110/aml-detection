@@ -253,7 +253,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | Postgres | Through the Case API, passing the user identity into the session | A separate role per machine |
 | Airflow | Keycloak provider (auth manager) | Not applicable (the scheduler reads no data) |
 | MLflow | `mlflow-oidc-auth` plugin (Keycloak groups) | A separate user per machine; how to issue tokens to machine clients needs verification |
-| DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it, so the `ValidatingAdmissionPolicy` `datahub-key` lets only DataHub's own pods and `svc-metadata` use it |
+| DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it, so the `ValidatingAdmissionPolicy` `datahub-key` lets only pods under DataHub's own ServiceAccounts and `svc-metadata` use it |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
 | Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so a `ValidatingAdmissionPolicy` enforces the link: a pod under `svc-X` can read only the key `X` of the Secret `minio-users`, never the whole Secret, and `minio-root` is for the MinIO pods only |
@@ -958,7 +958,7 @@ One hardening direction for hand-written jobs, not yet verified: instead of givi
 | 4 | Rego `aml.spark` and `opa test`; the Spark extension (section 6.6) for a few tables; lock Kyuubi configuration; answer section 9.3 | T2, T4, T15, T16, T18–T24 |
 | 5 | `policy.yaml` and the generator (MinIO, OPA bundle, Keycloak, UC, Postgres); the drift-check DAG | T17; edit the real configuration by hand and the DAG reports drift |
 | 6 | Central logging and a sample query for the auditor | Can answer "who read account X" |
-| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T25 runs on Free Edition |
+| 7 | Mapping to Databricks: groups, ABAC through governed tags, row filters and column masks replacing OPA and the extension | The same test suite T1–T24 runs on Free Edition (T25 and T26 are about Kubernetes) |
 
 Phases 1 and 2 give the most value for the least effort, because they enforce the two hard boundaries (sealed labels and four eyes). Phase 4 is the biggest technical risk, because the extension is hand-written code; build a small prototype before writing the generator in phase 5.
 
