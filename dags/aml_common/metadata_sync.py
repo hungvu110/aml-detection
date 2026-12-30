@@ -189,7 +189,7 @@ def container_entities(full_names: list[str]) -> dict[str, list[dict]]:
 def _field(column: dict, contract: dict) -> dict:
     said = contract["columns"].get(column["name"], {})
     text = column["type_text"]
-    kind = "ArrayType" if text.startswith("array<") else "NumberType" if text.startswith("decimal") else FIELD_TYPES.get(text)
+    kind = next((name for start, name in (("array<", "ArrayType"), ("map<", "MapType"), ("decimal", "NumberType")) if text.startswith(start)), FIELD_TYPES.get(text))
     if kind is None:
         raise SyncError(f"no DataHub type for the column type {text!r}")
     field = {"fieldPath": column["name"], "nullable": bool(column["nullable"]), "description": said.get("description") or column.get("comment") or "",

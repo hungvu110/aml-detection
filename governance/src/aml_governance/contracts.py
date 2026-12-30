@@ -14,6 +14,7 @@ SPARK_TYPES = {"string": "StringType", "int": "IntegerType", "bigint": "LongType
                "date": "DateType", "timestamp": "TimestampType"}
 DECIMAL = re.compile(r"^decimal\(\d+,\s*\d+\)$")
 ARRAY = re.compile(r"^array<\w+>$")
+MAP = re.compile(r"^map<\w+,\w+>$")
 COUNT_BAD_ROWS = re.compile(r"^SELECT COUNT\(\*\) FROM \{object\} WHERE (?P<condition>.+)$", re.IGNORECASE | re.DOTALL)
 AML_CHECKS = {"row_count_vs_manifest", "row_count_vs_source", "keys_in_parent"}
 REQUIRED_PARAMS = {"keys_in_parent": ("columns", "parent", "parent_column")}  # what a check cannot run without: the contract is refused instead
@@ -51,6 +52,8 @@ def _spark_type(column: str, physical: str) -> str:
         return "DecimalType"
     if ARRAY.match(physical):
         return "ArrayType"  # GX compares the class of the column type, whatever the element is
+    if MAP.match(physical):
+        return "MapType"
     if physical not in SPARK_TYPES:
         raise ContractError(f"column {column}: unknown physicalType {physical!r}")
     return SPARK_TYPES[physical]

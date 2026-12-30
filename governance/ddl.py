@@ -22,6 +22,7 @@ TYPES = {
 }
 DECIMAL = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
 ARRAY = re.compile(r"^array<(\w+)>$")
+MAP = re.compile(r"^map<(\w+),(\w+)>$")          # without a space: Unity Catalog and Delta spell it so
 SOURCE_CATALOGS = ("aml_amlgentex", "aml_ibm")
 
 
@@ -47,11 +48,13 @@ def location(catalog: str, schema: str, table: str) -> str:
 def _column(position: int, prop: dict) -> dict:
     name, physical = prop["name"], str(prop.get("physicalType", "")).lower()
     decimal = DECIMAL.match(physical)
-    array = ARRAY.match(physical)
+    array, mapping = ARRAY.match(physical), MAP.match(physical)
     if decimal:
         type_name, spark = "DECIMAL", f"decimal({decimal[1]},{decimal[2]})"
     elif array and array[1] in TYPES:
         type_name, spark = "ARRAY", {"type": "array", "elementType": TYPES[array[1]][1], "containsNull": True}
+    elif mapping and mapping[1] in TYPES and mapping[2] in TYPES:
+        type_name, spark = "MAP", {"type": "map", "keyType": TYPES[mapping[1]][1], "valueType": TYPES[mapping[2]][1], "valueContainsNull": True}
     elif physical in TYPES:
         type_name, spark = TYPES[physical]
     else:

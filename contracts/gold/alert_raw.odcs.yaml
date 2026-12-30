@@ -1,0 +1,156 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.alert_raw
+name: gold_alert_raw
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-detect
+    role: producer
+description:
+  purpose: 'The raw alerts, before UC5 groups them into cases. Each row says which rule and version raised it, what was observed, the thresholds and the
+    transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day'
+customProperties:
+- property: catalogs          # aml_ibm joins with the rules of IBM
+  value:
+  - aml_amlgentex
+- property: kind
+  value: output
+- property: classification
+  value: C4
+# No partition: a day has a handful of alerts, so a partition a day would be hundreds of files of a few KB (as dq_result had, 23 Dec 2026).
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: alert_raw
+  physicalName: alert_raw
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: alert_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Made from the detector, the rule, its version, the account and the day, so that running a period again gives the same id
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The day the alert was raised; the window of the rule ends on it
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The account that was alerted on
+  - name: detector
+    logicalType: string
+    physicalType: string
+    required: true
+    description: What raised it, RULE (UC3), GRAPH (UC4) or SCREENING (UC2)
+    quality:
+    - id: detector_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - RULE
+        - GRAPH
+        - SCREENING
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: rule_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The rule of document 02, for example R2
+  - name: rule_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The version of its thresholds, in reference/rules.yaml
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: false
+    description: Which way the rule is computed, for a rule that has several
+  - name: observed_value
+    logicalType: object
+    physicalType: map<string,double>
+    required: true
+    description: What was measured, by name
+  - name: threshold
+    logicalType: object
+    physicalType: map<string,double>
+    required: true
+    description: The parameters of the rule version, by name
+  - name: txn_ids
+    logicalType: array
+    physicalType: array<string>
+    required: true
+    description: The transactions that raised the alert
+    items:
+      logicalType: string
+      physicalType: string
+  - name: is_shadow
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Raised by a version on trial; such an alert never reaches the queue of UC5
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_exists
+    type: custom
+    engine: aml
+    implementation: |
+      check: keys_in_parent
+      columns: [account_key]
+      parent: account
+      parent_column: account_key
+    severity: error
+  - id: every_alert_has_its_transactions
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE size(txn_ids) = 0
+    mustBe: 0
+    unit: rows
+    dimension: completeness
+    severity: error

@@ -20,10 +20,13 @@ class SchemaConflict(RuntimeError):
 
 
 def _spark_type(column: dict):
-    """The type as the Delta schema JSON spells it: a name, or for `array<x>` the dict of an array (its element may hold nulls)."""
+    """The type as the Delta schema JSON spells it: a name, or for `array<x>` and `map<x,y>` a dict (their values may be null)."""
     text = column["type_text"]
     if text.startswith("array<"):
         return {"type": "array", "elementType": _spark_type({"type_text": text[6:-1]}), "containsNull": True}
+    if text.startswith("map<"):
+        key, value = (_spark_type({"type_text": part}) for part in text[4:-1].split(","))
+        return {"type": "map", "keyType": key, "valueType": value, "valueContainsNull": True}
     return {"int": "integer", "bigint": "long"}.get(text, text)
 
 
@@ -130,9 +133,11 @@ class DeltaStore:
 
     def create(self, table: dict) -> None:
         from deltalake import DeltaTable, Field, Schema
-        from deltalake.schema import ArrayType, PrimitiveType
+        from deltalake.schema import ArrayType, MapType, PrimitiveType
 
         def delta_type(spark):
+            if isinstance(spark, dict) and spark["type"] == "map":
+                return MapType(delta_type(spark["keyType"]), delta_type(spark["valueType"]), value_contains_null=spark["valueContainsNull"])
             if isinstance(spark, dict):
                 return ArrayType(delta_type(spark["elementType"]), contains_null=spark["containsNull"])
             return PrimitiveType(spark)

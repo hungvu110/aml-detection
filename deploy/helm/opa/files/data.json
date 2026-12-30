@@ -299,6 +299,35 @@
   },
   {
    "users": [
+    "service-account-svc-detect"
+   ],
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "tables": [
+    "alert_raw"
+   ],
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "users": [
+    "service-account-svc-detect"
+   ],
+   "catalogs": [
+    "aml_analysis"
+   ],
+   "schema": "dq",
+   "privileges": [
+    "SELECT",
+    "MODIFY"
+   ]
+  },
+  {
+   "users": [
     "service-account-svc-screen"
    ],
    "catalogs": [

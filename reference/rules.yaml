@@ -1,0 +1,33 @@
+# The rules of UC3 (doc 02) and their thresholds, one entry for each version on each source. The job detect_rules reads this file from the image.
+#
+# A version that has raised alerts is never edited: add a new one, so that an alert always says which thresholds raised it. The approval of a
+# threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow and never reach UC5).
+#
+# How the first thresholds were chosen (30 Dec 2026): from the amounts and the number of alerts of the 365 days of AMLGentex, never from the
+# labels, so that what UC6 measures is not biased. Together about one alert a day for 10 000 accounts. UC6 tries other values.
+#
+#   R2  207 alerts, 157 accounts (min_amount_in 800: 683 alerts, 1200: 72). A transfer between two accounts has a median of 594.
+#   R3  178 alerts, 141 accounts (min_new_counterparties 2: 2548 alerts, 4: 53)
+#
+# Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
+# 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only, and R5 needs the risk tier of UC1.
+rules:
+- rule_id: R2
+  name: Money in then straight out
+  source: AMLGENTEX
+  version: "1"
+  status: ACTIVE
+  variant: flow
+  params:
+    window_days: 2
+    min_amount_in: 1000
+    min_out_share: 0.9
+- rule_id: R3
+  name: Many new counterparties
+  source: AMLGENTEX
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 1
+    min_new_counterparties: 3

@@ -217,6 +217,14 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 | R4 Đối tác rủi ro cao | Chuyển đến hoặc nhận từ ngân hàng thuộc danh sách FATF, hoặc ngân hàng có `bank_category = CRYPTO_EXCHANGE` | 1 ngày | Khu vực rủi ro cao, phơi nhiễm tiền số | Không (X không giao dịch với nhóm này) | Chỉ IBM (cần `silver.bank`) |
 | R5 Khách rủi ro cao | Như R1–R3 nhưng ngưỡng hạ 30% nếu hạng UC1 là cao | Theo rule gốc | Kết hợp | Y bị bắt sớm hơn | Chỉ AMLGentex (cần hạng rủi ro của UC1) |
 
+**Phần đang có (30/12/2026): R2 và R3 trên AMLGentex**, DAG `detect_rules_amlgentex`, mỗi lần chạy một tháng, cảnh báo ghi vào `gold.alert_raw`. Ngưỡng nằm trong `reference/rules.yaml`, một file của repo: pull request chính là bước duyệt ngưỡng, cho đến khi UC6 đề xuất ngưỡng và cần bảng `aml_shared.config.rule_config`. Đo trên dữ liệu thật, các rule khác bảng trên ở những điểm sau:
+
+- **R1 không thể kích hoạt trên AMLGentex.** Không ai nộp tiền mặt vào: cả 871 giao dịch tiền mặt đều là tiền đi ra, và không giao dịch nào quá 1.118. R1 sẽ làm cùng IBM, nơi 10% giao dịch là tiền mặt.
+- **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 3.726 cảnh báo thay vì 207.
+- **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
+- **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**; UC6 sẽ đo và thử các ngưỡng khác.
+- Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
+
 R4 quay lại phạm vi sau khi đo file thật, nhưng **không còn là rule địa lý thuần**. Lý do: `silver.bank` của IBM gán được quốc gia cho 97,7% số tài khoản (59,9% từ tên mang tên nước, 37,8% suy luận từ cách đặt tên kiểu Mỹ, ghi rõ ở cột `bank_country_source`) — độ phủ thừa sức dùng. Nhưng 31 quốc gia xuất hiện trong dữ liệu gần như toàn nền kinh tế lớn, **không có nước nào thuộc danh sách đen FATF**, nên nhánh địa lý sẽ gần như không bắn alert nào.
 
 Thứ thật sự có trong dữ liệu là nhóm `Crytpo Bank` — 220.335 tài khoản, 2,3% — được tách thành `bank_category = CRYPTO_EXCHANGE`. Phơi nhiễm sàn tiền số là typology AML có thật và đo được ở đây, nên R4 gộp cả hai nhánh: danh sách FATF (giữ cho đúng nghiệp vụ, dù hiếm khi khớp) và đối tác tiền số (nhánh thực sự chạy). R4 là rule **chỉ IBM**, đối xứng với R5 chỉ AMLGentex.
