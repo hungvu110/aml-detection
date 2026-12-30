@@ -102,6 +102,34 @@ def test_a_hit_belongs_to_the_period_where_it_is_complete_and_keeps_its_id(spark
     assert other["hit_id"] != once["hit_id"] and other["is_shadow"]
 
 
+def test_a_missing_transaction_of_one_step_empties_the_evidence(spark):
+    """Three transactions on the first step are as many as there are accounts: a count of them would not see that the second step has none."""
+    transaction, edges = frames(spark, [*((f"t{n}", 3, "x", "m", 300) for n in range(3)), ("gone", 5, "m", "y", 870), ("t9", 8, "y", "x", 800)])
+    [hit] = G.found(transaction.where("txn_id != 'gone'"), edges, [CYCLE], d(1), d(31)).collect()
+    assert hit["txn_ids"] is None
+
+
+def test_a_circle_that_closes_again_on_a_later_day_is_another_hit(spark):
+    tx = [("t1", 3, "a", "b", 9), ("t2", 4, "b", "c", 9), ("t3", 5, "c", "a", 9), ("t4", 7, "c", "a", 9)]
+    assert [(h["business_date"], h["account_keys"]) for h in found(spark, [CYCLE], tx)] == [(d(5), list("abc")), (d(7), list("abc"))]
+
+
+def test_more_middlemen_later_are_not_another_hit(spark):
+    tx = [("t1", 3, "x", "m", 9), ("t2", 4, "m", "y", 9), ("t3", 3, "x", "n", 9), ("t4", 5, "n", "y", 9), ("t5", 5, "x", "o", 9), ("t6", 6, "o", "y", 9)]
+    assert [(h["business_date"], h["account_keys"]) for h in found(spark, [SCATTER], tx)] == [(d(5), ["x", "m", "n", "y"])]
+
+
+def test_a_scatter_gather_as_long_as_the_window_counts(spark):
+    assert len(found(spark, [SCATTER], [("t1", 1, "x", "m", 9), ("t2", 2, "m", "y", 9), ("t3", 3, "x", "n", 9), ("t4", 14, "n", "y", 9)])) == 1
+
+
+def test_a_month_and_its_days_give_the_same_hits(spark):
+    tx = [("t1", 3, "x", "m", 9), ("t2", 3, "x", "n", 9), ("t3", 5, "m", "y", 9), ("t4", 6, "n", "y", 9), ("t5", 7, "x", "o", 9), ("t6", 8, "o", "y", 9), ("t7", 9, "y", "x", 9)]
+    month = {h["hit_id"] for h in found(spark, [CYCLE, SCATTER], tx, first=6, last=9)}
+    days = [h["hit_id"] for day in range(6, 10) for h in found(spark, [CYCLE, SCATTER], tx, first=day, last=day)]
+    assert len(days) == len(set(days)) == len(month) == 4 and set(days) == month
+
+
 def test_an_alert_says_what_was_seen_and_has_the_id_of_its_hit(spark):
     transaction, edges = frames(spark, [("t1", 3, "x", "m", 900), ("t2", 5, "m", "y", 870), ("t3", 8, "y", "x", 800)])
     hits = G.found(transaction, edges, [CYCLE, SCATTER], d(1), d(31))
@@ -121,6 +149,11 @@ def test_the_patterns_of_the_repository_and_a_file_that_is_wrong(tmp_path):
         return G.load_patterns("AMLGENTEX", str(path))
 
     assert loaded(window_days=7, max_accounts=3)
+    path = tmp_path / "scatter.yaml"
+    path.write_text(yaml.safe_dump({"rules": [{"rule_id": "SCATTER_GATHER", "source": "AMLGENTEX", "version": "1", "status": "ACTIVE",
+                                              "params": {"window_days": 7, "min_middlemen": 1}}]}))
+    with pytest.raises(RuleError):
+        G.load_patterns("AMLGENTEX", str(path))
     for wrong in ({"window_days": 7}, {"window_days": 7, "max_accounts": 3.5}, {"window_days": 7, "max_accounts": 2}, {"window_days": 7, "max_accounts": 9}):
         with pytest.raises(RuleError):
             loaded(**wrong)

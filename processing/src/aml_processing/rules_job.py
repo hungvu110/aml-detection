@@ -69,8 +69,8 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     log.section("2/6 read silver and the first-seen pairs")
     transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))).persist()
     try:
-        source_rows = transaction.count()
-        log.info("silver transactions of the period and of the days its windows reach back", first_day=start, rows=source_rows)
+        source_rows = transaction.where(F.col("business_date") >= F.lit(first)).count()       # not the days before it, or a period that is not loaded would pass
+        log.info("silver transactions of the period", first_day=first, rows=source_rows, windows_reach_back_to=start)
         if not source_rows:
             log.section("result: failed, nothing written")
             log.error("no transaction in the period: silver is not loaded, and an empty answer would look like a quiet month")

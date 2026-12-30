@@ -47,8 +47,9 @@ def test_a_month_without_an_alert_writes_an_empty_answer_and_passes(spark):
 
 
 def test_a_month_without_a_transaction_fails_instead_of_looking_quiet(spark):
-    code, written, recorded, _ = run_job(spark, "2025-06", tables(spark))
-    assert code == 1 and written == {} and recorded == []
+    for when in ("2025-06", "2025-02-02"):          # on 2 February the window still reaches the transaction of the 1st
+        code, written, recorded, _ = run_job(spark, when, tables(spark))
+        assert code == 1 and written == {} and recorded == []
 
 
 def test_an_account_that_silver_does_not_know_closes_the_gate(spark):

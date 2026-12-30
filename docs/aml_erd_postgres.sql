@@ -885,22 +885,28 @@ CREATE TABLE gold.graph_pattern_hit (
     hit_id                             text             NOT NULL,
     business_date                      date             NOT NULL,
     pattern_type                       text             NOT NULL,
-    window_start                       date             NOT NULL,
-    window_end                         date             NOT NULL,
+    pattern_version                    text             NOT NULL,
+    account_key                        text             NOT NULL,
     account_keys                       text[]           NOT NULL,
-    edges                              text[]           NOT NULL,
-    total_amount                       numeric(18,4)    NOT NULL,
+    first_day                          date             NOT NULL,
+    amount_sent                        numeric(18,4)    NOT NULL,
+    amount_arrived                     numeric(18,4)    NOT NULL,
+    txn_ids                            text[]           NOT NULL,
+    is_shadow                          boolean          NOT NULL,
     PRIMARY KEY (hit_id)
 );
-COMMENT ON TABLE gold.graph_pattern_hit IS 'UC4. A suspicious network: the accounts and edges, as evidence for the investigator. GRAIN: one graph pattern found in one window. PARTITION: business_date';
-COMMENT ON COLUMN gold.graph_pattern_hit.hit_id IS 'UUID';
-COMMENT ON COLUMN gold.graph_pattern_hit.business_date IS 'Run date';
-COMMENT ON COLUMN gold.graph_pattern_hit.pattern_type IS 'fan_in, fan_out, cycle, scatter_gather';
-COMMENT ON COLUMN gold.graph_pattern_hit.window_start IS 'Start of the window';
-COMMENT ON COLUMN gold.graph_pattern_hit.window_end IS 'End of the window';
-COMMENT ON COLUMN gold.graph_pattern_hit.account_keys IS 'The accounts in the network';
-COMMENT ON COLUMN gold.graph_pattern_hit.edges IS 'The edges, as src,dst,amount,ts';
-COMMENT ON COLUMN gold.graph_pattern_hit.total_amount IS 'Total amount flowing through the network';
+COMMENT ON TABLE gold.graph_pattern_hit IS 'UC4. A suspicious network: the accounts and transactions, as evidence for the investigator. GRAIN: one graph pattern on the day of its last transfer';
+COMMENT ON COLUMN gold.graph_pattern_hit.hit_id IS 'Made from the pattern, its version, the accounts and the day';
+COMMENT ON COLUMN gold.graph_pattern_hit.business_date IS 'The day of the last transfer, when the pattern is complete';
+COMMENT ON COLUMN gold.graph_pattern_hit.pattern_type IS 'CYCLE or SCATTER_GATHER';
+COMMENT ON COLUMN gold.graph_pattern_hit.pattern_version IS 'The version of its thresholds';
+COMMENT ON COLUMN gold.graph_pattern_hit.account_key IS 'The account the money started from';
+COMMENT ON COLUMN gold.graph_pattern_hit.account_keys IS 'All the accounts, in the order of the money';
+COMMENT ON COLUMN gold.graph_pattern_hit.first_day IS 'The day of the first transfer';
+COMMENT ON COLUMN gold.graph_pattern_hit.amount_sent IS 'What the starting account sent into the pattern';
+COMMENT ON COLUMN gold.graph_pattern_hit.amount_arrived IS 'What came out at the end';
+COMMENT ON COLUMN gold.graph_pattern_hit.txn_ids IS 'The transactions of the pattern';
+COMMENT ON COLUMN gold.graph_pattern_hit.is_shadow IS 'Found by a version on trial';
 
 CREATE TABLE gold.aml_case (
     case_id                            text             NOT NULL,

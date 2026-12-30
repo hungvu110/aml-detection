@@ -10,7 +10,11 @@ can be in either order. A pattern belongs to the day of its last transfer, and a
 The amounts are not a condition, they are in the evidence. Document 02 wants them to fall along a cycle; on AMLGentex that leaves 22 of the 99 cycles, while
 the 99 are already ten times what chance gives. The thresholds are in reference/graph_patterns.yaml, with the measurements.
 
-The joins are on whole windows of the edges: fine for the 300 edges a day of AMLGentex. An account with many thousand counterparties, as IBM has, would need a cap.
+A circle that closes again on a later day is another hit, because new money came back. On AMLGentex the 99 hits are 98 circles.
+
+Two limits, for the day IBM joins, which has hours and accounts with many thousand counterparties:
+- An edge knows its first and its last time only, so between them a transfer is assumed: a path within one day can be found that no transfer fits.
+- The joins are on whole windows of the edges, which is fine for 300 edges a day and would need a cap there.
 """
 import os
 from collections.abc import Callable
@@ -21,6 +25,7 @@ from pyspark.sql import Column, DataFrame, Window, functions as F
 from aml_processing.rules import Rule, RuleError, load_rules
 from aml_processing.silver_transaction import reference_dir
 
+LEAST_MIDDLEMEN = 2                         # with one there is nothing that spreads
 LEAST_ACCOUNTS, MOST_ACCOUNTS = 3, 5        # of a cycle. Each account more is one more join, and the number of paths grows with it (doc 02)
 
 
@@ -97,6 +102,8 @@ def load_patterns(source_system: str, path: str | None = None) -> list[Rule]:
     for pattern in patterns:
         if not LEAST_ACCOUNTS <= pattern.params.get("max_accounts", LEAST_ACCOUNTS) <= MOST_ACCOUNTS:
             raise RuleError(f"{pattern.rule_id} version {pattern.version}: max_accounts must be from {LEAST_ACCOUNTS} to {MOST_ACCOUNTS}")
+        if pattern.params.get("min_middlemen", LEAST_MIDDLEMEN) < LEAST_MIDDLEMEN:
+            raise RuleError(f"{pattern.rule_id} version {pattern.version}: min_middlemen must be at least {LEAST_MIDDLEMEN}")
     return patterns
 
 
@@ -117,13 +124,14 @@ def found(transaction: DataFrame, edges: DataFrame, patterns: list[Rule], first:
 
 
 def _with_transactions(hits: DataFrame, transaction: DataFrame) -> DataFrame:
-    """A hit whose transactions are not there keeps empty columns: the gate then refuses the run, instead of a hit that disappears without a word."""
+    """A hit that misses the transactions of even one of its edges has no `txn_ids`: the gate then refuses the run, instead of a hit that disappears, or that
+    shows only a part of the money, without a word."""
     legs = hits.select("hit_id", "account_key", "end_key", F.explode("legs").alias("leg")).select(
         "hit_id", "account_key", "end_key", F.col("leg.src").alias("src"), F.col("leg.dst").alias("dst"), F.col("leg.day").alias("day"))
     moves = transaction.select(F.col("from_account_key").alias("src"), F.col("to_account_key").alias("dst"), F.col("business_date").alias("day"),
                                "txn_id", "amount_base")
-    seen = legs.join(moves, ["src", "dst", "day"]).groupBy("hit_id").agg(
-        F.sort_array(F.collect_set("txn_id")).alias("txn_ids"),
+    seen = legs.join(moves, ["src", "dst", "day"], "left").groupBy("hit_id").agg(
+        F.when(F.count(F.when(F.col("txn_id").isNull(), 1)) == 0, F.sort_array(F.collect_set("txn_id"))).alias("txn_ids"),
         F.sum(F.when(F.col("src") == F.col("account_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_sent"),
         F.sum(F.when(F.col("dst") == F.col("end_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_arrived"))
     return hits.join(seen, "hit_id", "left")

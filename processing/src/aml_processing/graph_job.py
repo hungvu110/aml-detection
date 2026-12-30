@@ -65,8 +65,8 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     edges = read(names["account_edge_daily"]).where(in_reach).persist()
     frames = [edges]
     try:
-        edge_rows = edges.count()
-        log.info("edges of the period and of the days its windows reach back", first_day=start, rows=edge_rows)
+        edge_rows = edges.where(F.col("business_date") >= F.lit(first)).count()       # not the days before it, or a period that is not loaded would pass
+        log.info("edges of the period", first_day=first, rows=edge_rows, windows_reach_back_to=start)
         if not edge_rows:
             log.section("result: failed, nothing written")
             log.error("no edge in the period: silver is not loaded, and an empty answer would look like a quiet month")
