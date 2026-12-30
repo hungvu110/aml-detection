@@ -1,6 +1,6 @@
-"""UC3: the rules on the silver transactions, alerts to `gold.alert_raw`, one month at a time. Paused when it first appears.
+"""UC3 and UC4: the rules on the silver transactions, then the graph patterns, alerts to `gold.alert_raw`, one month at a time. Paused when it first appears.
 
-How it works: `aml_common/rules_dag.py`. The rules and their thresholds: `reference/rules.yaml`.
+How it works: `aml_common/rules_dag.py`. The thresholds: `reference/rules.yaml` and `reference/graph_patterns.yaml`.
 """
 # Airflow reads only the files that hold both the word "airflow" and the word "dag" (DAG_DISCOVERY_SAFE_MODE). The DAG is built in
 # aml_common/rules_dag.py, so this comment keeps the file in sight: without it Airflow would not find it.
@@ -10,6 +10,6 @@ from aml_common.rules_dag import build_rules_dag
 _first, _last = landing.AMLGENTEX_TX_LOG_DAYS
 detect_rules_amlgentex = build_rules_dag(
     dag_id="detect_rules_amlgentex",
-    description="AMLGentex: the rules of UC3, alerts to gold.alert_raw, one month at a time",
+    description="AMLGentex: the rules of UC3 and the graph patterns of UC4, alerts to gold.alert_raw, one month at a time",
     source="amlgentex", first_day=_first, last_day=_last,
 )

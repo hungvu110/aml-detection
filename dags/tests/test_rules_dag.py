@@ -12,7 +12,7 @@ SOURCE = (DAGS / "aml_common" / "rules_dag.py").read_text()
 def plain_functions():
     namespace = {"monthrange": monthrange}
     for node in ast.parse(SOURCE).body:
-        if isinstance(node, ast.FunctionDef) and node.name != "build_rules_dag":
+        if isinstance(node, ast.FunctionDef) and node.name not in ("build_rules_dag", "_job"):
             exec(compile(ast.Module([node], []), "rules_dag", "exec"), namespace)
     return namespace
 
@@ -24,10 +24,16 @@ class RulesDagTest(unittest.TestCase):
         self.assertNotIn("SPARK_POD", SOURCE)          # the task pod of svc-pipeline
 
     def test_a_job_has_a_kubernetes_name_without_underscores(self):
-        self.assertEqual(plain_functions()["rules_job_name"]("amlgentex") + "-202501", "detect-rules-amlgentex-202501")
+        self.assertEqual(plain_functions()["job_name"]("detect_rules", "amlgentex") + "-202501", "detect-rules-amlgentex-202501")
+
+    def test_the_two_jobs_write_the_alerts_one_after_the_other_and_their_files_are_in_the_image(self):
+        self.assertIn('wait >> _job("detect_rules", source) >> _job("detect_graph", source)', SOURCE)
+        dockerfile = (DAGS.parent / "deploy" / "images" / "spark" / "Dockerfile").read_text()
+        for name in ("detect_rules.py", "detect_graph.py"):
+            self.assertIn(f"deploy/images/spark/{name}", dockerfile)
 
     def test_the_job_gets_the_month(self):
-        self.assertEqual(plain_functions()["rules_arguments"]("amlgentex"), ["amlgentex", "{{ ds[:7] }}", "--run-id", "{{ run_id }}"])
+        self.assertEqual(plain_functions()["job_arguments"]("amlgentex"), ["amlgentex", "{{ ds[:7] }}", "--run-id", "{{ run_id }}"])
 
     def test_a_month_waits_for_the_features_of_each_of_its_days(self):
         days = plain_functions()["days_of_month"]

@@ -146,7 +146,7 @@ Notes:
 
 `svc-metadata` has no cell: it only reads metadata through the UC OSS API and the `aml_analysis.dq` table (C6), reads no data table, and writes only to DataHub. `validator` records validation outcomes in `model_gov` through its `transition` function, using a small app or `psql`; reports go to the `aml-evidence` bucket. `svc-history` has no cell either: it reads only the Spark event logs in `aml-sparklogs`, which belong to no data zone, and writes nothing.
 
-`svc-detect` also reads `gold.alert_raw`, its own alerts (30 Dec 2026): Delta reads the log of a table before every write, and Unity Catalog lets a table be written only with SELECT and MODIFY together. It still does not write `dq_result`, so the check results of its jobs are in their logs only.
+`svc-detect` also reads what it writes, `gold.alert_raw` (30 Dec 2026) and `gold.graph_pattern_hit` (31 Dec 2026): Delta reads the log of a table before every write, and Unity Catalog lets a table be written only with SELECT and MODIFY together. It still does not write `dq_result`, so the check results of its jobs are in their logs only.
 
 For UC2 (30 Dec 2026), `svc-pipeline` writes one table of the shared catalogue, `aml_shared.reference.watchlist_entity`, and `svc-screen` also reads its own `gold.screening_hit`, for the same reason. `svc-screen` still reads no label, so it never sees `screening_truth`, which has the answers.
 

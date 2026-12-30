@@ -72,7 +72,7 @@ def create_tables(spark, tables: list[dict]) -> None:
 def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, labels_job, rules_job, screening_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, graph_job, labels_job, rules_job, screening_job, static_job, transaction_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
@@ -84,6 +84,12 @@ def run_jobs(spark) -> None:
         spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction
         month = DAY[:7]
         return rules_job.run(spark, source, month, RUN, write=day_writer(rules_job.replace_alerts(*rules_job.period(month))), **common)
+
+    def graph(source: str) -> int:
+        """It refuses a month without an edge."""
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.account_edge_daily')} (business_date, src_account_key, dst_account_key) VALUES (DATE'{DAY}', 'a', 'b')")
+        month = DAY[:7]
+        return graph_job.run(spark, source, month, RUN, write=day_writer(graph_job.replace_found(*rules_job.period(month))), **common)
 
     def screening(source: str) -> int:
         """It refuses an empty list and accounts without a name, so there is one of each."""
@@ -100,7 +106,7 @@ def run_jobs(spark) -> None:
             lambda: transaction_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **ibm, **common),
             lambda: daily_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **common),
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
-            *([lambda: rules(source)] if source == "amlgentex" else []),
+            *([lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else []),
             lambda: screening(source),
         ]
         for job in jobs:

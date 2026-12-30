@@ -14,7 +14,7 @@ team:
     role: producer
 description:
   purpose: 'The raw alerts, before UC5 groups them into cases. Each row says which rule and version raised it, what was observed, the thresholds and the
-    transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day'
+    transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day; for UC4 one hit of graph_pattern_hit'
 customProperties:
 - property: catalogs          # aml_ibm joins with the rules of IBM
   value:
@@ -38,7 +38,7 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: Made from the detector, the rule, its version, the account and the day, so that running a period again gives the same id
+    description: Made from the detector, the rule, its version, the account and the day, so that running a period again gives the same id; for UC4 the id of the hit
     primaryKey: true
     primaryKeyPosition: 1
   - name: business_date
@@ -50,7 +50,7 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: The account that was alerted on
+    description: The account that was alerted on; for UC4 the one the money started from
   - name: detector
     logicalType: string
     physicalType: string
@@ -72,12 +72,12 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: The rule of document 02, for example R2
+    description: The rule of document 02, for example R2, or the pattern of UC4, for example CYCLE
   - name: rule_version
     logicalType: string
     physicalType: string
     required: true
-    description: The version of its thresholds, in reference/rules.yaml
+    description: The version of its thresholds, in reference/rules.yaml or reference/graph_patterns.yaml
   - name: variant
     logicalType: string
     physicalType: string

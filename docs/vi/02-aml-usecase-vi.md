@@ -250,6 +250,25 @@ Tiền quay về X ngày 08/03 không khớp rule nào, vì nhìn riêng nó là
 - **Đầu ra:** alert cấp mạng lưới, kèm danh sách tài khoản và cạnh thuộc pattern.
 - **Ví dụ:** trong cửa sổ 7 ngày, tìm thấy chu trình X → M1 → Y → công ty nước ngoài → X, dài 4 cạnh, thời gian tăng dần từ 03/03 đến 08/03, tổng số tiền giảm dần qua mỗi bước (900, 870, 850 rồi 800 triệu). Cùng lúc, X → M1, M2, M3 → Y là một scatter-gather. Hai alert này cùng mạng với alert R1–R4, nên UC5 sẽ gộp chung.
 
+**Phần đang có (31/12/2026): vòng tròn và scatter-gather trên AMLGentex**, là task thứ hai của DAG `detect_rules_amlgentex`, mỗi lần chạy một tháng. Mỗi mẫu tìm được là một dòng của `gold.graph_pattern_hit` kèm đủ các tài khoản, và một cảnh báo cùng mã trong `gold.alert_raw`, đặt trên tài khoản nơi tiền xuất phát. Ngưỡng nằm trong `reference/graph_patterns.yaml`. Những điểm khác phần trên và lý do:
+
+- **Cách chọn ngưỡng.** Không bao giờ nhìn vào nhãn. Các cạnh được so với chính chúng sau khi xáo trộn ngày: ai chuyển cho ai và bao nhiêu vẫn giữ nguyên, chỉ thứ tự thời gian bị phá, nên những gì còn tìm thấy là do ngẫu nhiên.
+
+| Mẫu | Cửa sổ | Số lần trong năm | Sau khi xáo trộn ngày |
+| --- | --- | --- | --- |
+| Vòng tròn từ 3 đến 5 tài khoản | 14 ngày | 99 | 3 đến 8 |
+| Như trên, và số tiền giảm qua từng bước | 14 ngày | 22 | 0 đến 1 |
+| Scatter-gather có từ 2 trung gian | 14 ngày | 66 | 0 đến 6 |
+| Như trên, từ 3 trung gian | 14 ngày | 4 | 0 |
+| Chuỗi 3 lần chuyển, mỗi lần chuyển tiếp 80 đến 100% | 14 ngày | 407 | 323 |
+
+- **14 ngày chứ không phải 7.** Bảy ngày chỉ tìm được 29 vòng tròn và 9 scatter-gather. Với 28 ngày, cứ khoảng bảy kết quả thì một là do ngẫu nhiên.
+- **Số tiền là bằng chứng, không phải điều kiện.** Đòi số tiền phải giảm dần thì mất ba phần tư số vòng tròn. Mỗi kết quả ghi rõ đã gửi đi bao nhiêu và về đến nơi bao nhiêu.
+- **Không làm chuỗi trung chuyển.** Ngẫu nhiên cũng tạo ra gần bằng ấy chuỗi, nên cảnh báo về chuỗi không nói lên điều gì. Rule R2 đã nhìn thấy từng tài khoản chuyển tiếp tiền.
+- **Fan-in và fan-out** là rule R3.
+- **IBM làm sau:** ở đó có tài khoản có hàng nghìn đối tác, cần đặt giới hạn trước khi nối các cạnh với nhau.
+- Hai task chạy lần lượt, vì cùng ghi vào `alert_raw`.
+
 ## Nhóm 2: Cảnh báo, điều tra và tinh chỉnh (UC5–UC6)
 
 Nhóm này là serving layer chính của AML. UC5 biến hàng trăm alert thô thành một hàng đợi case cho điều tra viên. UC6 dùng kết quả điều tra để đo và chỉnh rule.
@@ -368,7 +387,7 @@ Mỗi use case sinh một hoặc vài bảng gold từ các bảng silver ở tr
 | UC1 Rủi ro khách hàng | transaction, account, account\_ext | customer\_risk\_daily | Tra cứu theo tài khoản, BI phân bố hạng rủi ro | Ngày |
 | UC2 Sàng lọc | account\_ext, watchlist\_entity | screening\_hit | Hàng đợi xác nhận khớp tên | Bấm tay, mỗi khi danh sách đổi (tài khoản thì không đổi) |
 | UC3 Rule | transaction, account\_counterparty (R5 sẽ cần customer\_risk\_daily) | alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay cảnh báo của kỳ đó | Mỗi lần một tháng khi nạp lịch sử |
-| UC4 Đồ thị | account\_edge\_daily | graph\_pattern\_hit, alert\_raw | Bảng lịch sử bất biến | Ngày, cửa sổ 7 ngày |
+| UC4 Đồ thị | account\_edge\_daily, transaction | graph\_pattern\_hit, alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay kết quả của kỳ đó | Mỗi lần một tháng cho phần lịch sử, cửa sổ 14 ngày |
 | UC5 Cảnh báo và hồ sơ | alert\_raw, customer\_risk\_daily, transaction | aml\_case, case\_alert, case\_decision | Postgres + giao diện điều tra, có ghi ngược | Ngày |
 | UC6 Đo và tinh chỉnh | alert\_raw, case\_decision, txn\_label, laundering\_pattern | rule\_performance, typology\_coverage, threshold\_experiment | Dashboard | Tuần hoặc tháng, và khi thử ngưỡng |
 
@@ -378,7 +397,7 @@ UC1 không tự đọc `silver.account_ext`: bảng đó chứa tên khách hàn
 
 1. Nạp file giao dịch của ngày vào bronze, chuẩn hoá vào silver transaction, cập nhật account và account\_edge\_daily.
 2. UC1 tính lại hạng rủi ro, UC2 sàng lọc tài khoản mới (và toàn bộ nếu danh sách đổi).
-3. UC3 và UC4 chạy song song, cùng ghi vào alert\_raw.
+3. UC3 rồi đến UC4, cùng ghi vào alert\_raw.
 4. UC5 gộp alert thành case, đẩy sang Postgres, mô phỏng điều tra viên xử lý N case đầu hàng đợi, nạp quyết định ngược vào lakehouse.
 5. UC6 chạy theo tuần hoặc tháng, hoặc khi bạn muốn thử ngưỡng mới.
 

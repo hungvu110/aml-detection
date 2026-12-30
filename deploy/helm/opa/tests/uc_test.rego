@@ -38,11 +38,14 @@ test_svc_detect_cannot_write_silver if not ask("svc-detect@aml.local", "MODIFY",
 
 test_svc_detect_writes_features if ask("svc-detect@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily"))
 
-# UC3 (doc 06 s4.2): it writes its alerts, which takes SELECT and MODIFY together; it reads nothing else of gold
-test_svc_detect_writes_its_alerts if {
-	every privilege in ["SELECT", "MODIFY"] {
-		ask("svc-detect@aml.local", privilege, table("aml_amlgentex", "gold", "alert_raw"))
+# UC3 and UC4 (doc 06 s4.2): it writes its alerts and its hits, which takes SELECT and MODIFY together; it reads nothing else of gold
+test_svc_detect_writes_its_alerts_and_hits if {
+	every name in ["alert_raw", "graph_pattern_hit"] {
+		every privilege in ["SELECT", "MODIFY"] {
+			ask("svc-detect@aml.local", privilege, table("aml_amlgentex", "gold", name))
+		}
 	}
+	not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "screening_hit"))
 }
 
 # UC2: svc-pipeline loads the list and nothing else of the shared catalogue; svc-screen writes its hits and reads no other table of gold
