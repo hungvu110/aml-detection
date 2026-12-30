@@ -72,13 +72,18 @@ def create_tables(spark, tables: list[dict]) -> None:
 def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, labels_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, labels_job, rules_job, static_job, transaction_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
 
     def day_writer(write):
         return lambda df, table, day: write(df, local(table), day)
+
+    def rules(source: str) -> int:
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction
+        month = DAY[:7]
+        return rules_job.run(spark, source, month, RUN, write=day_writer(rules_job.replace_alerts(*rules_job.period(month))), **common)
 
     for source in ("amlgentex", "ibm"):
         ibm = {"variants": ["HI-Small"], "existing": lambda *args: set()} if source == "ibm" else {}
@@ -88,6 +93,7 @@ def run_jobs(spark) -> None:
             lambda: transaction_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **ibm, **common),
             lambda: daily_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **common),
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
+            *([lambda: rules(source)] if source == "amlgentex" else []),
         ]
         for job in jobs:
             if job() != 0:
