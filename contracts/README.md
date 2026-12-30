@@ -24,8 +24,5 @@ These fields give no right to anyone: the rights are in OPA and MinIO. The busin
 ```
 
 A table that already exists and differs from its contract is **not** changed: the DAG fails and names it. Changing the columns of a table
-with data needs a migration that is not written yet. DataHub shows each contract on the page Quality, Data Contract of its table (DAG `metadata_sync`).
-
-Tables that the gate has never checked (30 Dec 2026): `bronze.trans` of IBM, whose days were loaded on 15 and 16 December, before the gate existed
-(the silver tables built from it were checked), and `dq_result`, which the gate writes.
-DataHub says of these two that the contract is not validated yet.
+with data needs a migration that is not written yet. The first two contracts were generated from the column dictionary of doc 03
+(`docs/eng/AML_data_model_EN.xlsx`); quality rules (GX) are not in them yet.

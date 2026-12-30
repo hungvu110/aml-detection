@@ -38,6 +38,8 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
   day, make it in the contract. What the UI adds beside them stays (documentation of its own, links, terms on a column).
 - A table that Unity Catalog no longer has, or a rule its contract dropped, is hidden, not erased. More than 5 tables gone at once fails the task and
   hides nothing: look at Unity Catalog first. A term taken out of the glossary stays in DataHub; delete it there.
+- The gate has never checked two tables (30 Dec 2026), and DataHub says that their contract is not validated yet: `bronze.trans` of IBM, whose days
+  were loaded on 15 and 16 December, before the gate existed (the silver tables built from it were checked), and `dq_result`, which the gate writes.
 - It signs in to DataHub with the system key (`datahub-auth-secrets`), which can do everything **in DataHub**, and nothing on the data.
   The admission policy `datahub-key` refuses any other pod that names this Secret, or the password of the database (`deploy/k8s/admission-policies`).
 - DataHub's own ingestion is not used: its Unity Catalog source is built on the library of Databricks, its ODCS source is alpha and shows a
