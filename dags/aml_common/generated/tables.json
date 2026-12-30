@@ -1177,6 +1177,163 @@
  },
  {
   "catalog": "aml_amlgentex",
+  "schema": "gold",
+  "name": "screening_hit",
+  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here: the account leads to it, for those who may read it. GRAIN: one account and one entity of the list on one day of screening",
+  "location": "s3://aml-lake/gold/screening_hit/amlgentex",
+  "columns": [
+   {
+    "name": "hit_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"hit_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Made from the thresholds version, the account, the entity, the day and the list, so that screening again gives the same id"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The day of the screening"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account whose name was compared"
+   },
+   {
+    "name": "entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The entity of the list, in aml_shared.reference.watchlist_entity"
+   },
+   {
+    "name": "name_matched",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"name_matched\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The name or alias of the list that is the closest"
+   },
+   {
+    "name": "match_score",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"match_score\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Jaro-Winkler similarity of the two names, 0 to 1"
+   },
+   {
+    "name": "match_class",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"match_class\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "MATCH from match_score of reference/screening.yaml, REVIEW from review_score"
+   },
+   {
+    "name": "hit_rank",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"hit_rank\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "1 for the closest entity of the account; only the closest ones are kept"
+   },
+   {
+    "name": "n_candidates",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_candidates\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "How many entities of the list are close to the name, those that are not kept included"
+   },
+   {
+    "name": "list_snapshot_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"list_snapshot_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of the list"
+   },
+   {
+    "name": "thresholds_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"thresholds_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of reference/screening.yaml"
+   },
+   {
+    "name": "status",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"status\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "PENDING, CONFIRMED or DISMISSED; the screening writes PENDING, the decision is made in UC5"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_amlgentex",
   "schema": "silver",
   "name": "account",
   "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",
@@ -2861,6 +3018,163 @@
  },
  {
   "catalog": "aml_ibm",
+  "schema": "gold",
+  "name": "screening_hit",
+  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here: the account leads to it, for those who may read it. GRAIN: one account and one entity of the list on one day of screening",
+  "location": "s3://aml-lake/gold/screening_hit/ibm",
+  "columns": [
+   {
+    "name": "hit_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"hit_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Made from the thresholds version, the account, the entity, the day and the list, so that screening again gives the same id"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The day of the screening"
+   },
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The account whose name was compared"
+   },
+   {
+    "name": "entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The entity of the list, in aml_shared.reference.watchlist_entity"
+   },
+   {
+    "name": "name_matched",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"name_matched\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The name or alias of the list that is the closest"
+   },
+   {
+    "name": "match_score",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"match_score\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Jaro-Winkler similarity of the two names, 0 to 1"
+   },
+   {
+    "name": "match_class",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"match_class\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "MATCH from match_score of reference/screening.yaml, REVIEW from review_score"
+   },
+   {
+    "name": "hit_rank",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"hit_rank\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "1 for the closest entity of the account; only the closest ones are kept"
+   },
+   {
+    "name": "n_candidates",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_candidates\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "How many entities of the list are close to the name, those that are not kept included"
+   },
+   {
+    "name": "list_snapshot_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"list_snapshot_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of the list"
+   },
+   {
+    "name": "thresholds_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"thresholds_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of reference/screening.yaml"
+   },
+   {
+    "name": "status",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
+    "nullable": false,
+    "type_json": "{\"name\": \"status\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "PENDING, CONFIRMED or DISMISSED; the screening writes PENDING, the decision is made in UC5"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 12,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 13,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_ibm",
   "schema": "silver",
   "name": "account",
   "comment": "The directory of accounts inside the system. A core table, with the same schema in every source. GRAIN: one account",
@@ -4407,6 +4721,124 @@
     "type_name": "STRING",
     "type_text": "string",
     "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_shared",
+  "schema": "reference",
+  "name": "watchlist_entity",
+  "comment": "The people and organisations of OpenSanctions that are under sanctions or politically exposed, with their names ready to compare. One partition for each download, so that a hit says which version of the list made it. OpenSanctions is free for non-commercial use only. GRAIN: one entity in one download",
+  "location": "s3://aml-config/reference/watchlist_entity",
+  "columns": [
+   {
+    "name": "entity_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The id of OpenSanctions"
+   },
+   {
+    "name": "snapshot_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"snapshot_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "partition_index": 0,
+    "comment": "The version of the list"
+   },
+   {
+    "name": "entity_type",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"entity_type\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "PERSON or ORGANISATION"
+   },
+   {
+    "name": "name",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"name\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The main name, as it is written in the list"
+   },
+   {
+    "name": "name_norm",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"name_norm\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The main name ready to compare: no diacritics, lower case, words in alphabetical order"
+   },
+   {
+    "name": "aliases",
+    "type_name": "ARRAY",
+    "type_text": "array<string>",
+    "position": 5,
+    "nullable": true,
+    "type_json": "{\"name\": \"aliases\", \"type\": {\"type\": \"array\", \"elementType\": \"string\", \"containsNull\": true}, \"nullable\": true, \"metadata\": {}}",
+    "comment": "The other names, as they are written in the list; a name with no Latin letter is left out, there is nothing to compare"
+   },
+   {
+    "name": "aliases_norm",
+    "type_name": "ARRAY",
+    "type_text": "array<string>",
+    "position": 6,
+    "nullable": true,
+    "type_json": "{\"name\": \"aliases_norm\", \"type\": {\"type\": \"array\", \"elementType\": \"string\", \"containsNull\": true}, \"nullable\": true, \"metadata\": {}}",
+    "comment": "The other names ready to compare, in the order of aliases"
+   },
+   {
+    "name": "countries",
+    "type_name": "ARRAY",
+    "type_text": "array<string>",
+    "position": 7,
+    "nullable": true,
+    "type_json": "{\"name\": \"countries\", \"type\": {\"type\": \"array\", \"elementType\": \"string\", \"containsNull\": true}, \"nullable\": true, \"metadata\": {}}",
+    "comment": "The countries it is linked to"
+   },
+   {
+    "name": "topics",
+    "type_name": "ARRAY",
+    "type_text": "array<string>",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"topics\", \"type\": {\"type\": \"array\", \"elementType\": \"string\", \"containsNull\": true}, \"nullable\": false, \"metadata\": {}}",
+    "comment": "Why it is on the list, for example sanction or role.pep"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
     "nullable": false,
     "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Version of the table definition in code"

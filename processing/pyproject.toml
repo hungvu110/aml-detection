@@ -4,9 +4,10 @@ version = "0.1.0"
 description = "Bronze to silver Spark jobs: doc 08 section 3, doc 03"
 requires-python = ">=3.11"
 # pyspark is not a dependency: the job runs in the image deploy/images/spark, which brings Spark itself
-dependencies = ["aml-governance", "aml-ingestion"]  # the log and the quality results writer of the ingestion jobs are shared
+dependencies = ["aml-common", "aml-governance", "aml-ingestion"]  # the names of UC2; the log and the quality results writer of the ingestion jobs are shared
 
 [tool.uv.sources]
+aml-common = { workspace = true }
 aml-governance = { workspace = true }
 aml-ingestion = { workspace = true }
 

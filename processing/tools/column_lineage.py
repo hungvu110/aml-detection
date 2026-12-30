@@ -72,7 +72,7 @@ def create_tables(spark, tables: list[dict]) -> None:
 def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, labels_job, rules_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, labels_job, rules_job, screening_job, static_job, transaction_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
@@ -85,6 +85,13 @@ def run_jobs(spark) -> None:
         month = DAY[:7]
         return rules_job.run(spark, source, month, RUN, write=day_writer(rules_job.replace_alerts(*rules_job.period(month))), **common)
 
+    def screening(source: str) -> int:
+        """It refuses an empty list and accounts without a name, so there is one of each."""
+        column = screening_job.X.NAME_COLUMN[source]
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.account_ext')} (account_key, {column}) VALUES ('a', 'some name')")
+        spark.sql(f"INSERT INTO {local('aml_shared.reference.watchlist_entity')} (entity_id, snapshot_date, name, name_norm) VALUES ('e', DATE'{DAY}', 'n', 'n')")
+        return screening_job.run(spark, source, DAY, RUN, write=day_writer(screening_job.replace_hits), read=common["read"])
+
     for source in ("amlgentex", "ibm"):
         ibm = {"variants": ["HI-Small"], "existing": lambda *args: set()} if source == "ibm" else {}
         jobs = [
@@ -94,6 +101,7 @@ def run_jobs(spark) -> None:
             lambda: daily_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **common),
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
             *([lambda: rules(source)] if source == "amlgentex" else []),
+            lambda: screening(source),
         ]
         for job in jobs:
             if job() != 0:

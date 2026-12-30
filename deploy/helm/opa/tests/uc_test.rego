@@ -45,6 +45,21 @@ test_svc_detect_writes_its_alerts if {
 	}
 }
 
+# UC2: svc-pipeline loads the list and nothing else of the shared catalogue; svc-screen writes its hits and reads no other table of gold
+test_svc_pipeline_writes_the_watchlist_only if {
+	ask("svc-pipeline@aml.local", "MODIFY", table("aml_shared", "reference", "watchlist_entity"))
+	not ask("svc-pipeline@aml.local", "MODIFY", table("aml_shared", "reference", "fx_rate"))
+	not ask("svc-pipeline@aml.local", "MODIFY", table("aml_shared", "config", "rule_config"))
+}
+
+test_svc_screen_writes_its_hits if {
+	every privilege in ["SELECT", "MODIFY"] {
+		ask("svc-screen@aml.local", privilege, table("aml_ibm", "gold", "screening_hit"))
+	}
+	not ask("svc-screen@aml.local", "SELECT", table("aml_ibm", "gold", "alert_raw"))
+	not ask("svc-screen@aml.local", "MODIFY", table("aml_shared", "reference", "watchlist_entity"))
+}
+
 test_svc_detect_cannot_read_the_cases if not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "aml_case"))
 
 test_svc_detect_cannot_reach_a_schema_it_has_no_right_on if not ask("svc-detect@aml.local", "USE_SCHEMA", schema("aml_ibm", "bronze"))

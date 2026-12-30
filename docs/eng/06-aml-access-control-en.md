@@ -148,6 +148,8 @@ Notes:
 
 `svc-detect` also reads `gold.alert_raw`, its own alerts (30 Dec 2026): Delta reads the log of a table before every write, and Unity Catalog lets a table be written only with SELECT and MODIFY together. It still does not write `dq_result`, so the check results of its jobs are in their logs only.
 
+For UC2 (30 Dec 2026), `svc-pipeline` writes one table of the shared catalogue, `aml_shared.reference.watchlist_entity`, and `svc-screen` also reads its own `gold.screening_hit`, for the same reason. `svc-screen` still reads no label, so it never sees `screening_truth`, which has the answers.
+
 The AML Access Console has a Unity Catalog identity of its own, `access-console@aml.local` (the service account of its Keycloak client), which is not a role and has no cell either: `uc.rego` lets it BROWSE the names of catalogs, schemas and tables, for the console's Resources page, and nothing else. It is set in Git (`data.console_lookup`, next to `bootstrap_admin`), so the console cannot widen it (document 14, section 9).
 
 The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. Both are hard barriers. Labels are blocked at MinIO (403, no way around it). The names are blocked in the same two places since 28 Dec 2026: the fixed deny `customer-names` in Git refuses SELECT on `silver.account_ext` to everyone but `svc-pipeline` and `svc-screen`, whatever the console grants, and the MinIO policy of `svc-detect` denies the files of that table. The table is not split (D2): it is closed whole, because Unity Catalog decides on tables and the Spark extension that would mask the column does not exist yet (and a hand-written job could turn it off, see 6.4).
