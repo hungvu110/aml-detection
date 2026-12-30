@@ -1179,7 +1179,7 @@
   "catalog": "aml_amlgentex",
   "schema": "gold",
   "name": "screening_hit",
-  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here: the account leads to it, for those who may read it. GRAIN: one account and one entity of the list on one day of screening",
+  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here, but for a match the name of the list is nearly the same. GRAIN: one account and one entity of the list on one day of screening",
   "location": "s3://aml-lake/gold/screening_hit/amlgentex",
   "columns": [
    {
@@ -1252,7 +1252,7 @@
     "position": 7,
     "nullable": false,
     "type_json": "{\"name\": \"hit_rank\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "1 for the closest entity of the account; only the closest ones are kept"
+    "comment": "1 for the closest entity of the account; every MATCH is kept, and the closest REVIEWs"
    },
    {
     "name": "n_candidates",
@@ -3020,7 +3020,7 @@
   "catalog": "aml_ibm",
   "schema": "gold",
   "name": "screening_hit",
-  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here: the account leads to it, for those who may read it. GRAIN: one account and one entity of the list on one day of screening",
+  "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here, but for a match the name of the list is nearly the same. GRAIN: one account and one entity of the list on one day of screening",
   "location": "s3://aml-lake/gold/screening_hit/ibm",
   "columns": [
    {
@@ -3093,7 +3093,7 @@
     "position": 7,
     "nullable": false,
     "type_json": "{\"name\": \"hit_rank\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "1 for the closest entity of the account; only the closest ones are kept"
+    "comment": "1 for the closest entity of the account; every MATCH is kept, and the closest REVIEWs"
    },
    {
     "name": "n_candidates",

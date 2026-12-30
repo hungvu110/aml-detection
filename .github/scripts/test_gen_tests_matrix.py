@@ -25,8 +25,8 @@ class PickTest(unittest.TestCase):
     def test_processing_alone(self):
         self.assertEqual(names(["processing/tests/test_static_job.py"]), ["processing"])
 
-    def test_libs_test_datagen_too(self):
-        self.assertEqual(names(["libs/common/src/aml_common/names.py"]), ["common", "datagen"])
+    def test_libs_test_the_packages_that_use_them(self):
+        self.assertEqual(names(["libs/common/src/aml_common/names.py"]), ["common", "datagen", "processing"])
 
     def test_the_console_and_its_seed(self):
         self.assertEqual(names(["access-console/src/aml_access_console/sync.py"]), ["access-console"])

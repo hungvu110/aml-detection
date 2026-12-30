@@ -2,10 +2,10 @@ name: lineage
 # governance/column_lineage.json, which DataHub shows, is what the code of the jobs gives: they run with OpenLineage on empty tables (2 minutes).
 on:
   pull_request:
-    paths: ["processing/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "dags/aml_common/generated/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
+    paths: ["processing/src/**", "libs/common/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "dags/aml_common/generated/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
   push:
     branches: [main]
-    paths: ["processing/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "dags/aml_common/generated/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
+    paths: ["processing/src/**", "libs/common/src/**", "processing/tools/**", "ingestion/src/**", "governance/column_lineage.json", "governance/src/**", "contracts/**", "dags/aml_common/generated/**", "reference/**", "uv.lock", ".github/workflows/lineage.yml"]
 permissions:
   contents: read
 concurrency:

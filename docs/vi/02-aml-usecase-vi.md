@@ -204,10 +204,10 @@ Hạng rủi ro của UC1 không trực tiếp sinh alert mà dùng để hạ n
 
 - **Danh sách:** người và tổ chức của OpenSanctions đang bị cấm vận hoặc là PEP, 745.000 thực thể với 1,13 triệu tên (bản ngày 10/12/2026). File gốc không được chép vào bảng: nó nặng 2,4 GiB và vẫn được ghim ở nơi sinh dữ liệu.
 - **Không chia nhóm (blocking).** So 11.500 tên với cả danh sách mất khoảng 4 phút trên một nhân CPU, còn chia nhóm theo mấy ký tự đầu sẽ bỏ sót những tên khác nhau ở đúng chỗ đó. Trên 100.000 tên, job dừng lại và báo rằng cần chia nhóm.
-- **Điểm giống nhau rất nhiễu.** Một họ tên lấy ngẫu nhiên có khoảng 200 tên trong danh sách đạt từ 0,85 và 5 tên đạt từ 0,92 (đo bằng tên bịa). Vì vậy mỗi tài khoản chỉ giữ 5 thực thể gần nhất, và `n_candidates` cho biết có tất cả bao nhiêu.
+- **Điểm giống nhau rất nhiễu.** Một họ tên lấy ngẫu nhiên có khoảng 200 tên trong danh sách đạt từ 0,85 và 5 tên đạt từ 0,92 (đo bằng tên bịa). Vì vậy mỗi tài khoản giữ mọi kết quả khớp, vì nhiều người trùng tên và người bị cấm vận có thể là bất kỳ ai trong số đó, nhưng chỉ giữ 5 kết quả cần xem xét gần nhất; `n_candidates` cho biết có tất cả bao nhiêu thực thể.
 - **Ngưỡng** nằm trong `reference/screening.yaml`, có phiên bản. Đó là các ngưỡng ở trên, chưa tinh chỉnh; UC6 đo chúng bằng các tên đã cài.
 - **IBM:** thực thể chỉ có số ("Corporation #82502") thì không có tên để sàng lọc nên được bỏ qua.
-- Một kết quả có tài khoản và tên trong danh sách, không bao giờ có tên khách hàng. `MATCH` trở thành cảnh báo ở UC5, `REVIEW` chuyển cho người xem.
+- Một kết quả có tài khoản và tên trong danh sách, không có tên khách hàng. Với kết quả khớp, hai tên gần như giống nhau, nên ai đọc `screening_hit` cũng biết gần đúng khách hàng đó tên gì: đó chính là điều việc sàng lọc tìm ra. `MATCH` trở thành cảnh báo ở UC5, `REVIEW` chuyển cho người xem.
 
 ### UC3. Giám sát giao dịch theo rule
 

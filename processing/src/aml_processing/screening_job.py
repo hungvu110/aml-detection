@@ -6,7 +6,7 @@ Compares the names of `silver.account_ext` with the newest snapshot of `aml_shar
 that day. All accounts at once: they are the same every day here, and a new list means that every customer is screened again (doc 02).
 
 Runs as svc-screen, the only identity besides svc-pipeline that may read a customer name (C3). No name of a customer is written or logged: a hit has the account
-and the name of the list, which is public. The results of the gate are in the log of the job: only svc-pipeline writes `dq_result`.
+and the name of the list, which is public. It still tells about what the customer is called: that is what a screening finds. The results of the gate are in the log of the job: only svc-pipeline writes `dq_result`.
 """
 import argparse
 import os
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     log = Log(spark, name="aml.processing")
     try:
         return run(spark, args.source, args.business_date, args.run_id, log=log)
-    except Exception as error:  # the traceback follows from Python; this line is the one to grep. The type only: a message could hold a name
+    except Exception as error:  # the traceback follows from Python; this line is the one to grep
         log.section("result: failed")
         log.error("the screening failed", error_type=type(error).__name__)
         raise

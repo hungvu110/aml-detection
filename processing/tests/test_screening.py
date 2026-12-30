@@ -54,9 +54,30 @@ def test_a_close_name_goes_to_a_person(spark):
 
 def test_only_the_closest_are_kept_and_the_others_are_counted(spark):
     watchlist = listed(spark, *[entity(f"e{i}", "John Smith") for i in (3, 1, 2)], entity("e0", "John Smyth"))
-    found = screened(spark, {"a": "John Smith", "b": "Smith John"}, watchlist)                                   # two accounts with one name
-    assert sorted(found) == [("a", "e1"), ("a", "e2"), ("b", "e1"), ("b", "e2")]
-    assert {r["n_candidates"] for r in found.values()} == {4}
+    found = screened(spark, {"a": "John Smith", "b": "Smith John"}, watchlist, X.Thresholds("1", 0.99, 0.85, 1))     # two accounts with one name
+    assert sorted(k for k in found if k[0] == "a") == [("a", "e0"), ("a", "e1"), ("a", "e2"), ("a", "e3")]           # three matches and one review
+    assert [found["b", f"e{i}"]["hit_rank"] for i in (1, 2, 3, 0)] == [1, 2, 3, 4]
+    one_review = screened(spark, {"a": "John Smith"}, listed(spark, entity("e1", "John Smyth"), entity("e2", "John Smithe")), X.Thresholds("1", 0.999, 0.85, 1))
+    assert [(r["n_candidates"], r["match_class"]) for r in one_review.values()] == [(2, "REVIEW")]
+
+
+def test_every_match_is_kept_however_many_people_share_the_name(spark):
+    found = screened(spark, {"a": "John Smith"}, listed(spark, *[entity(f"e{i}", "John Smith") for i in range(9)]))
+    assert len(found) == 9 and {r["match_class"] for r in found.values()} == {"MATCH"}
+
+
+def test_the_same_hits_whatever_the_size_of_a_chunk(spark, monkeypatch):
+    people, watchlist = {"a": "John Smith", "b": "Jose Nandu"}, listed(spark, *[entity(f"e{i}", n) for i, n in enumerate(("John Smyth", "José Ñandú", "John Smith", "X Y", "Joan Smith"))])
+    whole = screened(spark, people, watchlist)
+    monkeypatch.setattr(X, "CHUNK", 2)
+    monkeypatch.setattr(X, "SLICE", 1)
+    assert {k: r.asDict() for k, r in screened(spark, people, watchlist).items()} == {k: r.asDict() for k, r in whole.items()} and len(whole) >= 3
+
+
+def test_the_score_that_is_shown_is_the_one_that_decides(spark):
+    accounts = spark.createDataFrame([("a", "n")], "account_key string, customer_norm string")
+    found = spark.createDataFrame([("n", "e1", "N", 0.919996), ("n", "e2", "M", 0.91994)], "customer_norm string, entity_id string, name_matched string, score double")
+    assert {r["entity_id"]: (r["match_score"], r["match_class"]) for r in X.hits(accounts, found, T).collect()} == {"e1": (0.92, "MATCH"), "e2": (0.9199, "REVIEW")}
 
 
 def test_the_scores_are_those_of_the_function_of_the_project():
@@ -80,25 +101,43 @@ def tables(spark, source="amlgentex", known="ab"):
             names["account"]: spark.createDataFrame([(k,) for k in known], "account_key string")}
 
 
-def run_job(spark, tables_, source="amlgentex"):
+class Recorder:
+    """Stands in for the log of the job, which goes to log4j where a test cannot read it."""
+
+    def __init__(self):
+        self.said = []
+
+    def section(self, title):
+        self.said.append(title)
+
+    def info(self, message, **fields):
+        self.said.append(f"{message} {fields}")
+
+    error = warning = info
+
+
+def run_job(spark, tables_, source="amlgentex", log=None):
     written, asked = {}, []
 
     def read(name):
         asked.append(name)
         return tables_[name]
 
-    return J.run(spark, source, "2025-01-01", "run-1", read=read, write=lambda df, table, day: written.__setitem__(table, df.collect())), written, asked
+    return J.run(spark, source, "2025-01-01", "run-1", read=read, write=lambda df, table, day: written.__setitem__(table, df.collect()), log=log), written, asked
 
 
 @pytest.mark.parametrize("source", ["amlgentex", "ibm"])
-def test_the_job_screens_against_the_newest_list_and_writes_no_customer_name(spark, source, capfd):
-    code, written, asked = run_job(spark, tables(spark, source), source)
+def test_the_job_screens_against_the_newest_list_and_writes_no_customer_name(spark, source):
+    log = Recorder()
+    code, written, asked = run_job(spark, tables(spark, source), source, log)
     assert code == 0
     [hit] = written[f"aml_{source}.gold.screening_hit"]                                                            # not the entity of the old list
     assert (hit["account_key"], hit["entity_id"], hit["list_snapshot_date"], hit["status"], hit["thresholds_version"]) == ("a", "e1", NEW, "PENDING", "1")
     assert len(hit["hit_id"]) == 32 and hit["business_date"] == dt.date(2025, 1, 1)
-    out = "".join(capfd.readouterr()).lower()
-    assert "nandu" not in str(hit.asDict()).replace("José Ñandú", "").lower() and "jose nandu" not in out and "somebody" not in out
+    out = " ".join(log.said).lower()
+    assert "names read" in out and "hits" in out                                                                  # the recorder did hear the job
+    assert not [name for name in ("nandu", "somebody") if name in out]
+    assert "nandu" not in str(hit.asDict()).replace("José Ñandú", "").lower()                                    # only as the list writes it
     assert not [name for name in asked if name.startswith("aml_labels.")]                                          # screening_truth has the answers
 
 
@@ -115,14 +154,14 @@ def test_no_list_and_no_name_stop_the_job(spark):
         run_job(spark, {**tables(spark), names["account_ext"]: customers(spark, {"a": None, "b": "x"}).where("customer_name IS NULL")})
 
 
-GOOD = {"version": "1", "match_score": 0.92, "review_score": 0.85, "max_hits_per_account": 5}
+GOOD = {"version": "1", "match_score": 0.92, "review_score": 0.85, "max_reviews_per_account": 5}
 
 
 def test_the_thresholds_of_the_repository():
     assert X.load_thresholds() == X.Thresholds("1", 0.92, 0.85, 5)
 
 
-@pytest.mark.parametrize("change", [{"review_score": 0.95}, {"match_score": 1.2}, {"review_score": 0}, {"max_hits_per_account": 0}, {"more": 1}])
+@pytest.mark.parametrize("change", [{"review_score": 0.95}, {"match_score": 1.2}, {"review_score": 0}, {"max_reviews_per_account": 0}, {"more": 1}])
 def test_thresholds_that_make_no_sense_stop_the_job(tmp_path, change):
     path = tmp_path / "screening.yaml"
     path.write_text(yaml.safe_dump({**GOOD, **change}))
