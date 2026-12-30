@@ -95,8 +95,8 @@ def server(tmp_path_factory):
             found.must("apply", "-f", str(POLICIES))
             # a new policy works after a moment: wait until each one that looks at pods refuses
             for secret in ("minio-root", DATAHUB, DATABASE):
-                wait(f"policy on {secret}", lambda: found.create(pod("default", env(secret, "x"))))
-            wait("policy on the pods of jobs", lambda: found.create(pod("default"), by="svc-pipeline"))
+                wait(f"policy on {secret}", lambda: secret in found.create(pod("default", env(secret, "x"))))
+            wait("policy on the pods of jobs", lambda: "its own ServiceAccount" in found.create(pod("default"), by="svc-pipeline"))
             yield found
         finally:
             for process in reversed(running):
