@@ -607,7 +607,7 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 | Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`) |
 | Lineage cột | `governance/column_lineage.json` | Không khai báo tay mà sinh ra từ code: CI chạy các job với OpenLineage trên bảng trống (`processing/tools/column_lineage.py`) và báo lỗi khi file đã commit không khớp với code. DataHub hiện mỗi cột được tạo từ cột nào và bằng cách nào; join, lọc và nhóm, vốn ảnh hưởng mọi cột như nhau, nằm trong thuộc tính `rows_decided_by`. OpenLineage không chạy trong cụm: nó chỉ hiểu Unity Catalog mã nguồn mở trên Spark 4, và ở đó không job nào phụ thuộc DataHub |
 | Pipeline, task, lần chạy | Airflow | Làm sau: plugin Airflow của DataHub. Hiện mỗi bảng chỉ ghi tên DAG ghi ra nó |
-| Kết quả kiểm tra | `dq_result` | Mỗi rule một trạng thái: đỏ khi kết quả mới nhất của một lần nạp nào đó (một ngày, một biến thể IBM) là lỗi. Có số đếm nhưng không có giá trị quan sát được (G13) |
+| Kết quả kiểm tra | `dq_result` | Mỗi rule một trạng thái: đỏ khi kết quả mới nhất của một lần nạp nào đó (một ngày, một biến thể IBM) là lỗi. Mỗi rule có một câu mô tả, logic viết dạng SQL, lý do tồn tại, hậu quả khi sai, cột liên quan, và số dòng đạt trên số dòng được kiểm tra, của lần nạp mới nhất và của mọi lần nạp. Câu chữ lấy từ contract; rule viết bằng SQL lấy từ `governance/rule_notes.yaml`. Chỉ có số dòng, không bao giờ có giá trị quan sát được (G13); bảng nhãn chỉ có tỷ lệ phần trăm, vì số dòng của nó cho biết có bao nhiêu nhãn |
 | Data contract của bảng (trang Quality, Data Contract) | `contracts/` | Các cột, được so với Unity Catalog ở mỗi lần chạy, và mọi rule trong file kèm trạng thái. Rule chưa từng chạy hiện ra mà không có kết quả. Nội dung file được lưu kèm |
 | Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
 | Thuật ngữ nghiệp vụ | `governance/glossary.yaml` (24 thuật ngữ) | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
@@ -643,7 +643,7 @@ Kiểm thử âm thêm cho module này:
 
 Kết quả ngày 30/12/2026, sau lần chạy đầu của `metadata_sync` trên cụm (35 bảng, 916 rule):
 
-- **G13 đạt.** DataHub không có thống kê cột, không có dữ liệu mẫu, và kết quả kiểm tra chỉ mang số đếm, không bao giờ có `observed_value` hay `expected`.
+- **G13 đạt.** DataHub không có thống kê cột, không có dữ liệu mẫu, và kết quả kiểm tra chỉ mang số đếm. Từ 30/12/2026, số dòng được lấy từ `observed_value` và `expected`, và chỉ khi toàn bộ nội dung đúng là một con số như vậy; mọi nội dung khác bị giữ lại, và có test kiểm tra điều đó.
 - **G14 đạt.** `investigator1` bị từ chối, `admin1` vào được.
 - **G15 đạt.** Với khoá của `svc-metadata`, MinIO và Unity Catalog từ chối cả 34 bảng còn lại; chỉ mở được `dq_result`. Đã thử trực tiếp trên hai nơi đó, không qua Spark; Spark dùng cùng hai khoá này.
 

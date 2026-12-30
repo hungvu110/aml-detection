@@ -1,0 +1,67 @@
+# What the quality rules mean, for the people who read them in DataHub (doc 08 s8.7). Key: the id of the rule in contracts/.
+#   says  the rule in one sentence, as its title. Needed for every rule written in SQL: the others get their sentence from the contract.
+#   why   what it protects from
+# dags/tests/test_rule_text.py fails when a rule written in SQL has no entry here, and when an entry has no rule any more.
+a_labelled_day_has_a_typology:
+  says: Every labelled day of an account names at least one typology
+  why: UC6 measures recall for each typology; a labelled day without one would be missed by every measure.
+a_labelled_line_has_a_typology:
+  says: Every transaction labelled as laundering has a typology
+  why: UC6 measures recall for each typology; a labelled line without one would count for none.
+a_row_has_a_transaction:
+  says: An account has a row only on a day when it sent or received money
+  why: The table is sparse on purpose. An empty row would look like activity to the rules and the models.
+amount_base_non_negative:
+  says: The amount in US dollars is never negative
+  why: The direction of the money is in the sender and the receiver, not in a sign. A negative amount would lower every total and hide money.
+amount_non_negative:
+  says: The amount is never negative
+  why: The direction of the money is in the sender and the receiver, not in a sign. A negative amount would lower every total and hide money.
+amount_paid_non_negative:
+  says: The amount paid is never negative
+  why: The direction of the money is in the sender and the receiver, not in a sign.
+amount_received_non_negative:
+  says: The amount received is never negative
+  why: The direction of the money is in the sender and the receiver, not in a sign.
+business_date_is_the_day_of_txn_ts:
+  says: The business day is the day of the transaction time
+  why: The business day is the partition. A transaction in the wrong day would be read by the wrong windows of the rules.
+counts_not_negative:
+  says: No count is below zero
+  why: A count is a sum of ones. A negative one means that the job that adds them up is wrong.
+day_holds_the_times:
+  says: The first and the last transfer of a pair are on the day of the row
+  why: UC4 follows money in the order of these times. A time from another day would build a path that never happened.
+first_date_not_after_last_date:
+  says: A laundering case does not end before it begins
+  why: UC6 looks for alerts between the two dates. If they are swapped, no alert can ever match the case.
+first_ts_not_after_last_ts:
+  says: The first transfer of a pair is not after the last one
+  why: UC4 follows money in the order of these times.
+is_sar_day_only_true:
+  says: A row is there only for a labelled day
+  why: The table is sparse. A missing row means no label, so a row that says "no" would say it twice, in two ways.
+n_sar_tx_positive:
+  says: A labelled day has at least one labelled transaction
+  why: The label of a day comes from its transactions. Without one there is nothing to explain it.
+n_tx_positive:
+  says: A pair of accounts has a row only when it had a transfer that day
+  why: The table is the graph of UC4. An edge without a transfer would be a link that does not exist.
+not_itself:
+  says: An account is never its own counterparty
+  why: Rule R3 counts new counterparties. A transfer to oneself would count as meeting somebody new.
+parts_within_totals:
+  says: A part is never larger than its total (cash, cross-bank, counterparties)
+  why: Cash transactions are some of all transactions, and new counterparties some of all counterparties. A larger part means that rows were counted twice.
+perturbation_type_not_empty:
+  says: Every planted name says how it was altered
+  why: UC6 measures the screening for each kind of alteration (typo, alias, swapped words).
+planted_entity_id_not_empty:
+  says: Every planted name says which entity of the list it comes from
+  why: Without it, a match of UC2 cannot be told right from wrong.
+account_keys_exist:
+  why: An account that the directory does not know has no customer and no bank. A join would drop it, and its money would vanish from the totals.
+rows_match_manifest:
+  why: Rows lost or read twice on the way from the source are found here, before anybody uses the day.
+rows_match_source:
+  why: The job changes the shape of the rows, never their number. A difference means a join that dropped or multiplied them.

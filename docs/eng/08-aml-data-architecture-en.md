@@ -607,7 +607,7 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 | Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`) |
 | Column lineage | `governance/column_lineage.json` | Not declared: made from the code. CI runs the jobs with OpenLineage on empty tables (`processing/tools/column_lineage.py`) and fails when the committed file is not what the code gives. DataHub shows from which columns each column is made and how; joins, filters and groups, which touch every column, are the property `rows_decided_by`. OpenLineage does not run in the cluster: it knows the open source Unity Catalog on Spark 4 only, and there no job depends on DataHub |
 | Pipelines, tasks, runs | Airflow | Later: DataHub's Airflow plugin. Today a table only names the DAG that writes it |
-| Check results | `dq_result` | One state for each rule: red while the newest result of one load (a day, an IBM variant) is a failure. With counts but without observed values (G13) |
+| Check results | `dq_result` | One state for each rule: red while the newest result of one load (a day, an IBM variant) is a failure. Each rule has a sentence, its logic as SQL, why it is there, what happens when it fails, its column, and how many rows passed out of how many, in the newest load and in all. The words come from the contract and, for a rule written in SQL, from `governance/rule_notes.yaml`. Numbers of rows only, never an observed value (G13); for a label table only the percentage, because its number of rows tells how many labels there are |
 | Data contract of a table (page Quality, Data Contract) | `contracts/` | The columns, compared with Unity Catalog at each run, and every rule of the file with its state. A rule that never ran is shown without a result. The text of the file is kept with it |
 | Models | MLflow | DataHub's MLflow source (optional) |
 | Business terms | `governance/glossary.yaml` (24 terms) | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
@@ -643,7 +643,7 @@ Additional negative tests for this module:
 
 Results of 30 Dec 2026, after the first run of `metadata_sync` on the cluster (35 tables, 916 rules):
 
-- **G13 passed.** DataHub holds no column statistics and no sample, and the check results carry counts only, never `observed_value` or `expected`.
+- **G13 passed.** DataHub holds no column statistics and no sample, and the check results carry counts only. Since 30 Dec 2026 a number of rows is taken from `observed_value` and `expected`, and only when the whole text is such a number; any other text stays out, and a test checks it.
 - **G14 passed.** `investigator1` was refused, `admin1` got in.
 - **G15 passed.** With the keys of `svc-metadata`, MinIO and Unity Catalog refused all 34 other tables; only `dq_result` could be opened. Tried directly on both, not through Spark, which uses the same two keys.
 

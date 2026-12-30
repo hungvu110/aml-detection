@@ -45,7 +45,7 @@ def check(**changes):
     at = dt.datetime(2026, 12, 28, 17, 0, tzinfo=dt.timezone.utc)
     return {"table_name": TRANSACTION, "rule_id": "txn_unique", "contract_id": "silver.transaction", "contract_version": "1.0.0", "check_type": "uniqueness",
             "level": "BLOCK", "success": True, "unexpected_count": 0, "published": True, "business_date": dt.date(2022, 8, 24), "run_id": "r1",
-            "checked_at": at, **changes}
+            "checked_at": at, "observed_value": "0 of 200 rows", "expected": "0 unexpected rows", **changes}
 
 
 def run(rows=(), catalog=None, hub=None):
@@ -212,7 +212,7 @@ class MetadataSyncTest(unittest.TestCase):
                        check(run_id="scheduled__2022-08-23T00:00:00+00:00:load_hi_small", business_date=dt.date(2022, 8, 23), checked_at=later)):
             kind, run_id, details = self.result(failed, passed)
             self.assertEqual((kind, run_id), ("FAILURE", failed["run_id"]))
-            self.assertEqual((details["loads"], details["loads_failed"], details["business_date"]), ("2", "1", "2022-08-24"))
+            self.assertEqual((details["all loads: loads failed"], details["this load: business day"]), ("1 of 2", "2022-08-24"))
 
     def test_the_summary_of_a_rule_says_the_same_as_its_result(self):
         """DataHub 1.10.0 cannot make the first summary by itself (916 errors in its log on 30 Dec 2026), and its filter on failing rules reads it."""
@@ -255,10 +255,51 @@ class MetadataSyncTest(unittest.TestCase):
         self.assertEqual({made["dag"] for made in sync.load_lineage().values()} - set(re.findall(r'dag_id="([a-z_]+)"', text)), set())
 
     def test_no_value_of_the_data_leaves_the_quality_table(self):
-        """G13: `observed_value` and `expected` can hold values that a check has seen."""
-        self.assertFalse({"observed_value", "expected"} & set(sync.QUALITY_COLUMNS))
-        _, written = run([check(observed_value="SECRET-NAME", expected="SECRET-NAME")])
-        self.assertNotIn("SECRET-NAME", json.dumps(written, default=str))
+        """G13: `observed_value` and `expected` can hold values that a check has seen, so only a number of rows is taken from them."""
+        for seen in ("SECRET-NAME", "3 of 5 rows of SECRET-NAME", "SECRET-NAME 3 of 5 rows"):
+            _, written = run([check(rule_id=rule, observed_value=seen, expected=seen) for rule in ("unique_txn_id", "rows_match_source", "gone_from_the_contract")])
+            self.assertNotIn("SECRET-NAME", json.dumps(written, default=str))
+
+    def test_a_result_says_how_many_rows_passed_in_this_load_and_in_all(self):
+        rule, later = "unique_txn_id", check()["checked_at"] + dt.timedelta(minutes=5)
+        rows = [check(rule_id=rule, business_date=dt.date(2022, 8, 23), run_id="r0", observed_value="0 of 100 rows"),
+                check(rule_id=rule, success=False, unexpected_count=3, observed_value="3 of 200 rows", checked_at=later)]
+        urn = sync.assertion_urn(TRANSACTION, "silver.transaction", rule)
+        found = run(rows)[1]["assertion"][urn]
+        result = found["assertionRunEvent"]["result"]
+        self.assertEqual((result["rowCount"], result["unexpectedCount"]), (200, 3))
+        self.assertEqual(result["nativeResults"]["this load: rows passed"], "197 of 200 (98.5%)")
+        self.assertEqual(result["nativeResults"]["all loads: rows passed"], "297 of 300 (99%)")
+        self.assertIn("-- Newest failed load (2022-08-24): 197 of 200 rows passed (98.5%)", found["assertionInfo"]["customAssertion"]["logic"])
+
+    def test_a_check_in_sql_takes_the_rows_of_its_load_from_the_other_checks(self):
+        """It reports only the rows that fail; the checks on a column of the same load say how many there were."""
+        rows = [check(rule_id="amount_base_non_negative", observed_value="0"), check(rule_id="required_txn_id", observed_value="0 of 200 rows")]
+        found = run(rows)[1]["assertion"][sync.assertion_urn(TRANSACTION, "silver.transaction", "amount_base_non_negative")]
+        self.assertEqual(found["assertionRunEvent"]["result"]["nativeResults"]["this load: rows passed"], "200 of 200 (100%)")
+
+    def test_a_count_of_rows_says_the_two_numbers(self):
+        found = run([check(rule_id="rows_match_source", observed_value="200", expected="201", success=False, unexpected_count=None)])[1]["assertion"]
+        details = found[sync.assertion_urn(TRANSACTION, "silver.transaction", "rows_match_source")]["assertionRunEvent"]["result"]["nativeResults"]
+        self.assertEqual((details["this load: rows found"], details["this load: rows expected"]), ("200", "201"))
+
+    def test_the_number_of_rows_of_a_label_table_is_not_shown(self):
+        """How many labels there are is an answer (C5), and people who may not read the labels open DataHub."""
+        for table, column in (("aml_labels.ibm.account_label_daily", "account_key"), ("aml_ibm.bronze.patterns", "variant")):
+            contract = sync.load_contracts()[table]["id"]
+            seen = {f"required_{column}": "0 of 4321 rows", "rows_match_manifest": "4321", "account_keys_exist": "0 keys not in account"}
+            written = run([check(table_name=table, contract_id=contract, rule_id=r, observed_value=v, expected="4321") for r, v in seen.items()])[1]
+            found = written["assertion"][sync.assertion_urn(table, contract, f"required_{column}")]
+            self.assertEqual(found["assertionRunEvent"]["result"]["nativeResults"]["this load: rows passed"], "100%")
+            self.assertNotIn("4321", json.dumps(written, default=str).replace(",", ""))
+
+    def test_a_rule_shows_what_it_says_how_it_works_and_its_column(self):
+        for rows in ([], [check(rule_id="required_amount")]):          # also a rule that never ran
+            info = run(rows)[1]["assertion"][sync.assertion_urn(TRANSACTION, "silver.transaction", "required_amount")]["assertionInfo"]
+            self.assertEqual(info["description"], "amount is never empty")
+            self.assertIn("WHERE amount IS NULL", info["customAssertion"]["logic"])
+            self.assertEqual(info["customAssertion"]["fields"], [sync.field_urn(TRANSACTION, "amount")])
+            self.assertTrue({"rule_id", "contract", "why", "if_it_fails", "checked_by", "defined_in", "column_meaning"} <= set(info["customProperties"]))
 
     def test_a_table_that_is_gone_is_hidden_and_the_tables_of_others_are_left_alone(self):
         bank, foreign = sync.dataset_urn("aml_ibm.silver.bank"), "urn:li:dataset:(urn:li:dataPlatform:postgres,x.y,PROD)"

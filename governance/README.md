@@ -16,6 +16,11 @@ records every result in `dq_result` (`published` says whether the partition was 
 uv run pytest governance        # needs Java: the tests run Great Expectations on a local Spark
 ```
 
+## The words of the rules
+
+DataHub shows each rule with a sentence, its logic, and why it is there (`dags/aml_common/rule_text.py`). For the checks that follow from a contract (types, required, keys,
+allowed values) the words are made; a rule written in SQL needs an entry in `rule_notes.yaml`, and a test fails without it.
+
 ## Lineage
 
 `lineage.yaml` (table to table) is declared; `column_lineage.json` (column to column) is made from the code of the jobs. When the workflow `lineage` fails after a
