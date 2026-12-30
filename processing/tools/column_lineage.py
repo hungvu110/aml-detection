@@ -38,7 +38,9 @@ def local(full_name: str) -> str:
 def source_name(dataset: dict) -> str:
     """`/.../warehouse/aml_ibm__silver.db/transaction` is `aml_ibm.silver.transaction`; a file, such as the exchange rates, is `file:<its name>`."""
     name = dataset["name"].rstrip("/")
-    found = re.search(r"/([a-z_]+?)__([a-z_]+)\.db/([a-z_]+)$", name)
+    found = re.search(r"/([a-z0-9_]+?)__([a-z0-9_]+)\.db/([a-z0-9_]+)$", name)
+    if not found and ".db/" in name:
+        raise SystemExit(f"a table of the local catalog that is not understood: {name}")
     return ".".join(found.groups()) if found else f"file:{name.rsplit('/', 1)[-1]}"
 
 
@@ -98,12 +100,13 @@ def read_events(spark, folder: Path) -> list[dict]:
 
 
 def harvest(events: list[dict], tables: list[dict]) -> dict[str, dict]:
-    """written table -> {"columns": {column: {source column: [how]}}, "rows": {source column: [how]}}.
+    """written table -> {"inputs": [table], "columns": {column: {source column: [how]}}, "rows": {source column: [how]}}.
 
+    `inputs` is every table the write reads, also one that gives no column (a count of its rows).
     `columns` is what a value is made from (IDENTITY, TRANSFORMATION, AGGREGATION) or depends on (CONDITIONAL, WINDOW). `rows` is what decides which
     rows there are (JOIN, FILTER, GROUP_BY, SORT): it touches every column alike. A column with no source holds a constant, or a count of rows.
     Both kinds of event count: the one at the end of a write may come without its columns."""
-    found: dict = defaultdict(lambda: {"columns": defaultdict(lambda: defaultdict(set)), "rows": defaultdict(set)})
+    found: dict = defaultdict(lambda: {"inputs": set(), "columns": defaultdict(lambda: defaultdict(set)), "rows": defaultdict(set)})
 
     def how(source: dict) -> set[str]:
         return {t["subtype"] for t in source["transformations"]}
@@ -114,6 +117,7 @@ def harvest(events: list[dict], tables: list[dict]) -> dict[str, dict]:
             if not said:
                 continue
             table = found[source_name(output)]
+            table["inputs"] |= {source_name(source) for source in event.get("inputs", [])}
             for source in said.get("dataset", []):
                 table["rows"][f"{source_name(source)}.{source['field']}"] |= how(source)
             for column, sources in said["fields"].items():
@@ -124,7 +128,7 @@ def harvest(events: list[dict], tables: list[dict]) -> dict[str, dict]:
         return {name: sorted(ways) for name, ways in sorted(sources.items())}
 
     columns_of = {f"{t['catalog']}.{t['schema']}.{t['name']}": [c["name"] for c in t["columns"]] for t in tables}
-    return {table: {"columns": {c: plain(found[table]["columns"].get(c, {})) for c in columns_of[table]}, "rows": plain(found[table]["rows"])}
+    return {table: {"inputs": sorted(found[table]["inputs"]), "columns": {c: plain(found[table]["columns"].get(c, {})) for c in columns_of[table]}, "rows": plain(found[table]["rows"])}
             for table in sorted(found)}
 
 
@@ -133,7 +137,7 @@ def text_of(lineage: dict) -> str:
     blocks = []
     for table, said in lineage.items():
         columns = ",\n".join(f"   {json.dumps(c)}: {json.dumps(sources)}" for c, sources in said["columns"].items())
-        blocks.append(f' {json.dumps(table)}: {{\n  "columns": {{\n{columns}\n  }},\n  "rows": {json.dumps(said["rows"])}\n }}')
+        blocks.append(f' {json.dumps(table)}: {{\n  "inputs": {json.dumps(said["inputs"])},\n  "columns": {{\n{columns}\n  }},\n  "rows": {json.dumps(said["rows"])}\n }}')
     return "{\n" + ",\n".join(blocks) + "\n}\n"
 
 
