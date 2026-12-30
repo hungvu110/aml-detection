@@ -43,10 +43,10 @@ def period(text: str) -> tuple[date, date]:
     return day, day
 
 
-def replace_alerts(first: date, last: date):
-    """A writer that replaces the alerts of the rules of the period, and nothing else. One file: a month has a few dozen alerts."""
+def replace_alerts(first: date, last: date, detector: str = "RULE"):
+    """A writer that replaces the alerts of one detector in the period, and nothing else. One file: a month has a few dozen alerts."""
     def write(df, table: str, _day: str) -> None:
-        df.coalesce(1).writeTo(table).overwrite(F.expr(f"detector = 'RULE' AND business_date BETWEEN DATE'{first}' AND DATE'{last}'"))
+        df.coalesce(1).writeTo(table).overwrite(F.expr(f"detector = '{detector}' AND business_date BETWEEN DATE'{first}' AND DATE'{last}'"))
     return write
 
 

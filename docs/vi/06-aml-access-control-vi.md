@@ -146,7 +146,7 @@ Ghi chú:
 
 `svc-metadata` không có ô nào: nó chỉ đọc metadata qua API của UC OSS và bảng `aml_analysis.dq` (C6), không đọc bảng dữ liệu nào; ghi duy nhất vào DataHub. `validator` ghi kết luận kiểm định vào `model_gov` qua hàm `transition`, bằng một ứng dụng nhỏ hoặc `psql`; báo cáo đặt ở bucket `aml-evidence`. `svc-history` cũng không có ô nào: nó chỉ đọc event log của Spark trong `aml-sparklogs`, không thuộc vùng dữ liệu nào, và không ghi gì.
 
-`svc-detect` còn đọc `gold.alert_raw`, tức cảnh báo do chính nó ghi (30/12/2026): Delta đọc log của bảng trước mỗi lần ghi, và Unity Catalog chỉ cho ghi bảng khi có đủ SELECT và MODIFY. Nó vẫn không được ghi `dq_result`, nên kết quả kiểm tra của các job này chỉ nằm trong log của job.
+`svc-detect` còn đọc những gì chính nó ghi, `gold.alert_raw` (30/12/2026) và `gold.graph_pattern_hit` (31/12/2026): Delta đọc log của bảng trước mỗi lần ghi, và Unity Catalog chỉ cho ghi bảng khi có đủ SELECT và MODIFY. Nó vẫn không được ghi `dq_result`, nên kết quả kiểm tra của các job này chỉ nằm trong log của job.
 
 Cho UC2 (30/12/2026), `svc-pipeline` ghi đúng một bảng của catalog dùng chung là `aml_shared.reference.watchlist_entity`, và `svc-screen` đọc thêm bảng `gold.screening_hit` do chính nó ghi, vì cùng lý do. `svc-screen` vẫn không đọc được nhãn, nên không bao giờ thấy `screening_truth`, bảng chứa đáp án.
 

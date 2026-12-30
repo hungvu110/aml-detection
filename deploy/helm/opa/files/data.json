@@ -322,7 +322,8 @@
    ],
    "schema": "gold",
    "tables": [
-    "alert_raw"
+    "alert_raw",
+    "graph_pattern_hit"
    ],
    "privileges": [
     "SELECT"

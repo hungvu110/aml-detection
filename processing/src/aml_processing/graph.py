@@ -1,0 +1,140 @@
+"""The graph patterns of UC4 (doc 02): the transfers between accounts to cycles and scatter-gathers. Plain functions on DataFrames; nothing here reads or
+writes a table, or sees a label.
+
+CYCLE           the money goes through 3 to `max_accounts` accounts and is back where it started.
+SCATTER_GATHER  one account pays several others, and at least `min_middlemen` of them pay the same account.
+
+Both follow the order of time: an account can only pass on what it already received. Where a source knows the day and not the hour, two transfers of one day
+can be in either order. A pattern belongs to the day of its last transfer, and all of it lies within `window_days`.
+
+The amounts are not a condition, they are in the evidence. Document 02 wants them to fall along a cycle; on AMLGentex that leaves 22 of the 99 cycles, while
+the 99 are already ten times what chance gives. The thresholds are in reference/graph_patterns.yaml, with the measurements.
+
+The joins are on whole windows of the edges: fine for the 300 edges a day of AMLGentex. An account with many thousand counterparties, as IBM has, would need a cap.
+"""
+import os
+from collections.abc import Callable
+from datetime import date
+
+from pyspark.sql import Column, DataFrame, Window, functions as F
+
+from aml_processing.rules import Rule, RuleError, load_rules
+from aml_processing.silver_transaction import reference_dir
+
+LEAST_ACCOUNTS, MOST_ACCOUNTS = 3, 5        # of a cycle. Each account more is one more join, and the number of paths grows with it (doc 02)
+
+
+def _leg() -> Column:
+    """One edge as a value."""
+    return F.struct(F.col("src_account_key").alias("src"), F.col("dst_account_key").alias("dst"), F.col("business_date").alias("day"),
+                    F.col("amount_base_sum").alias("amount"))
+
+
+# --- the patterns: (edges, first, last, params) -> one row for each hit: account_key, end_key, account_keys, legs, first_day, business_date ---
+
+def cycles(edges: DataFrame, first: date, last: date, params: dict) -> DataFrame:
+    days, most = int(params["window_days"]), int(params["max_accounts"])
+    steps = edges.select(F.col("src_account_key").alias("at"), F.col("dst_account_key").alias("to"), F.col("business_date").alias("to_day"),
+                         F.col("first_ts").alias("to_first"), F.col("last_ts").alias("to_last"), _leg().alias("leg"))
+    # `since`: the earliest moment at which the money can be at the account `at`
+    paths = edges.select(F.col("src_account_key").alias("account_key"), F.array("src_account_key", "dst_account_key").alias("account_keys"),
+                         F.array(_leg()).alias("legs"), F.col("business_date").alias("first_day"), F.col("first_ts").alias("since"),
+                         F.col("dst_account_key").alias("at"))
+    closed = None
+    for transfers in range(2, most + 1):
+        longer = (paths.join(steps, "at").where((F.col("to_last") >= F.col("since")) & (F.col("to_day") < F.date_add("first_day", days)))
+                  .withColumn("legs", F.concat("legs", F.array("leg"))))
+        if transfers >= LEAST_ACCOUNTS:
+            back = longer.where((F.col("to") == F.col("account_key")) & F.col("to_day").between(F.lit(first), F.lit(last))).select(
+                "account_key", F.col("account_key").alias("end_key"), "account_keys", "legs", "first_day", F.col("to_day").alias("business_date"))
+            closed = back if closed is None else closed.unionByName(back)
+        paths = longer.where(~F.array_contains("account_keys", F.col("to"))).select(
+            "account_key", F.concat("account_keys", F.array("to")).alias("account_keys"), "legs", "first_day",
+            F.greatest("since", "to_first").alias("since"), F.col("to").alias("at"))
+    return _one_for_each_circle(closed)
+
+
+def _one_for_each_circle(closed: DataFrame) -> DataFrame:
+    """The same accounts in the same order, closed on the same day, are one hit, wherever it is said to start and however often two of them paid each other. Kept:
+    the latest money, and when all of it moved on one day the start that sent the most, because every step keeps a part."""
+    start = F.array_position("account_keys", F.array_min("account_keys")).cast("int")
+    circle = F.concat(F.slice("account_keys", start, F.size("account_keys")), F.slice("account_keys", F.lit(1), start - 1))
+    best = Window.partitionBy("circle", "business_date").orderBy(F.desc("first_day"), F.desc(F.col("legs")[0]["amount"]), "account_key", "legs")
+    return closed.withColumn("circle", circle).withColumn("best", F.row_number().over(best)).where("best = 1").drop("circle", "best")
+
+
+def scatter_gathers(edges: DataFrame, first: date, last: date, params: dict) -> DataFrame:
+    """A hit is on the day when the number of middlemen is reached, not again on the days after it."""
+    days = int(params["window_days"])
+    out = edges.select(F.col("src_account_key").alias("account_key"), F.col("dst_account_key").alias("middleman"), F.col("business_date").alias("out_day"),
+                       F.col("first_ts").alias("out_first"), _leg().alias("out_leg"))
+    inn = edges.select(F.col("src_account_key").alias("middleman"), F.col("dst_account_key").alias("end_key"), F.col("business_date").alias("in_day"),
+                       F.col("last_ts").alias("in_last"), _leg().alias("in_leg"))
+    passed = out.join(inn, "middleman").where((F.col("in_last") >= F.col("out_first")) & (F.col("in_day") < F.date_add("out_day", days))
+                                              & (F.col("account_key") != F.col("end_key")))
+    ends = passed.where(F.col("in_day").between(F.lit(first), F.lit(last))).select("account_key", "end_key", F.col("in_day").alias("business_date")).distinct()
+    windows = ends.join(passed, ["account_key", "end_key"]).where((F.col("in_day") <= F.col("business_date"))
+                                                                 & (F.col("out_day") > F.date_sub("business_date", days)))
+    found = windows.groupBy("account_key", "end_key", "business_date").agg(
+        F.sort_array(F.collect_set("middleman")).alias("middlemen"), F.min("out_day").alias("first_day"),
+        F.countDistinct(F.when(F.col("in_day") < F.col("business_date"), F.col("middleman"))).alias("n_before"),
+        F.array_union(F.collect_set("out_leg"), F.collect_set("in_leg")).alias("legs"))
+    least = int(params["min_middlemen"])
+    return found.where((F.size("middlemen") >= least) & (F.col("n_before") < least)).select(
+        "account_key", "end_key", F.concat(F.array("account_key"), "middlemen", F.array("end_key")).alias("account_keys"), "legs", "first_day", "business_date")
+
+
+# pattern -> (function, its parameters)
+PATTERNS: dict[str, tuple[Callable, frozenset]] = {
+    "CYCLE": (cycles, frozenset({"window_days", "max_accounts"})),
+    "SCATTER_GATHER": (scatter_gathers, frozenset({"window_days", "min_middlemen"})),
+}
+
+
+def load_patterns(source_system: str, path: str | None = None) -> list[Rule]:
+    """The versions of the source, as strict as the rules of UC3."""
+    patterns = load_rules(source_system, path or os.path.join(reference_dir(), "graph_patterns.yaml"), known=PATTERNS)
+    for pattern in patterns:
+        if not LEAST_ACCOUNTS <= pattern.params.get("max_accounts", LEAST_ACCOUNTS) <= MOST_ACCOUNTS:
+            raise RuleError(f"{pattern.rule_id} version {pattern.version}: max_accounts must be from {LEAST_ACCOUNTS} to {MOST_ACCOUNTS}")
+    return patterns
+
+
+def found(transaction: DataFrame, edges: DataFrame, patterns: list[Rule], first: date, last: date) -> DataFrame:
+    """The hits of every pattern from `first` to `last`, without the control columns, and with `threshold` for the alerts. `edges` (silver.account_edge_daily)
+    must reach back `rules.lookback_days`. The id follows from the pattern, its version, the accounts and the day: running a range again gives the same hits."""
+    between = edges.where(F.col("src_account_key") != F.col("dst_account_key"))
+    hits = None
+    for pattern in patterns:
+        threshold = F.create_map(*[part for name, value in sorted(pattern.params.items()) for part in (F.lit(name), F.lit(float(value)))])
+        one = PATTERNS[pattern.rule_id][0](between, first, last, pattern.params).select(
+            F.substring(F.sha2(F.concat_ws("|", F.lit("GRAPH"), F.lit(pattern.rule_id), F.lit(pattern.version), "account_keys",
+                                           F.col("business_date").cast("string")), 256), 1, 32).alias("hit_id"),
+            "business_date", F.lit(pattern.rule_id).alias("pattern_type"), F.lit(pattern.version).alias("pattern_version"), "account_key", "end_key",
+            "account_keys", "first_day", "legs", F.lit(pattern.is_shadow).alias("is_shadow"), threshold.alias("threshold"))
+        hits = one if hits is None else hits.unionByName(one)
+    return _with_transactions(hits, transaction).drop("legs", "end_key")
+
+
+def _with_transactions(hits: DataFrame, transaction: DataFrame) -> DataFrame:
+    """A hit whose transactions are not there keeps empty columns: the gate then refuses the run, instead of a hit that disappears without a word."""
+    legs = hits.select("hit_id", "account_key", "end_key", F.explode("legs").alias("leg")).select(
+        "hit_id", "account_key", "end_key", F.col("leg.src").alias("src"), F.col("leg.dst").alias("dst"), F.col("leg.day").alias("day"))
+    moves = transaction.select(F.col("from_account_key").alias("src"), F.col("to_account_key").alias("dst"), F.col("business_date").alias("day"),
+                               "txn_id", "amount_base")
+    seen = legs.join(moves, ["src", "dst", "day"]).groupBy("hit_id").agg(
+        F.sort_array(F.collect_set("txn_id")).alias("txn_ids"),
+        F.sum(F.when(F.col("src") == F.col("account_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_sent"),
+        F.sum(F.when(F.col("dst") == F.col("end_key"), F.col("amount_base"))).cast("decimal(18,4)").alias("amount_arrived"))
+    return hits.join(seen, "hit_id", "left")
+
+
+def alerts(hits: DataFrame) -> DataFrame:
+    """One alert for each hit, on the account the money started from. It has the id of its hit, where all the accounts are."""
+    observed = {"n_accounts": F.size("account_keys"), "n_days": F.datediff("business_date", "first_day") + 1, "amount_sent": F.col("amount_sent"),
+                "amount_arrived": F.col("amount_arrived")}
+    return hits.select(
+        F.col("hit_id").alias("alert_id"), "business_date", "account_key", F.lit("GRAPH").alias("detector"), F.col("pattern_type").alias("rule_id"),
+        F.col("pattern_version").alias("rule_version"), F.lit(None).cast("string").alias("variant"),
+        F.create_map(*[part for name, value in observed.items() for part in (F.lit(name), value.cast("double"))]).alias("observed_value"),
+        "threshold", "txn_ids", "is_shadow")

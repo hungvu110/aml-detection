@@ -1,0 +1,172 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.graph_pattern_hit
+name: gold_graph_pattern_hit
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-detect
+    role: producer
+description:
+  purpose: 'The networks of transfers that UC4 found: money that returns to where it started, or that spreads over several accounts and meets again. Each
+    hit also raises one alert in alert_raw, with the same id. GRAIN: one pattern version on one group of accounts on the day of its last transfer'
+customProperties:
+- property: catalogs          # aml_ibm joins with the patterns of IBM
+  value:
+  - aml_amlgentex
+- property: kind
+  value: output
+- property: classification
+  value: C4
+# No partition: a month has a dozen hits.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: graph_pattern_hit
+  physicalName: graph_pattern_hit
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: hit_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Made from the pattern, its version, the accounts and the day, so that running a period again gives the same id
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The day of the last transfer, when the pattern is complete
+  - name: pattern_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: CYCLE or SCATTER_GATHER
+    quality:
+    - id: pattern_type_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - CYCLE
+        - SCATTER_GATHER
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: pattern_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The version of its thresholds, in reference/graph_patterns.yaml
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The account the money started from
+  - name: account_keys
+    logicalType: array
+    physicalType: array<string>
+    required: true
+    description: 'All the accounts. CYCLE: in the order of the money, from the start. SCATTER_GATHER: the sender, the middlemen, and the receiver last'
+    items:
+      logicalType: string
+      physicalType: string
+  - name: first_day
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The day of the first transfer
+  - name: amount_sent
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: What the starting account sent into the pattern, in the base currency
+  - name: amount_arrived
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: 'What came out at the end: back at the start for a CYCLE, at the receiver for a SCATTER_GATHER'
+  - name: txn_ids
+    logicalType: array
+    physicalType: array<string>
+    required: true
+    description: The transactions of the pattern, in silver.transaction
+    items:
+      logicalType: string
+      physicalType: string
+  - name: is_shadow
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: Found by a version on trial; its alert never reaches the queue of UC5
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: |
+      check: keys_in_parent
+      columns: [account_key]
+      parent: account
+      parent_column: account_key
+    severity: error
+  - id: enough_accounts
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE size(account_keys) < 3 OR account_keys[0] != account_key
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: a_transaction_for_each_step
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE size(txn_ids) < size(account_keys)
+    mustBe: 0
+    unit: rows
+    dimension: completeness
+    severity: error
+  - id: first_day_not_after_the_last
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE first_day > business_date
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

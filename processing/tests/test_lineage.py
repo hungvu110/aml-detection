@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, features_job, labels_job, rules_job, screening_job, static_job, transaction_job
+from aml_processing import daily_job, features_job, graph_job, labels_job, rules_job, screening_job, static_job, transaction_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -53,9 +53,11 @@ def test_a_daily_job_reads_and_writes_what_is_declared(source, dag, job, only_ch
     assert set(found) | set().union(*found.values()) == {table for name, table in names.items() if name not in only_checked}
 
 
-def test_the_rules_job():
-    names = rules_job.tables("amlgentex")
-    assert declared("amlgentex", "detect_rules_<source>") == {names["alert_raw"]: {names["transaction"], names["account_counterparty"]}}
+def test_the_jobs_of_the_rules_and_of_the_graph():
+    rules, graph = rules_job.tables("amlgentex"), graph_job.tables("amlgentex")
+    of_the_graph = {graph["transaction"], graph["account_edge_daily"]}
+    assert declared("amlgentex", "detect_rules_<source>") == {rules["alert_raw"]: {rules["transaction"], rules["account_counterparty"], *of_the_graph},
+                                                              graph["graph_pattern_hit"]: of_the_graph}
 
 
 @pytest.mark.parametrize("source", SOURCES)

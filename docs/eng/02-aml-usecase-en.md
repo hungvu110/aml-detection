@@ -248,6 +248,25 @@ The money returning to X on 08/03 matches no rule, because taken on its own it i
 - **Output:** network-level alerts, with the accounts and edges belonging to the pattern.
 - **Example:** within a 7-day window, the cycle X → M1 → Y → offshore company → X is found: 4 edges, time increasing from 03/03 to 08/03, and the amount falling at each step (900, 870, 850, then 800 million). At the same time X → M1, M2, M3 → Y is a scatter-gather. Both alerts belong to the same network as the R1–R3 alerts, so UC5 will group them together.
 
+**What runs (31 Dec 2026): cycles and scatter-gathers on AMLGentex**, the second task of the DAG `detect_rules_amlgentex`, one month at a time. A hit is a row of `gold.graph_pattern_hit` with all its accounts, and one alert with the same id in `gold.alert_raw`, on the account the money started from. The thresholds are in `reference/graph_patterns.yaml`. What differs from the above, and why:
+
+- **How the thresholds were chosen.** Never from the labels. The edges were compared with the same edges after their days were shuffled: who pays whom and how much stays, only the order in time is broken, so what is still found is chance.
+
+| Pattern | Window | Hits in the year | After shuffling the days |
+| --- | --- | --- | --- |
+| Cycle of 3 to 5 accounts | 14 days | 99 | 3 to 8 |
+| The same, and the amount falls at each step | 14 days | 22 | 0 to 1 |
+| Scatter-gather with 2 or more middlemen | 14 days | 66 | 0 to 6 |
+| The same with 3 or more | 14 days | 4 | 0 |
+| Chain of 3 transfers that pass on 80 to 100 percent | 14 days | 407 | 323 |
+
+- **14 days, not 7.** Seven days find 29 cycles and 9 scatter-gathers. In 28 days about one hit in seven is chance.
+- **The amounts are evidence, not a condition.** Falling amounts would lose three cycles of four. The hit says how much was sent and how much arrived.
+- **No mule chains.** Chance makes nearly as many, so an alert on a chain would tell nothing. Rule R2 sees the single account that passes money on.
+- **Fan-in and fan-out** are rule R3.
+- **IBM comes later:** it has accounts with thousands of counterparties, which need a cap before the edges are joined with themselves.
+- The two tasks run one after the other, because both write `alert_raw`.
+
 ## Group 2: alerting, investigation and tuning (UC5–UC6)
 
 This group is AML's main serving layer. UC5 turns hundreds of raw alerts into one queue of cases for an investigator. UC6 uses the investigation outcomes to measure and adjust the rules.
@@ -366,7 +385,7 @@ Each use case produces one or a few gold tables from the silver tables above, an
 | UC1 Customer risk | transaction, account, account_ext | customer_risk_daily | Lookup by account, BI on the risk tier distribution | Daily |
 | UC2 Screening | account_ext, watchlist_entity | screening_hit | A queue for confirming name matches | By hand, whenever the list changes (the accounts do not) |
 | UC3 Rules | transaction, account_counterparty (R5 will need customer_risk_daily) | alert_raw | History table; running a period again replaces its alerts | A month at a time for the history |
-| UC4 Graph | account_edge_daily | graph_pattern_hit, alert_raw | Immutable history table | Daily, over a 7-day window |
+| UC4 Graph | account_edge_daily, transaction | graph_pattern_hit, alert_raw | History table; running a period again replaces its hits | A month at a time for the history, over a 14-day window |
 | UC5 Alerts and cases | alert_raw, customer_risk_daily, transaction | aml_case, case_alert, case_decision | Postgres plus an investigation interface, written back | Daily |
 | UC6 Measure and tune | alert_raw, case_decision, txn_label, laundering_pattern | rule_performance, typology_coverage, threshold_experiment | Dashboard | Weekly or monthly, and whenever a threshold is tried |
 
@@ -376,7 +395,7 @@ UC1 does not read `silver.account_ext` itself: that table holds the customer nam
 
 1. Load the day's transaction file into bronze, normalise into silver `transaction`, update `account` and `account_edge_daily`.
 2. UC1 recomputes risk tiers; UC2 screens new accounts (and all of them if the list changed).
-3. UC3 and UC4 run in parallel, both writing into `alert_raw`.
+3. UC3, then UC4, both writing into `alert_raw`.
 4. UC5 groups alerts into cases, pushes them to Postgres, simulates the investigator handling the first N in the queue, and loads the decisions back into the lakehouse.
 5. UC6 runs weekly or monthly, or whenever you want to try a new threshold.
 

@@ -1,0 +1,37 @@
+# The graph patterns of UC4 (doc 02) and their thresholds, one entry for each version on each source. The job detect_graph reads this file from the
+# image. The rules of versions and of status are those of rules.yaml: a version that has raised alerts is never edited, and the approval of a threshold is
+# the pull request that changes this file.
+#
+# How the first thresholds were chosen (31 Dec 2026): never from the labels. The 109 899 edges of the 365 days of AMLGentex were compared with the same
+# edges after their days were shuffled, three times. That keeps who pays whom and how much, and only breaks the order in time, so what is still found is chance.
+#
+#                                        7 days           14 days            28 days
+#   cycles of 3 to 5 accounts            29 (1 to 2)      99 (3 to 8)        251 (27 to 36)
+#     the amounts also fall              4 (0)            22 (0 to 1)        46 (3 to 4)
+#   scatter-gather, 2 middlemen          9 (0 to 2)       66 (0 to 6)        147 (23 to 34)
+#     3 middlemen                        0 (0)            4 (0)              14 (0)
+#   chains of 3 transfers, 80 to 100%    108 (83)         407 (323)          1601 (1208)
+#
+# So: 14 days, where nine of ten hits or more are not chance, and no condition on the amounts, which would lose most cycles and most scatter-gathers.
+# Together about three hits a week for 10 000 accounts. UC6 measures them against the labels and tries other values.
+#
+# Not here: chains of mules, which chance makes nearly as often. IBM needs its own thresholds and a cap on accounts with thousands of counterparties.
+rules:
+- rule_id: CYCLE
+  name: Money that returns to where it started
+  source: AMLGENTEX
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 14
+    max_accounts: 5
+- rule_id: SCATTER_GATHER
+  name: Money that spreads and meets again
+  source: AMLGENTEX
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 14
+    min_middlemen: 2

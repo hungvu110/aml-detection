@@ -7,6 +7,11 @@ Reference data that no source generates. The silver transaction job reads it fro
 The rules of UC3 and their thresholds, one entry for each version on each source, with how they were chosen. The job `detect_rules` reads it. A version that
 has raised alerts is never edited: add a new one.
 
+## graph_patterns.yaml
+
+The graph patterns of UC4 and their thresholds, in the form of `rules.yaml`, with the comparison with chance that they were chosen from. The job `detect_graph`
+reads it.
+
 ## screening.yaml
 
 How close a name must be to a name of the sanctions and PEP list (UC2), with its version. The job `screen_names` reads it.

@@ -72,6 +72,15 @@ silver.bank rows_match_source:
 every_alert_has_its_transactions:
   says: Every alert names the transactions that raised it
   why: An investigator must see what the alert is about. An alert without a transaction also means that the pairs of accounts and the transactions do not agree.
+enough_accounts:
+  says: A pattern has at least three accounts, and the first of them is the one the money started from
+  why: Two accounts that pay each other are ordinary. The order of the accounts is how an investigator reads the network.
+a_transaction_for_each_step:
+  says: A pattern has at least as many transactions as accounts
+  why: A cycle needs one transfer for each account, a scatter-gather two for each middleman. Fewer means that the edges and the transactions do not agree.
+first_day_not_after_the_last:
+  says: The first transfer of a pattern is not after the last one
+  why: UC4 follows money in the order of time. The other way round, the money would be passed on before it came.
 names_can_be_compared:
   says: Every entity of the list has a name that can be compared
   why: A name in another script normalises to nothing, and nothing is close to it. Such an entity would never be found, without anybody knowing.
