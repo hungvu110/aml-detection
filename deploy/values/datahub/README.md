@@ -38,6 +38,7 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
 - A table that Unity Catalog no longer has, or a rule its contract dropped, is hidden, not erased. More than 5 tables gone at once fails the task and
   hides nothing: look at Unity Catalog first. A term taken out of the glossary stays in DataHub; delete it there.
 - It signs in to DataHub with the system key (`datahub-auth-secrets`), which can do everything **in DataHub**, and nothing on the data.
+  The admission policy `datahub-key` refuses any other pod that names this Secret (`deploy/k8s/admission-policies`).
 - DataHub's own ingestion is not used: its Unity Catalog source is built on the library of Databricks, its ODCS source is alpha and shows a
   contract as an object of its own, and its Delta source reads the files of every table, which `svc-metadata` may not.
 

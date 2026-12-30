@@ -253,7 +253,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | Postgres | Qua Case API, truyền danh tính người dùng vào phiên | Role riêng cho từng máy |
 | Airflow | Provider Keycloak (auth manager) | Không áp dụng (scheduler không đọc dữ liệu) |
 | MLflow | Plugin `mlflow-oidc-auth` (nhóm Keycloak) | User riêng cho mỗi máy; cách cấp token cho client máy cần kiểm chứng |
-| DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng khoá hệ thống của DataHub (`datahub-auth-secrets`), chỉ ghi metadata. Khoá này làm được mọi việc bên trong DataHub, không làm được gì bên ngoài |
+| DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng khoá hệ thống của DataHub (`datahub-auth-secrets`), chỉ ghi metadata. Khoá này làm được mọi việc bên trong DataHub, không làm được gì bên ngoài, nên `ValidatingAdmissionPolicy` `datahub-key` chỉ cho pod của chính DataHub và `svc-metadata` dùng nó |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
 | Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
 | Kubernetes (pod của job) | không áp dụng | Một ServiceAccount cho mỗi danh tính máy chạy job, trong namespace `aml`, đặt tên giống danh tính (`svc-pipeline` đến `svc-mlops`); driver và executor của job chạy bằng nó. Khoá MinIO của danh tính là một khoá Secret mà spec của job nêu tên, nên một `ValidatingAdmissionPolicy` cưỡng chế mối liên kết: pod chạy bằng `svc-X` chỉ đọc được khoá `X` của Secret `minio-users`, không bao giờ cả Secret, và `minio-root` chỉ dành cho pod MinIO |
@@ -845,6 +845,7 @@ Chạy mỗi khi đổi chính sách, và nên đưa vào pipeline kiểm tra. M
 | T23 | `analyst` | Đọc cột bị che qua CTE, subquery, join, view, DataFrame, streaming và đọc theo phiên bản cũ | Luôn bị che |
 | T24 | Kiểm tra hiệu năng | Số lời gọi OPA cho một truy vấn đọc N bảng | Bằng N (một lời gọi mỗi bảng) |
 | T25 | Pod job của danh tính X | Tham chiếu khoá của danh tính khác, cả Secret `minio-users`, hoặc `minio-root` | Bị admission từ chối; pod không được tạo |
+| T26 | Pod bất kỳ trong `aml` không phải của DataHub | Tham chiếu Secret `datahub-auth-secrets`; với `svc-metadata` là khoá khác `system_client_secret` hoặc cả Secret | Bị admission từ chối; pod không được tạo |
 
 Kiểm thử cho quản trị mô hình (G1–G12, tài liệu 07; G1–G10 đã chạy thật trên Postgres 16) và cho DataHub, cổng chất lượng (G13–G16, tài liệu 08). Thêm ngày 10/12/2026. Các test cho Spark History Server (G17–G19, tài liệu 08, mục 3.6) thêm ngày 12/12/2026.
 

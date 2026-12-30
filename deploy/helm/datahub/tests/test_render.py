@@ -66,3 +66,14 @@ def test_no_secret_is_made_while_rendering_and_two_renders_are_the_same(docs):
 
 def test_no_address_of_the_chart_authors_reaches_a_pod(docs):
     assert not docs[("Deployment", GMS)]["spec"]["template"]["spec"].get("hostAliases")
+
+
+def test_the_pods_that_use_the_keys_run_under_the_accounts_the_admission_policy_knows(docs):
+    """deploy/k8s/admission-policies/datahub-key.yaml refuses every other account: after a rename DataHub would not start."""
+    found = {}
+    for (_, name), doc in docs.items():
+        spec = doc.get("spec", {})
+        template = spec.get("jobTemplate", {}).get("spec", spec).get("template", {})
+        if "datahub-auth-secrets" in yaml.safe_dump(template):
+            found[name] = template["spec"].get("serviceAccountName")
+    assert found == {GMS: "datahub-app-sa", FRONTEND: "datahub-app-sa", **dict.fromkeys(SETUP, "datahub-operator-sa")}

@@ -23,6 +23,17 @@ jobs:
           docker pull ghcr.io/yannh/kubeconform:v0.8.0
           printf '#!/bin/sh\nexec docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 "$@"\n' | sudo tee /usr/local/bin/kubeconform >/dev/null
           sudo chmod +x /usr/local/bin/kubeconform
+      - name: Tests of the admission policies (on a real API server of the version of the cluster, without nodes)
+        env:
+          ENVTEST: envtest-v1.34.1-linux-amd64.tar.gz
+          SHA512: c5e7c237ae18a8c65d0df1214b864ecd19aa9ff4f1383dbd477c202546d778c0f74efe15750ec38f57d8de26ba17cd62f404446cdd3c975399a5d4589de35cdd
+        run: |
+          mkdir "$RUNNER_TEMP/envtest"
+          curl -fsSL -o "$RUNNER_TEMP/$ENVTEST" "https://github.com/kubernetes-sigs/controller-tools/releases/download/${ENVTEST%-linux*}/$ENVTEST"
+          echo "$SHA512  $RUNNER_TEMP/$ENVTEST" | sha512sum -c
+          tar xzf "$RUNNER_TEMP/$ENVTEST" -C "$RUNNER_TEMP/envtest"
+          KUBEBUILDER_ASSETS="$RUNNER_TEMP/envtest/controller-tools/envtest" \
+            uv run --no-project --with pytest --with pyyaml pytest deploy/k8s/admission-policies/tests -q
       - name: Policy tests (OPA)
         run: docker run --rm -v "$PWD/deploy/helm/opa:/w:ro" openpolicyagent/opa:1.23.2 test /w/files /w/tests
       - name: Tests of the bootstrap Job of the Airflow chart (its script is inside a ConfigMap)
