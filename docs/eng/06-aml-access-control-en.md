@@ -253,7 +253,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | Postgres | Through the Case API, passing the user identity into the session | A separate role per machine |
 | Airflow | Keycloak provider (auth manager) | Not applicable (the scheduler reads no data) |
 | MLflow | `mlflow-oidc-auth` plugin (Keycloak groups) | A separate user per machine; how to issue tokens to machine clients needs verification |
-| DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it |
+| DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it, so the `ValidatingAdmissionPolicy` `datahub-key` lets only DataHub's own pods and `svc-metadata` use it |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
 | Kubernetes (job pods) | not applicable | One ServiceAccount per machine identity that runs jobs, in the namespace `aml`, named like the identity (`svc-pipeline` to `svc-mlops`); the driver and the executors of a job run under it. The MinIO key of the identity is a Secret key that the job spec names, so a `ValidatingAdmissionPolicy` enforces the link: a pod under `svc-X` can read only the key `X` of the Secret `minio-users`, never the whole Secret, and `minio-root` is for the MinIO pods only |
@@ -845,6 +845,7 @@ Run whenever the policy changes, and ideally wire it into a check pipeline. Each
 | T23 | `analyst` | Read a masked column through a CTE, subquery, join, view, DataFrame, streaming and an old version | Always masked |
 | T24 | Performance check | Number of OPA calls for a query that reads N tables | Equals N (one call per table) |
 | T25 | A job pod of identity X | Reference the key of another identity, the whole Secret `minio-users`, or `minio-root` | Refused by admission; the pod is not created |
+| T26 | Any pod in `aml` that is not DataHub's | Reference the Secret `datahub-auth-secrets`; as `svc-metadata`, another key than `system_client_secret` or the whole Secret | Refused by admission; the pod is not created |
 
 Tests for model governance (G1–G12, document 07; G1–G10 ran for real on Postgres 16) and for DataHub and the quality gate (G13–G16, document 08). Added on 10 Dec 2026. The tests for the Spark History Server (G17–G19, document 08, section 3.6) were added on 12 Dec 2026.
 
