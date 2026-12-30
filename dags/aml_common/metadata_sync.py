@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,13 +67,30 @@ def term_urn(term_id: str) -> str:
     return f"urn:li:glossaryTerm:{term_id}"
 
 
+def contract_urn(full_name: str) -> str:
+    return "urn:li:dataContract:" + hashlib.md5(full_name.encode()).hexdigest()  # noqa: S324 (a stable id: a table has one contract)
+
+
 # --- what is read from the repository -----------------------------------------------------------------------------------------------
+
+def _checks_of(contract: dict) -> list:
+    """The rules of a contract, by the same code as the quality gate of the jobs. Imported here: the image of Airflow has no aml_governance,
+    git-sync brings its folder, and the file needs PyYAML only."""
+    source = str(REPO / "governance" / "src")
+    if source not in sys.path:
+        sys.path.append(source)
+    from aml_governance.contracts import checks_of
+
+    return checks_of(contract)
+
 
 def load_contracts(root: Path = REPO) -> dict[str, dict]:
     """Full table name -> what its contract says."""
     found = {}
     for path in sorted((root / "contracts").rglob("*.odcs.yaml")):
-        contract = yaml.safe_load(path.read_text())
+        text = path.read_text()
+        contract = yaml.safe_load(text)
+        rules = [{"rule_id": c.rule_id, "check_type": c.check_type, "level": c.level} for c in _checks_of(contract)]
         properties = {p["property"]: p["value"] for p in contract["customProperties"]}
         members = {m["role"]: m["username"] for m in contract["team"]["members"]}
         for table in contract["schema"]:
@@ -80,8 +98,10 @@ def load_contracts(root: Path = REPO) -> dict[str, dict]:
                 found[f"{catalog}.{contract['id'].split('.')[0]}.{table['physicalName']}"] = {
                     "id": contract["id"], "version": str(contract["version"]), "purpose": contract["description"]["purpose"],
                     "kind": properties["kind"], "level": properties["classification"], "owner": members["owner"], "producer": members["producer"],
+                    "status": contract["status"], "rules": rules, "text": text,
                     "columns": {c["name"]: {"description": c.get("description", ""), "level": c.get("classification"),
-                                            "key": bool(c.get("primaryKey"))} for c in table["properties"]},
+                                            "key": bool(c.get("primaryKey")), "type": c["physicalType"], "required": bool(c.get("required"))}
+                                for c in table["properties"]},
                 }
     return found
 
@@ -230,8 +250,14 @@ def assertion_urn(table: str, contract_id: str, rule_id: str) -> str:
     return "urn:li:assertion:" + hashlib.md5(f"{table}|{contract_id}|{rule_id}".encode()).hexdigest()  # noqa: S324 (a stable id)
 
 
+def _rule_info(table: str, contract_id: str, rule_id: str, check_type: str, level: str) -> dict:
+    return {"type": "CUSTOM", "description": f"{rule_id} ({check_type}, {level.lower()})",
+            "customAssertion": {"type": check_type, "entity": dataset_urn(table)}, "source": {"type": "EXTERNAL"},
+            "customProperties": {"rule_id": rule_id, "contract": contract_id}}
+
+
 def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
-    """One assertion for each rule, with its state. Rows of a table that is not in the catalogue are left out."""
+    """One assertion for each rule that ran, with its state. Rows of a table that is not in the catalogue are left out."""
     found = []
     for state in rule_states([r for r in rows if r["table_name"] in known]):
         row, table = state["row"], dataset_urn(state["row"]["table_name"])
@@ -245,13 +271,53 @@ def check_entities(rows: list[dict], known: set[str]) -> dict[str, list[dict]]:
         # DataHub 1.10.0 updates this summary after each result, but fails to make the first one; its filter on failing rules reads it
         summary = {"lastFailedAtMillis" if state["failed"] else "lastPassedAtMillis": at, "assertionStatus": "FAILING" if state["failed"] else "PASSING"}
         found.append(_entity(
-            urn, assertionInfo={"type": "CUSTOM", "description": f"{row['rule_id']} ({row['check_type']}, {str(row['level']).lower()})",
-                                "customAssertion": {"type": str(row["check_type"]), "entity": table}, "source": {"type": "EXTERNAL"},
-                                "customProperties": {"rule_id": row["rule_id"], "contract": row["contract_id"]}},
+            urn, assertionInfo=_rule_info(row["table_name"], row["contract_id"], row["rule_id"], str(row["check_type"]), str(row["level"])),
             dataPlatformInstance={"platform": QUALITY_PLATFORM}, status={"removed": False}, assertionRunSummary=summary,
             assertionRunEvent={"timestampMillis": at, "runId": row["run_id"], "asserteeUrn": table,
                                "assertionUrn": urn, "status": "COMPLETE", "result": result}))
     return {"assertion": found}
+
+
+def _columns_differ(contract: dict, table: dict) -> list[str]:
+    """The names of the columns that are not the same in the contract and in Unity Catalog: missing, extra, another type, NULL allowed or not."""
+    said = {name: (column["type"], not column["required"]) for name, column in contract["columns"].items()}
+    real = {column["name"]: (column["type_text"], bool(column["nullable"])) for column in table["columns"]}
+    return sorted(name for name in {*said, *real} if said.get(name) != real.get(name))
+
+
+def contract_entities(tables: dict[str, dict], contracts: dict[str, dict], checked: list[dict], now_ms: int) -> tuple[dict, dict]:
+    """The page Quality > Data Contract of each table, as ({assertions}, {contracts}).
+
+    A contract of DataHub is a list of assertions. The first one says whether the table has the columns of the contract, and is computed here
+    from Unity Catalog. The others are the rules of the contract file: those that ran are already there (`checked`), and those that never
+    ran are written without a result, so the page shows that they were not checked. One contract for a table: DataHub shows only the first."""
+    ran, assertions, found = {a["urn"] for a in checked}, [], []
+    for name, table in sorted(tables.items()):
+        contract, dataset = contracts[name], dataset_urn(name)
+        columns = [{"name": n, "type_text": c["type"], "nullable": not c["required"]} for n, c in contract["columns"].items()]
+        differ, schema_urn = _columns_differ(contract, table), assertion_urn(name, contract["id"], "columns of the contract")
+        assertions.append(_entity(
+            schema_urn, assertionInfo={"type": "DATA_SCHEMA", "description": "The table has the columns of its contract", "source": {"type": "EXTERNAL"},
+                                       "schemaAssertion": {"entity": dataset, "compatibility": "EXACT_MATCH", "schema": {
+                                           "schemaName": name, "platform": PLATFORM, "version": 0, "hash": "",
+                                           "platformSchema": {"com.linkedin.schema.OtherSchema": {"rawSchema": ""}},
+                                           "fields": [_field(c, contract) for c in columns]}}},
+            dataPlatformInstance={"platform": PLATFORM}, status={"removed": False},
+            assertionRunSummary={"lastFailedAtMillis" if differ else "lastPassedAtMillis": now_ms, "assertionStatus": "FAILING" if differ else "PASSING"},
+            assertionRunEvent={"timestampMillis": now_ms, "runId": "metadata_sync", "asserteeUrn": dataset, "assertionUrn": schema_urn, "status": "COMPLETE",
+                               "result": {"type": "FAILURE", "nativeResults": {"columns_that_differ": ", ".join(differ)}} if differ else {"type": "SUCCESS"}}))
+        parts = {"schema": [schema_urn], "dataQuality": []}
+        for rule in contract["rules"]:
+            urn = assertion_urn(name, contract["id"], rule["rule_id"])
+            parts["schema" if rule["check_type"] == "schema" else "dataQuality"].append(urn)
+            if urn not in ran:
+                assertions.append(_entity(urn, assertionInfo=_rule_info(name, contract["id"], **rule), dataPlatformInstance={"platform": QUALITY_PLATFORM},
+                                          status={"removed": False}))
+        found.append(_entity(
+            contract_urn(name), dataContractProperties={"entity": dataset, "rawContract": contract["text"],
+                                                        **{part: [{"assertion": urn} for urn in urns] for part, urns in parts.items()}},
+            dataContractStatus={"state": "ACTIVE" if contract["status"] == "active" else "PENDING"}, status={"removed": False}))
+    return {"assertion": assertions}, {"datacontract": found}
 
 
 def _rule_table(urn: str, info: dict) -> str | None:
@@ -268,8 +334,10 @@ def gone(shown_datasets: dict[str, dict], shown_assertions: dict[str, dict], tab
     if len(old_tables) > MAX_HIDDEN:
         raise SyncError(f"{len(old_tables)} tables that DataHub shows are not in Unity Catalog (more than {MAX_HIDDEN}): nothing is hidden, "
                         "look at Unity Catalog first")
-    # a rule is dropped when its table has results and none for it; a table without any result says nothing about its rules
-    checked, kept = {a["assertionInfo"]["value"]["customAssertion"]["entity"] for a in checks}, {a["urn"] for a in checks}
+    # a rule is dropped when its table has results and none for it, and its contract does not name it; a table without any result says nothing
+    checked = {a["assertionInfo"]["value"]["customAssertion"]["entity"] for a in checks
+               if "assertionRunEvent" in a and "customAssertion" in a["assertionInfo"]["value"]}
+    kept = {a["urn"] for a in checks}
     old_rules = sorted(urn for urn, info in shown_assertions.items() if urn not in kept and _rule_table(urn, info) in checked)
     return {"dataset": [_entity(urn, status={"removed": True}) for urn in old_tables],
             "assertion": [_entity(urn, status={"removed": True}) for urn in old_rules]}
@@ -328,12 +396,13 @@ def sync(catalog, datahub, checks, now_ms: int, root: Path = REPO, tables: list[
     if not found:
         raise SyncError("Unity Catalog shows none of the tables of the contracts: nothing is written, or every table would be hidden")
     checked = check_entities(checks(), set(found))
+    contract_checks, contract_pages = contract_entities(found, contracts, checked["assertion"], now_ms)
     steps = [("shared", shared_entities(contracts)), ("glossary", glossary_entities(load_glossary(root))),
              ("containers", container_entities(sorted(found))), ("tables", dataset_entities(found, contracts, lineage, now_ms)),
-             ("checks", checked)]
+             ("checks", checked), ("contract_checks", contract_checks), ("contracts", contract_pages)]
     counts = {name: datahub.write(entities) for name, entities in steps}
     counts["hidden"] = datahub.write(gone(datahub.existing("dataset", "status"), datahub.existing("assertion", "assertionInfo"),
-                                         found, checked["assertion"]))
+                                         found, checked["assertion"] + contract_checks["assertion"]))
     counts["missing"] = len(names) - len(found)
     return counts
 

@@ -2,10 +2,10 @@ name: dags
 # The DAGs reach the cluster straight from main (git-sync), so a pull request must show that they still parse.
 on:
   pull_request:
-    paths: ["dags/**", "contracts/**", "governance/*.yaml", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+    paths: ["dags/**", "contracts/**", "governance/*.yaml", "governance/src/aml_governance/contracts.py", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
   push:
     branches: [main]
-    paths: ["dags/**", "contracts/**", "governance/*.yaml", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
+    paths: ["dags/**", "contracts/**", "governance/*.yaml", "governance/src/aml_governance/contracts.py", "deploy/images/airflow/**", ".github/workflows/dags.yml"]
 permissions:
   contents: read
 jobs:
