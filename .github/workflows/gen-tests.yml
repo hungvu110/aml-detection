@@ -46,6 +46,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
+    timeout-minutes: 20      # the slowest package takes about 6; a test that hangs would hold the runner for 6 hours
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +71,7 @@ jobs:
         # tests skip, and D1/D4/D5/D8/D9/D10/D12 only run where the files exist.
         run: echo "provide dataset/ibm/small/HI-Small_{Trans.csv,accounts.csv,Patterns.txt} here"
       - run: uv sync --all-packages --all-extras
-      - run: uv run pytest -q ${{ matrix.tests }} --cov=${{ matrix.cov }} --cov-report=term-missing --durations=25
+      - run: uv run pytest -q ${{ matrix.tests }} --cov=${{ matrix.cov }} --cov-report=term-missing --durations=25 -o faulthandler_timeout=180      # a test that hangs prints where
 
   # The one check to read: green when every test job passed, or when nothing needed testing.
   acceptance:
