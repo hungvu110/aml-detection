@@ -607,6 +607,7 @@ This table feeds the quality dashboard in Superset and is the source for DataHub
 | Table lineage | `governance/lineage.yaml` | Declared, one entry for each job; a test compares it with the code of the jobs (`processing/tests/test_lineage.py`). No column lineage |
 | Pipelines, tasks, runs | Airflow | Later: DataHub's Airflow plugin. Today a table only names the DAG that writes it |
 | Check results | `dq_result` | One state for each rule: red while the newest result of one load (a day, an IBM variant) is a failure. With counts but without observed values (G13) |
+| Data contract of a table (page Quality, Data Contract) | `contracts/` | The columns, compared with Unity Catalog at each run, and every rule of the file with its state. A rule that never ran is shown without a result. The text of the file is kept with it |
 | Models | MLflow | DataHub's MLflow source (optional) |
 | Business terms | `governance/glossary.yaml` (24 terms) | Alert, case, STR, typology, structuring, money mule… taken from document 02 |
 

@@ -32,6 +32,7 @@ at once and not through the queue, so what DataHub refuses fails the task. Runni
 | Lineage from table to table | `governance/lineage.yaml`; `processing/tests/test_lineage.py` compares it with the code of the jobs |
 | Glossary | `governance/glossary.yaml` |
 | The state of every quality rule: red while the newest result of one load (a day, a variant) is a failure | `aml_analysis.dq.dq_result`, without the values a check has seen (test G13) |
+| The data contract of a table (page Quality, Data Contract): its columns compared with Unity Catalog, and every rule, also those that never ran | `contracts/`, by the same code as the quality gate |
 
 - **Git is the source.** Owners, tags, descriptions and lineage of a table are written again each day: a change made in the UI is lost the next
   day, make it in the contract. What the UI adds beside them stays (documentation of its own, links, terms on a column).

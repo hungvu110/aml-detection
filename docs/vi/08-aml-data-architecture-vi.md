@@ -607,6 +607,7 @@ Bảng này phục vụ dashboard chất lượng trên Superset và là nguồn
 | Lineage bảng | `governance/lineage.yaml` | Khai báo, mỗi job một mục; một test so nó với mã của các job (`processing/tests/test_lineage.py`). Không có lineage cột |
 | Pipeline, task, lần chạy | Airflow | Làm sau: plugin Airflow của DataHub. Hiện mỗi bảng chỉ ghi tên DAG ghi ra nó |
 | Kết quả kiểm tra | `dq_result` | Mỗi rule một trạng thái: đỏ khi kết quả mới nhất của một lần nạp nào đó (một ngày, một biến thể IBM) là lỗi. Có số đếm nhưng không có giá trị quan sát được (G13) |
+| Data contract của bảng (trang Quality, Data Contract) | `contracts/` | Các cột, được so với Unity Catalog ở mỗi lần chạy, và mọi rule trong file kèm trạng thái. Rule chưa từng chạy hiện ra mà không có kết quả. Nội dung file được lưu kèm |
 | Mô hình | MLflow | Nguồn MLflow của DataHub (tuỳ chọn) |
 | Thuật ngữ nghiệp vụ | `governance/glossary.yaml` (24 thuật ngữ) | Alert, case, STR, typology, structuring, money mule… lấy từ tài liệu 02 |
 

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "governance" / "src"))
 
 from aml_common import metadata_sync as sync  # noqa: E402
 
@@ -51,6 +52,61 @@ def check(**changes):
 def run(rows=(), catalog=None, hub=None):
     hub = hub or FakeDataHub()
     return sync.sync(catalog or FakeCatalog(), hub, lambda: list(rows), NOW), hub.written
+
+
+def results(written):
+    """The assertions of the rules that have a result, without the ones that say whether a table has the columns of its contract."""
+    return [a for a in written["assertion"].values() if "assertionRunEvent" in a and a["assertionInfo"]["type"] == "CUSTOM"]
+
+
+class DataContractTest(unittest.TestCase):
+    def contract(self, written, name=TRANSACTION):
+        found = [c for c in written["datacontract"].values() if c["dataContractProperties"]["entity"] == sync.dataset_urn(name)]
+        self.assertEqual(len(found), 1, "DataHub shows one contract for a table, whichever it finds first")
+        return found[0]
+
+    def test_every_table_has_one_active_contract_with_the_text_of_its_file(self):
+        counts, written = run()
+        self.assertEqual(counts["contracts"], len(DEFINITIONS))
+        for name in FakeCatalog().tables:
+            contract = self.contract(written, name)
+            self.assertEqual(contract["dataContractStatus"], {"state": "ACTIVE"})
+            self.assertIn("kind: DataContract", contract["dataContractProperties"]["rawContract"])
+
+    def test_a_contract_lists_every_rule_of_its_file_and_only_rules_that_exist(self):
+        from aml_governance.contracts import checks_of, load
+
+        rules = checks_of(load(sync.REPO / "contracts/silver/transaction.odcs.yaml"))
+        _, written = run([check()])
+        said = self.contract(written)["dataContractProperties"]
+        first, *types = [a["assertion"] for a in said["schema"]]
+        quality = [a["assertion"] for a in said["dataQuality"]]
+        self.assertEqual(written["assertion"][first]["assertionInfo"]["type"], "DATA_SCHEMA")      # the page shows the columns of the first one
+        self.assertEqual({*types, *quality}, {sync.assertion_urn(TRANSACTION, "silver.transaction", r.rule_id) for r in rules})
+        self.assertEqual(len(types), sum(r.check_type == "schema" for r in rules))
+        self.assertLessEqual({first, *types, *quality}, set(written["assertion"]))
+
+    def test_a_rule_that_never_ran_is_shown_without_a_result(self):
+        never = run()[1]["assertion"][sync.assertion_urn("aml_ibm.bronze.trans", "bronze.trans", "payment_format_valid")]
+        self.assertEqual(set(never), {"assertionInfo", "dataPlatformInstance", "status"})
+
+    def schema_result(self, change=lambda columns: None):
+        catalog = FakeCatalog()
+        catalog.tables = copy.deepcopy(catalog.tables)
+        change(catalog.tables[TRANSACTION]["columns"])
+        _, written = run(catalog=catalog)
+        return written["assertion"][self.contract(written)["dataContractProperties"]["schema"][0]["assertion"]]["assertionRunEvent"]["result"]
+
+    def test_the_columns_of_the_table_are_compared_with_the_contract(self):
+        self.assertEqual(self.schema_result()["type"], "SUCCESS")
+        for change, column in ((lambda c: c[0].update(type_text="int"), "txn_id"), (lambda c: c[0].update(nullable=True), "txn_id"),
+                               (lambda c: c.append({**c[0], "name": "extra", "position": 99}), "extra"), (lambda c: c.pop(0), "txn_id")):
+            result = self.schema_result(change)
+            self.assertEqual((result["type"], result["nativeResults"]), ("FAILURE", {"columns_that_differ": column}))
+
+    def test_the_schema_of_a_contract_is_never_hidden_as_an_old_rule(self):
+        ours = {urn: a["assertionInfo"] for urn, a in run([check()])[1]["assertion"].items()}
+        self.assertEqual(run([check()], hub=FakeDataHub(assertions=ours))[0]["hidden"], 0)
 
 
 class MetadataSyncTest(unittest.TestCase):
@@ -96,11 +152,11 @@ class MetadataSyncTest(unittest.TestCase):
     def test_a_rule_shows_its_newest_result_and_a_table_that_is_not_in_the_catalogue_is_left_out(self):
         old = check(success=False, unexpected_count=3, run_id="r0", checked_at=check()["checked_at"] - dt.timedelta(days=1))
         _, written = run([check(), old, check(table_name="aml_ibm.gold.nothing")])
-        [assertion] = written["assertion"].values()
+        [assertion] = results(written)
         self.assertEqual((assertion["assertionRunEvent"]["runId"], assertion["assertionRunEvent"]["result"]["type"]), ("r1", "SUCCESS"))
 
     def result(self, *rows):
-        [assertion] = run(rows)[1]["assertion"].values()
+        [assertion] = results(run(rows)[1])
         event = assertion["assertionRunEvent"]
         return event["result"]["type"], event["runId"], event["result"]["nativeResults"]
 
@@ -116,7 +172,7 @@ class MetadataSyncTest(unittest.TestCase):
     def test_the_summary_of_a_rule_says_the_same_as_its_result(self):
         """DataHub 1.10.0 cannot make the first summary by itself (916 errors in its log on 30 Dec 2026), and its filter on failing rules reads it."""
         for success, field, status in ((True, "lastPassedAtMillis", "PASSING"), (False, "lastFailedAtMillis", "FAILING")):
-            [assertion] = run([check(success=success)])[1]["assertion"].values()
+            [assertion] = results(run([check(success=success)])[1])
             self.assertEqual(assertion["assertionRunSummary"], {field: assertion["assertionRunEvent"]["timestampMillis"], "assertionStatus": status})
 
     def test_the_same_load_run_again_and_passed_turns_the_rule_green(self):
@@ -128,13 +184,13 @@ class MetadataSyncTest(unittest.TestCase):
 
     def test_a_rule_that_the_contract_no_longer_has_is_hidden(self):
         dropped = check(rule_id="old_rule", success=False, checked_at=check()["checked_at"] - dt.timedelta(days=1), run_id="r0")
-        ours = {urn: a["assertionInfo"] for urn, a in run([dropped])[1]["assertion"].items()}
+        old = sync.assertion_urn(TRANSACTION, "silver.transaction", "old_rule")
+        ours = {old: run([dropped])[1]["assertion"][old]["assertionInfo"]}
         foreign = {"urn:li:assertion:made-by-hand": next(iter(ours.values())), "urn:li:assertion:none": {}}
         counts, written = run([check(), dropped], hub=FakeDataHub(assertions={**ours, **foreign}))
         self.assertEqual(counts["hidden"], 1)
-        [old] = ours
         self.assertEqual(written["assertion"].pop(old), {"status": {"removed": True}})
-        self.assertEqual([a["assertionRunEvent"]["result"]["type"] for a in written["assertion"].values()], ["SUCCESS"])
+        self.assertEqual([a["assertionRunEvent"]["result"]["type"] for a in results(written)], ["SUCCESS"])
 
     def test_a_table_without_results_keeps_its_rules(self):
         """`dq_result` was made again and only some tables were loaded since: the others did not drop their rules."""
