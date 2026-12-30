@@ -1,0 +1,43 @@
+# A job identity may only make or change pods that run as itself (doc 08 s3.2). A Spark driver makes its executors through the Kubernetes
+# API, so its role (deploy/helm/job-identities, spark-driver) lets it create pods, and RBAC cannot say under which account. Without this
+# the code of a job of svc-detect could start a pod under svc-eval with the keys of svc-eval, and minio-secrets would find it right: it
+# compares the key with the account of the pod, not with who asked for the pod. spark-identity does the same for a SparkApplication.
+#
+# UPDATE counts too: the account of a pod never changes, but its image does. Executors run under the account of their driver.
+# Airflow and the Spark Operator, which start the pods of every identity, do not ask as svc-*.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: job-pods
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: requester-is-a-job-identity
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:aml:svc-')"
+  validations:
+    - expression: >-
+        has(object.spec.serviceAccountName) &&
+        'system:serviceaccount:aml:' + object.spec.serviceAccountName == request.userInfo.username
+      message: "A job identity may only create or change a pod that runs under its own ServiceAccount."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: job-pods-aml
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  policyName: job-pods
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: aml

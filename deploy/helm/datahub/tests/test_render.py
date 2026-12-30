@@ -68,12 +68,23 @@ def test_no_address_of_the_chart_authors_reaches_a_pod(docs):
     assert not docs[("Deployment", GMS)]["spec"]["template"]["spec"].get("hostAliases")
 
 
-def test_the_pods_that_use_the_keys_run_under_the_accounts_the_admission_policy_knows(docs):
+BOTH = {GMS: "datahub-app-sa", **dict.fromkeys(SETUP, "datahub-operator-sa")}
+
+
+@pytest.mark.parametrize("secret, expected", [
+    ("datahub-auth-secrets", {**BOTH, FRONTEND: "datahub-app-sa"}), ("datahub-db", {**BOTH, "datahub-postgres": "datahub-postgres"})])
+def test_the_pods_that_use_the_keys_run_under_the_accounts_the_admission_policy_knows(docs, secret, expected):
     """deploy/k8s/admission-policies/datahub-key.yaml refuses every other account: after a rename DataHub would not start."""
+    store = subprocess.run(["helm", "template", "datahub-store", str(ROOT / "deploy/helm/datahub-store"), "-n", "aml"],
+                           capture_output=True, text=True, check=True).stdout
+    accounts = {name for (kind, name) in docs if kind == "ServiceAccount"}
     found = {}
-    for (_, name), doc in docs.items():
+    for doc in [*docs.values(), *filter(None, yaml.safe_load_all(store))]:
+        if doc["kind"] == "ServiceAccount":
+            accounts.add(doc["metadata"]["name"])
         spec = doc.get("spec", {})
         template = spec.get("jobTemplate", {}).get("spec", spec).get("template", {})
-        if "datahub-auth-secrets" in yaml.safe_dump(template):
-            found[name] = template["spec"].get("serviceAccountName")
-    assert found == {GMS: "datahub-app-sa", FRONTEND: "datahub-app-sa", **dict.fromkeys(SETUP, "datahub-operator-sa")}
+        if secret in yaml.safe_dump(template):
+            found[doc["metadata"]["name"]] = template["spec"].get("serviceAccountName")
+    assert found == expected
+    assert set(found.values()) <= accounts
