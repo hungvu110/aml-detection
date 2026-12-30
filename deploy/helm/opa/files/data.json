@@ -247,6 +247,21 @@
   },
   {
    "users": [
+    "service-account-svc-pipeline"
+   ],
+   "catalogs": [
+    "aml_shared"
+   ],
+   "schema": "reference",
+   "tables": [
+    "watchlist_entity"
+   ],
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "users": [
     "service-account-svc-detect"
    ],
    "catalogs": [
@@ -347,6 +362,22 @@
     "aml_shared"
    ],
    "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "users": [
+    "service-account-svc-screen"
+   ],
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "tables": [
+    "screening_hit"
+   ],
    "privileges": [
     "SELECT"
    ]

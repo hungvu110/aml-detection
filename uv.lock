@@ -210,6 +210,7 @@ name = "aml-processing"
 version = "0.1.0"
 source = { editable = "processing" }
 dependencies = [
+    { name = "aml-common" },
     { name = "aml-governance" },
     { name = "aml-ingestion" },
 ]
@@ -226,6 +227,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aml-common", editable = "libs/common" },
     { name = "aml-governance", editable = "governance" },
     { name = "aml-ingestion", editable = "ingestion" },
     { name = "delta-spark", marker = "extra == 'dev'", specifier = "==3.2.1" },

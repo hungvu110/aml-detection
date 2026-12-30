@@ -1,0 +1,138 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: reference.watchlist_entity
+name: reference_watchlist_entity
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
+description:
+  purpose: 'The people and organisations of OpenSanctions that are under sanctions or politically exposed, with their names ready to compare. One partition for each download, so that a hit says which version of the list made it. OpenSanctions is free for non-commercial use only. GRAIN: one entity in one download'
+customProperties:
+- property: catalogs
+  value:
+  - aml_shared
+- property: kind
+  value: reference
+- property: classification
+  value: C0
+schema:
+- name: watchlist_entity
+  physicalName: watchlist_entity
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The id of OpenSanctions'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: snapshot_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'The version of the list'
+    primaryKey: true
+    primaryKeyPosition: 2
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: entity_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'PERSON or ORGANISATION'
+    quality:
+    - id: entity_type_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - PERSON
+        - ORGANISATION
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: name
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The main name, as it is written in the list'
+  - name: name_norm
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The main name ready to compare: no diacritics, lower case, words in alphabetical order'
+  - name: aliases
+    logicalType: array
+    physicalType: array<string>
+    required: false
+    description: 'The other names, as they are written in the list; a name with no Latin letter is left out, there is nothing to compare'
+    items:
+      logicalType: string
+      physicalType: string
+  - name: aliases_norm
+    logicalType: array
+    physicalType: array<string>
+    required: false
+    description: 'The other names ready to compare, in the order of aliases'
+    items:
+      logicalType: string
+      physicalType: string
+  - name: countries
+    logicalType: array
+    physicalType: array<string>
+    required: false
+    description: 'The countries it is linked to'
+    items:
+      logicalType: string
+      physicalType: string
+  - name: topics
+    logicalType: array
+    physicalType: array<string>
+    required: true
+    description: 'Why it is on the list, for example sanction or role.pep'
+    items:
+      logicalType: string
+      physicalType: string
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: enough_entities
+    metric: rowCount
+    mustBeBetween: [100000, 5000000]
+    severity: error
+  - id: names_can_be_compared
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE TRIM(name_norm) = ''
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: aliases_in_step
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE size(aliases) != size(aliases_norm)
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

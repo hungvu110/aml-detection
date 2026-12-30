@@ -190,7 +190,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | Table | Grain: one row is | Key | Partition | Source | Use case |
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | One account on one day | account_key, business_date | business_date | AMLGentex | UC1 |
-| `screening_hit` | One match between an account and an entity on a list | hit_id | business_date | Both | UC2 |
+| `screening_hit` | One match between an account and an entity on a list | hit_id | (none: a few thousand rows for each screening) | Both | UC2 |
 | `alert_raw` | One alert: one rule matching one account on one day | alert_id | (none: a day has a handful of alerts) | Both | UC3, UC4, UC5 |
 | `graph_pattern_hit` | One graph pattern found in one window | hit_id | business_date | Both | UC4 |
 | `aml_case` | One investigation case | case_id | opened_date | AMLGentex | UC5 |
@@ -221,7 +221,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `feature_registry` | One feature at one version | feature_name, version | (none) | Shared | UC6 |
 | `ingest_watermark` | One incremental extract (one source object into one target table) | source_object, target_table | (none) | Shared | UC5, UC6 |
 | `fx_rate` | One currency from one effective date | currency, valid_from | (none) | Shared | UC3 |
-| `opensanctions_raw` | One entity in one download | entity_id, snapshot_date | snapshot_date | Shared | UC2 |
+| `opensanctions_raw` (not built, 30 Dec 2026: the list is made straight from the file) | One entity in one download | entity_id, snapshot_date | snapshot_date | Shared | UC2 |
 | `watchlist_entity` | One normalised entity in one download | entity_id, snapshot_date | snapshot_date | Shared | UC2 |
 
 
@@ -376,7 +376,7 @@ Two schemas live on Postgres rather than Delta, because they need transactions, 
 Unity Catalog treats `PRIMARY KEY` and `FOREIGN KEY` as **informational** constraints: they are not enforced, but they appear in the catalog and lineage and ERD tools read them. Enforcement therefore has to come from the pipeline, and the design relies on three things:
 
 1. **`CHECK` constraints on enumerations and amounts.** `amount_base > 0`, `payment_type IN (…)`, `status IN (…)`. Databricks accepts these only through `ALTER TABLE ADD CONSTRAINT`, not inside `CREATE TABLE`, so the DDL file declares them in a second pass.
-2. **Partition overwrite, never append, for anything derived.** Re-running a day replaces that day. Only `screening_hit` and `graph_pattern_hit` append, and they carry their own ids. `alert_raw` replaces the alerts of the rules in the period that runs; the id of an alert follows from its rule, version, account and day, so it stays the same.
+2. **Partition overwrite, never append, for anything derived.** Re-running a day replaces that day. Only `graph_pattern_hit` appends, and it carries its own ids. `screening_hit` replaces the hits of its day, and `alert_raw` replaces the alerts of the rules in the period that runs; the id of an alert follows from its rule, version, account and day, so it stays the same.
 3. **A compatibility check before each run.** A rule declares the tables and columns it requires in `aml_shared.config.rule_definition`; the runner checks that the source actually has them and refuses to start otherwise. This is what stops a balance-based rule from silently producing nothing on IBM.
 
 A caveat on the cross-catalog foreign keys. The five label tables reference `silver.transaction` and `silver.account` in a different catalog. Databricks places no same-catalog restriction on an informational foreign key — the only requirement is that the referenced table has a `PRIMARY KEY` (or, from DBR 18.2, a `UNIQUE` constraint) and that whoever creates the constraint holds `SELECT` on it. So the admin running the DDL needs read access to both catalogs; the jobs do not. Usefully, no foreign key points *into* `aml_labels`, which makes the label catalog a leaf in the relationship graph: dropping it breaks no constraint in the production path.

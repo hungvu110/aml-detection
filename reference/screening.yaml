@@ -1,0 +1,12 @@
+# UC2 (doc 02): how close a name must be to a name of the sanctions and PEP list. The job screen_names reads this file from the image.
+# The scores are those of document 02. They were not tuned: UC6 measures them against the planted names, and a change is a new version here.
+# A version that has made hits is never edited.
+#
+# match_score            from here on the hit is a MATCH, which becomes an alert in UC5
+# review_score           from here to match_score it is a REVIEW: a person decides
+# max_hits_per_account   only the closest entities are kept. The score is noisy: measured on 30 Dec 2026 with made-up names (first name, last name), one
+#                        name has about 200 names of the list at 0.85 or more, and 5 at 0.92 or more. `n_candidates` of a hit says how many there were.
+version: "1"
+match_score: 0.92
+review_score: 0.85
+max_hits_per_account: 5

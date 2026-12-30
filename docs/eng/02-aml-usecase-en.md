@@ -198,6 +198,15 @@ UC1's risk tier does not raise alerts directly. It lowers rule thresholds for hi
 - **Output:** a hit table with the customer, the list record, the score and the list version. A confident match becomes an alert.
 - **Example:** the counterparty receiving Y's money is generated as "Global Trade Hldg Ltd" and the list holds "Global Trade Holding Limited". After normalisation the score is 0.94, so an alert is raised.
 
+**How it runs (30 Dec 2026).** The DAG `screening`, by hand: `load_watchlist` puts the snapshot of landing in `aml_shared.reference.watchlist_entity`, then each source is screened into `gold.screening_hit`. What differs from the above, and why:
+
+- **The list:** the people and organisations of OpenSanctions under sanctions or politically exposed, 745,000 entities with 1.13 million names (snapshot of 10 Dec 2026). The original file is not copied into a table: it is 2.4 GiB, and it stays pinned where the data is generated.
+- **No blocking.** 11,500 names against the whole list take about 4 minutes of one core, and a block on the first characters would lose the names that differ there. Above 100,000 names the job stops and says that it needs blocking.
+- **The score is noisy.** A first and last name taken at random has about 200 names of the list at 0.85 or more, and 5 at 0.92 or more (measured with made-up names). So only the 5 closest entities of an account are kept, and `n_candidates` says how many there were.
+- **The thresholds** are in `reference/screening.yaml`, with a version. They are those above and were not tuned; UC6 measures them against the planted names.
+- **IBM:** an entity that is only a number ("Corporation #82502") has no name to screen and is left out.
+- A hit has the account and the name of the list, never the name of the customer. `MATCH` becomes an alert in UC5, `REVIEW` goes to a person.
+
 ### UC3. Rule-based transaction monitoring
 
 - **Purpose:** catch known behaviours with simple conditions that are easy to explain to an auditor. This is the core of most real AML systems.
@@ -334,7 +343,7 @@ This section states the principles only. The full table list — 52 table defini
 | `amlgentex_alert_models`, `amlgentex_normal_models` | `spatial/alert_models.csv`, `spatial/normal_models.csv` | Loaded once, this is the answer key. `normal_models` is the legitimate-behaviour label, which IBM lacks |
 | `ibm_trans_raw` | `HI-Large_Trans.csv` | Split by the date part of Timestamp, dropping one day at a time into a landing area to simulate daily arrival |
 | `ibm_patterns_raw` | The IBM pattern file | Loaded once, this is the answer key |
-| `opensanctions_raw` | The OpenSanctions CSV or JSON | Re-downloaded periodically, each download a dated snapshot |
+| `opensanctions_raw` (not built: `watchlist_entity` is made from the file) | The OpenSanctions CSV or JSON | Re-downloaded periodically, each download a dated snapshot |
 | `customer_name_seed` | Names generated with Faker, with about 500 names planted from the OpenSanctions snapshot S0 | Generated once and kept fixed so results reproduce |
 
 ### Silver: one schema for both transaction sets
@@ -355,7 +364,7 @@ Each use case produces one or a few gold tables from the silver tables above, an
 | Use case | Reads from silver | Gold table | Serving style | Cadence |
 | --- | --- | --- | --- | --- |
 | UC1 Customer risk | transaction, account, account_ext | customer_risk_daily | Lookup by account, BI on the risk tier distribution | Daily |
-| UC2 Screening | account, watchlist_entity | screening_hit | A queue for confirming name matches | Daily, and whenever the list changes |
+| UC2 Screening | account_ext, watchlist_entity | screening_hit | A queue for confirming name matches | By hand, whenever the list changes (the accounts do not) |
 | UC3 Rules | transaction, account_counterparty (R5 will need customer_risk_daily) | alert_raw | History table; running a period again replaces its alerts | A month at a time for the history |
 | UC4 Graph | account_edge_daily | graph_pattern_hit, alert_raw | Immutable history table | Daily, over a 7-day window |
 | UC5 Alerts and cases | alert_raw, customer_risk_daily, transaction | aml_case, case_alert, case_decision | Postgres plus an investigation interface, written back | Daily |

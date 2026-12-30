@@ -1,0 +1,176 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.screening_hit
+name: gold_screening_hit
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-screen
+    role: producer
+description:
+  purpose: 'The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here: the account leads to it, for those who may read it. GRAIN: one account and one entity of the list on one day of screening'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: output
+- property: classification
+  value: C4
+# No partition: one screening gives a few thousand rows.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: screening_hit
+  physicalName: screening_hit
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: hit_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Made from the thresholds version, the account, the entity, the day and the list, so that screening again gives the same id'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'The day of the screening'
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The account whose name was compared'
+  - name: entity_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The entity of the list, in aml_shared.reference.watchlist_entity'
+  - name: name_matched
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The name or alias of the list that is the closest'
+  - name: match_score
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'Jaro-Winkler similarity of the two names, 0 to 1'
+  - name: match_class
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'MATCH from match_score of reference/screening.yaml, REVIEW from review_score'
+    quality:
+    - id: match_class_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - MATCH
+        - REVIEW
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: hit_rank
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: '1 for the closest entity of the account; only the closest ones are kept'
+  - name: n_candidates
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'How many entities of the list are close to the name, those that are not kept included'
+  - name: list_snapshot_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'The version of the list'
+  - name: thresholds_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The version of reference/screening.yaml'
+  - name: status
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'PENDING, CONFIRMED or DISMISSED; the screening writes PENDING, the decision is made in UC5'
+    quality:
+    - id: status_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - PENDING
+        - CONFIRMED
+        - DISMISSED
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'AMLGENTEX or IBM'
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: |
+      check: keys_in_parent
+      columns: [account_key]
+      parent: account
+      parent_column: account_key
+    severity: error
+  - id: score_between_0_and_1
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE match_score <= 0 OR match_score > 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: rank_within_candidates
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE hit_rank < 1 OR hit_rank > n_candidates
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

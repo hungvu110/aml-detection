@@ -170,7 +170,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | Bảng | UC | Grain: một dòng là | Khoá chính | Partition | Nguồn |
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
-| `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | business\_date | Cả hai |
+| `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | (không: mỗi lần sàng lọc vài nghìn dòng) | Cả hai |
 | `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
 | `graph_pattern_hit` | UC4 | Một pattern đồ thị tìm được trong một cửa sổ | hit\_id | business\_date | Cả hai |
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
@@ -194,7 +194,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `shared.config.feature_registry` | Một feature ở một phiên bản | feature\_name, version |
 | `shared.config.ingest_watermark` | Một lần trích xuất tăng dần (một đối tượng nguồn vào một bảng đích) | source\_object, target\_table |
 | `shared.reference.fx_rate` | Một loại tiền từ một ngày hiệu lực | currency, valid\_from |
-| `shared.reference.opensanctions_raw` | Một thực thể trong một bản tải | entity\_id, snapshot\_date |
+| `shared.reference.opensanctions_raw` (không dựng, 30/12/2026: danh sách làm thẳng từ file) | Một thực thể trong một bản tải | entity\_id, snapshot\_date |
 | `shared.reference.watchlist_entity` | Một thực thể đã chuẩn hoá trong một bản tải | entity\_id, snapshot\_date |
 | `analysis.evaluation.cross_domain_eval` | Một mô hình đánh giá trên một cặp nguồn train và test | model\_name, train\_source, test\_source, feature\_set |
 | `analysis.dq.dq_result` | Một kiểm tra trên một bảng trong một lần chạy | table\_name, business\_date, run\_id, rule\_id |

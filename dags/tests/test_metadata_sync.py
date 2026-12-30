@@ -357,7 +357,7 @@ class MetadataSyncTest(unittest.TestCase):
         written = run()[1]
         self.assertEqual((len(written["glossaryterm"]), len(written["glossarynode"])), (24, 3))
         made = {name for name, aspects in ((u, a) for u, a in written["dataset"].items()) if aspects["upstreamLineage"]["upstreams"]}
-        first = {sync.dataset_urn(n) for n in FakeCatalog().tables if ".bronze." in n or n.endswith(".dq_result")}
+        first = {sync.dataset_urn(n) for n in FakeCatalog().tables if ".bronze." in n or n.endswith((".dq_result", ".watchlist_entity"))}          # made from files, or by every gate
         self.assertEqual(made, set(written["dataset"]) - first)
 
 

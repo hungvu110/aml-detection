@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LEVELS = {f"C{n}" for n in range(7)}             # doc 06 s3
 # folder of contracts/ -> (owner, class of the table, producer), as the owner of the project approved them on 30 Dec 2026
 EXPECTED = {"bronze": ("grp_admin", "C5", "svc-pipeline"), "silver": ("grp_admin", "C2", "svc-pipeline"), "features": ("grp_admin", "C2", "svc-pipeline"),
-            "dq": ("grp_admin", "C6", "svc-pipeline"), "labels": ("grp_validator", "C5", "svc-pipeline"), "gold": ("grp_mlro", "C4", "svc-detect")}
+            "dq": ("grp_admin", "C6", "svc-pipeline"), "labels": ("grp_validator", "C5", "svc-pipeline"), "gold": ("grp_mlro", "C4", "svc-detect"),
+            "reference": ("grp_admin", "C0", "svc-pipeline")}
+PRODUCERS = {"screening_hit.odcs.yaml": "svc-screen"}          # where it is not that of the folder
 
 
 def contracts():
@@ -41,7 +43,7 @@ class ContractsTest(unittest.TestCase):
         for path, contract, _ in contracts():
             with self.subTest(path.name):
                 roles = sorted((m["role"], m["username"]) for m in contract["team"]["members"])
-                self.assertEqual(roles, [("owner", EXPECTED[path.parent.name][0]), ("producer", EXPECTED[path.parent.name][2])])
+                self.assertEqual(roles, [("owner", EXPECTED[path.parent.name][0]), ("producer", PRODUCERS.get(path.name, EXPECTED[path.parent.name][2]))])
 
     def test_every_table_has_the_class_of_document_06(self):
         for path, _, properties in contracts():

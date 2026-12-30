@@ -1,7 +1,8 @@
 """No label and no customer name reaches silver, features or gold: test T13 of doc 06, on every column (governance/column_lineage.json, which the
 workflow `lineage` keeps equal to what the code of the jobs does). Standard library and PyYAML only: the workflow `contracts` runs it.
 
-What it cannot see: a value that a job collects in its driver and puts back as a constant, and which kind of join was used. No job does the first."""
+What it cannot see: a value that a job collects in its driver and puts back, and which kind of join was used. One job does the first: the screening of UC2 sends the
+names of the customers to its workers to compare them. processing/tests/test_screening.py checks that none of them is in its table or its log."""
 import copy
 import json
 import unittest
@@ -14,7 +15,8 @@ LINEAGE = json.loads((ROOT / "governance" / "column_lineage.json").read_text())
 SEALED = ("C3", "C5")            # doc 06 s3: names, and labels
 ROWS = "(rows)"                  # what decides which rows a table has: joins, filters, groups
 LABEL_BRONZE = ("alert_models", "normal_models", "patterns")      # doc 06 s2.3: a label as a whole, so every column of them counts as one
-NOT_MADE_FROM_TABLES = {"aml_analysis.dq.dq_result"}              # the gate of every job writes it
+NOT_MADE_FROM_TABLES = {"aml_analysis.dq.dq_result",              # the gate of every job writes it
+                        "aml_shared.reference.watchlist_entity"}  # from a file of landing
 
 # (table without its catalog, column) -> ({sealed source: the ways it may be used}, why that tells nothing). Another source, or another way, fails.
 # A new line here is a decision: say why.

@@ -148,6 +148,8 @@ Ghi chú:
 
 `svc-detect` còn đọc `gold.alert_raw`, tức cảnh báo do chính nó ghi (30/12/2026): Delta đọc log của bảng trước mỗi lần ghi, và Unity Catalog chỉ cho ghi bảng khi có đủ SELECT và MODIFY. Nó vẫn không được ghi `dq_result`, nên kết quả kiểm tra của các job này chỉ nằm trong log của job.
 
+Cho UC2 (30/12/2026), `svc-pipeline` ghi đúng một bảng của catalog dùng chung là `aml_shared.reference.watchlist_entity`, và `svc-screen` đọc thêm bảng `gold.screening_hit` do chính nó ghi, vì cùng lý do. `svc-screen` vẫn không đọc được nhãn, nên không bao giờ thấy `screening_truth`, bảng chứa đáp án.
+
 AML Access Console có một danh tính Unity Catalog riêng, `access-console@aml.local` (service account của client Keycloak của nó). Đây không phải role và cũng không có ô nào: `uc.rego` chỉ cho nó BROWSE tên catalog, schema và bảng, cho trang Resource của console, ngoài ra không gì cả. Nó được đặt trong Git (`data.console_lookup`, cạnh `bootstrap_admin`), nên console không nới được (tài liệu 14, phần 9).
 
 Hai ô in đậm là điều kiện cứng của dự án: **`svc-detect` không đọc được nhãn và không thấy cột tên khách hàng dạng rõ**. Cả hai đều là rào cứng. Nhãn bị chặn ở MinIO (403, không cách nào đi vòng). Tên bị chặn ở cùng hai nơi đó từ 28/12/2026: deny cố định `customer-names` trong Git từ chối SELECT trên `silver.account_ext` với mọi người trừ `svc-pipeline` và `svc-screen`, dù console cấp quyền gì, và policy MinIO của `svc-detect` chặn file của bảng đó. Bảng không bị tách (D2): nó bị đóng cả bảng, vì Unity Catalog quyết định theo bảng, còn extension Spark để che cột thì chưa có (và job tự viết có thể tắt nó, xem 6.4).

@@ -60,3 +60,7 @@ jobs:
   sources: [amlgentex]
   tables:
     aml_<source>.gold.alert_raw: [aml_<source>.silver.transaction, aml_<source>.features.account_counterparty]
+- dag: screening
+  sources: [amlgentex, ibm]
+  tables:
+    aml_<source>.gold.screening_hit: [aml_<source>.silver.account_ext, aml_shared.reference.watchlist_entity]

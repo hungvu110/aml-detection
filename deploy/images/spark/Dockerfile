@@ -53,11 +53,14 @@ USER root
 COPY --from=build /out/ /opt/spark/jars/
 # The quality gate (doc 08 s8): Great Expectations runs on the Spark of this image (checked on 17 Dec 2026: six expectations on a DataFrame).
 # pyspark is not installed by pip: the one of Spark is used.
-RUN pip install --no-cache-dir great_expectations==1.25.0 "pyyaml>=6"
-COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py deploy/images/spark/bronze_to_silver_static.py deploy/images/spark/bronze_to_silver_transaction.py deploy/images/spark/bronze_to_labels_static.py deploy/images/spark/silver_to_daily.py deploy/images/spark/silver_to_features.py deploy/images/spark/detect_rules.py deploy/images/spark/maintain_tables.py /opt/aml/
+# rapidfuzz: the name comparison of UC2 (libs/common); 3.14.5 is the last version for the Python 3.10 of this image.
+RUN pip install --no-cache-dir great_expectations==1.25.0 "pyyaml>=6" rapidfuzz==3.14.5
+COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py deploy/images/spark/bronze_to_silver_static.py deploy/images/spark/bronze_to_silver_transaction.py deploy/images/spark/bronze_to_labels_static.py deploy/images/spark/silver_to_daily.py deploy/images/spark/silver_to_features.py deploy/images/spark/detect_rules.py deploy/images/spark/load_watchlist.py deploy/images/spark/screen_names.py deploy/images/spark/maintain_tables.py /opt/aml/
 # our own packages, one folder each (no pip in this image): the jobs of ingestion/ and processing/, and the quality gate of governance/
 COPY ingestion/src/aml_ingestion /opt/aml/lib/aml_ingestion
 COPY governance/src/aml_governance /opt/aml/lib/aml_governance
+# the one function that normalises and scores names (doc 09, rule 4); its package is called aml_common, as the library of the DAGs, which is not in this image
+COPY libs/common/src/aml_common /opt/aml/lib/aml_common
 COPY processing/src/aml_processing /opt/aml/lib/aml_processing
 # the data contracts: their rules are the checks of the quality gate (read at run time, see ingestion/src/aml_ingestion/job.py)
 COPY contracts /opt/aml/contracts

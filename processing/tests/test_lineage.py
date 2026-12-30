@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, features_job, labels_job, rules_job, static_job, transaction_job
+from aml_processing import daily_job, features_job, labels_job, rules_job, screening_job, static_job, transaction_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -15,7 +15,7 @@ DAILY_INPUTS = {
     "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
                                 "account_counterparty": {"account_edge_daily"}},
 }
-TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", *DAILY_INPUTS}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", *DAILY_INPUTS}
 
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
@@ -56,6 +56,12 @@ def test_a_daily_job_reads_and_writes_what_is_declared(source, dag, job, only_ch
 def test_the_rules_job():
     names = rules_job.tables("amlgentex")
     assert declared("amlgentex", "detect_rules_<source>") == {names["alert_raw"]: {names["transaction"], names["account_counterparty"]}}
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_the_screening_job(source):
+    names = screening_job.tables(source)
+    assert declared(source, "screening") == {names["screening_hit"]: {names["account_ext"], names["watchlist_entity"]}}
 
 
 def test_each_table_is_made_once_and_by_a_job_that_is_tested_here():
