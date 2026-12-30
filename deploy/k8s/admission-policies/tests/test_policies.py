@@ -18,9 +18,10 @@ ASSETS = Path(os.environ.get("KUBEBUILDER_ASSETS", "/nowhere"))
 TOKEN = "only-for-this-test-server"
 START_SECONDS = 60
 DATAHUB = "datahub-auth-secrets"
+DATABASE = "datahub-db"
 DATAHUB_PODS = ("datahub-app-sa", "datahub-operator-sa")
 OTHERS = ("default", "svc-pipeline", "airflow-scheduler", "minio-sa")
-ACCOUNTS = (*DATAHUB_PODS, *OTHERS, "svc-metadata")
+ACCOUNTS = (*DATAHUB_PODS, *OTHERS, "svc-metadata", "svc-eval", "datahub-postgres")
 
 
 def free_port() -> int:
@@ -40,10 +41,18 @@ class Server:
         done = self.kubectl(*args, stdin=stdin)
         assert done.returncode == 0, done.stderr
 
-    def create(self, pod: dict, namespace: str = "aml") -> str:
-        """The refusal of the server, or an empty string when it takes the pod."""
-        done = self.kubectl("create", "--dry-run=server", "-n", namespace, "-f", "-", stdin=json.dumps(pod))
+    def create(self, pod: dict, namespace: str = "aml", by: str = "") -> str:
+        """The refusal of the server, or an empty string when it takes the pod. `by`: the ServiceAccount of aml that asks."""
+        done = self.kubectl("create", "--dry-run=server", "-n", namespace, "-f", "-", *asking(by), stdin=json.dumps(pod))
         return done.stderr if done.returncode else ""
+
+    def change_image(self, name: str, by: str) -> str:
+        done = self.kubectl("set", "image", f"pod/{name}", "main=other", "--dry-run=server", "-n", "aml", *asking(by))
+        return done.stderr if done.returncode else ""
+
+
+def asking(account: str) -> list[str]:
+    return ["--as", f"system:serviceaccount:aml:{account}"] if account else []
 
 
 def wait(what: str, ready) -> None:
@@ -78,11 +87,16 @@ def server(tmp_path_factory):
                 found.must("create", "namespace", namespace)
                 for account in ACCOUNTS:
                     found.must("create", "serviceaccount", account, "-n", namespace)
+            # RBAC lets every account do everything here: what is refused is refused by a policy
+            found.must("create", "clusterrolebinding", "all", "--clusterrole=cluster-admin", "--group=system:serviceaccounts")
+            for account in ("svc-pipeline", "svc-eval"):
+                found.must("create", "-n", "aml", "-f", "-", stdin=json.dumps(pod(account, name=f"running-{account}")))
             # not the kind SparkApplication: its CRD is not on this server, and the policy on it does not look at pods
             found.must("apply", "-f", str(POLICIES))
             # a new policy works after a moment: wait until each one that looks at pods refuses
-            for secret in ("minio-root", DATAHUB):
+            for secret in ("minio-root", DATAHUB, DATABASE):
                 wait(f"policy on {secret}", lambda: found.create(pod("default", env(secret, "x"))))
+            wait("policy on the pods of jobs", lambda: found.create(pod("default"), by="svc-pipeline"))
             yield found
         finally:
             for process in reversed(running):
@@ -90,12 +104,12 @@ def server(tmp_path_factory):
                 process.wait(timeout=30)
 
 
-def pod(account: str, spec: dict | None = None, init: bool = False) -> dict:
+def pod(account: str, spec: dict | None = None, init: bool = False, name: str = "p") -> dict:
     extra = spec or {}
     plain = {"name": "main", "image": "x"}
     used = {**plain, "name": "used", **extra.get("container", {})}
     containers = {"containers": [plain], "initContainers": [used]} if init else {"containers": [plain, used]}
-    return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "p"},
+    return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name},
             "spec": {"serviceAccountName": account, **containers, **extra.get("pod", {})}}
 
 
@@ -119,6 +133,9 @@ def projected(secret: str) -> dict:
 EVERY_WAY = {
     "system key": env(DATAHUB, "system_client_secret"), "signing key": env(DATAHUB, "token_service_signing_key"),
     "envFrom": env_from(DATAHUB), "volume": volume(DATAHUB), "projected volume": projected(DATAHUB),
+}
+EVERY_WAY_DATABASE = {
+    "env": env(DATABASE, "password"), "envFrom": env_from(DATABASE), "volume": volume(DATABASE), "projected volume": projected(DATABASE),
 }
 
 
@@ -145,6 +162,39 @@ def test_svc_metadata_gets_the_system_key_and_nothing_else(server):
     assert server.create(pod("svc-metadata", EVERY_WAY["system key"])) == ""
     for way in set(EVERY_WAY) - {"system key"}:
         assert DATAHUB in server.create(pod("svc-metadata", EVERY_WAY[way])), way
+
+
+@pytest.mark.parametrize("way", EVERY_WAY_DATABASE)
+def test_only_datahub_and_its_database_get_the_password_of_the_database(server, way):
+    for account in ACCOUNTS:
+        refused = server.create(pod(account, EVERY_WAY_DATABASE[way]))
+        if account in (*DATAHUB_PODS, "datahub-postgres"):
+            assert refused == "", account
+        else:
+            assert DATABASE in refused, account
+
+
+def test_the_database_of_datahub_does_not_get_its_other_keys(server):
+    assert DATAHUB in server.create(pod("datahub-postgres", EVERY_WAY["system key"]))
+
+
+def test_a_job_makes_and_changes_only_pods_of_its_own_account(server):
+    """A pod of another account would get the MinIO key of that account, which minio-secrets then finds right."""
+    own = env("minio-users", "svc-pipeline")
+    assert server.create(pod("svc-pipeline", own), by="svc-pipeline") == ""
+    assert server.change_image("running-svc-pipeline", by="svc-pipeline") == ""
+    for account in set(ACCOUNTS) - {"svc-pipeline"}:
+        assert "its own ServiceAccount" in server.create(pod(account), by="svc-pipeline"), account
+    without = pod("default")
+    del without["spec"]["serviceAccountName"]
+    assert "its own ServiceAccount" in server.create(without, by="svc-pipeline")
+    assert "its own ServiceAccount" in server.change_image("running-svc-eval", by="svc-pipeline")
+
+
+def test_airflow_still_starts_the_task_pod_of_every_identity(server):
+    for account in ("svc-pipeline", "svc-eval", "svc-metadata"):
+        assert server.create(pod(account, env("uc-clients", account)), by="airflow-scheduler") == ""
+    assert server.change_image("running-svc-eval", by="airflow-scheduler") == ""
 
 
 def test_the_rule_is_for_the_namespace_aml_only(server):

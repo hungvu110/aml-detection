@@ -1,3 +1,11 @@
+# Its own account, because the admission policy datahub-key lets only the pods of DataHub and this one use the password.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: datahub-postgres
+  labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
+automountServiceAccountToken: false
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -23,6 +31,7 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: datahub-postgres, app.kubernetes.io/part-of: aml }
     spec:
+      serviceAccountName: datahub-postgres
       automountServiceAccountToken: false
       # The image starts as root, fixes the owner of the volume and drops to the user postgres (as in deploy/helm/postgres).
       containers:

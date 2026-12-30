@@ -1,10 +1,13 @@
 # Who may use the keys of DataHub (doc 08 s8, doc 06 s6.3). The Secret datahub-auth-secrets holds the system key, which can change anything
-# in DataHub, and the key that signs its tokens. Without this any pod in the namespace aml could name the Secret and change the catalogue.
+# in DataHub, and the key that signs its tokens; datahub-db holds the password of its database, where the catalogue is. Without this any pod
+# in the namespace aml could name one of them and change the catalogue.
 #
-#   ServiceAccount                        what its pods may do with datahub-auth-secrets
-#   datahub-app-sa, datahub-operator-sa   anything (DataHub itself, and the jobs of its chart that prepare the database and the indices)
-#   svc-metadata                          read the one key system_client_secret with env.valueFrom.secretKeyRef (the DAG metadata_sync)
-#   any other                             nothing
+#   ServiceAccount                        datahub-auth-secrets                     datahub-db
+#   datahub-app-sa, datahub-operator-sa   anything (DataHub and its set-up jobs)   anything
+#   datahub-postgres                      nothing                                  anything (it is the database)
+#   svc-metadata                          the one key system_client_secret, with   nothing
+#                                         env.valueFrom.secretKeyRef (the DAG metadata_sync)
+#   any other                             nothing                                  nothing
 #
 # Like minio-secrets, it trusts the ServiceAccount of the pod: who may create a pod under these accounts is a matter of RBAC.
 apiVersion: admissionregistration.k8s.io/v1
@@ -42,7 +45,17 @@ spec:
         variables.ctrs.all(c, !has(c.env) || c.env.all(e, !(has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
         e.valueFrom.secretKeyRef.name == 'datahub-auth-secrets') ||
         (variables.sa == 'svc-metadata' && e.valueFrom.secretKeyRef.key == 'system_client_secret')))
+    # datahub-db, in every way a pod can get a Secret
+    - name: database
+      expression: >-
+        variables.ctrs.exists(c, (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name == 'datahub-db')) ||
+        (has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef) && f.secretRef.name == 'datahub-db'))) ||
+        variables.vols.exists(v, (has(v.secret) && v.secret.secretName == 'datahub-db') ||
+        (has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(s, has(s.secret) && s.secret.name == 'datahub-db')))
   validations:
+    - expression: "variables.isDatahub || variables.sa == 'datahub-postgres' || !variables.database"
+      message: "The Secret datahub-db is for DataHub and its database only."
     - expression: "variables.isDatahub || (!variables.whole && variables.onlySystemKey)"
       message: >-
         The Secret datahub-auth-secrets is for DataHub itself; svc-metadata may read its key system_client_secret, through
