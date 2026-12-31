@@ -9,6 +9,7 @@ import org.apache.spark.sql.SparkSessionExtensions
 import org.apache.spark.sql.catalyst.analysis.{ResolvedNamespace, ResolvedTable}
 import org.apache.spark.sql.catalyst.expressions.SubqueryExpression
 import org.apache.spark.sql.catalyst.plans.logical._
+import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.delta.DeltaLogFileIndex
 import org.apache.spark.sql.execution.command.SetCommand
 import org.apache.spark.sql.execution.datasources.{HadoopFsRelation, LogicalRelation}
@@ -44,6 +45,18 @@ object ReadOnlyGuard {
       refuse(s"reading $what")
     }
 
+  /** Where the rows come from: a table that Unity Catalog gave, or the log of Delta. */
+  def checkSource(node: LogicalPlan): Unit = node match {
+    // Delta reads its own log with queries of its own; nothing in SQL makes a relation on this kind of index
+    case LogicalRelation(HadoopFsRelation(_: DeltaLogFileIndex, _, _, _, _, _), _, _, _) =>
+    case relation: LogicalRelation =>
+      val id = relation.catalogTable.map(_.identifier)
+      fromCatalog(id.flatMap(_.catalog), id.map(_.table).toSeq)
+    case relation: DataSourceV2Relation => fromCatalog(relation.catalog.map(_.name), relation.identifier.map(_.name).toSeq)
+    case scan: DataSourceV2ScanRelation => checkSource(scan.relation)
+    case _ =>
+  }
+
   /** Every node of the statement, with the queries inside its expressions (a subquery is not a child of the plan). */
   def check(plan: LogicalPlan): Unit = plan.foreach { node =>
     node match {
@@ -53,13 +66,7 @@ object ReadOnlyGuard {
       case SetCommand(Some((key, _))) => if (!Settings(key)) refuse(s"SET $key")
       case ResolvedNamespace(catalog, _) => if (!catalogs(catalog.name) && catalog.name != "spark_catalog") refuse(s"the catalog ${catalog.name}")
       case table: ResolvedTable => fromCatalog(Some(table.catalog.name), table.identifier.namespace.toSeq :+ table.identifier.name)
-      // Delta reads its own log with queries of its own; nothing in SQL makes a relation on this kind of index
-      case LogicalRelation(HadoopFsRelation(_: DeltaLogFileIndex, _, _, _, _, _), _, _, _) =>
-      case relation: LogicalRelation =>
-        val id = relation.catalogTable.map(_.identifier)
-        fromCatalog(id.flatMap(_.catalog), id.map(_.table).toSeq)
-      case relation: DataSourceV2Relation => fromCatalog(relation.catalog.map(_.name), relation.identifier.map(_.name).toSeq)
-      case scan: DataSourceV2ScanRelation => fromCatalog(scan.relation.catalog.map(_.name), scan.relation.identifier.map(_.name).toSeq)
+      case _: LogicalRelation | _: DataSourceV2Relation | _: DataSourceV2ScanRelation => checkSource(node)
       case command: Command => if (!Commands(name(command))) refuse(name(command))
       case leaf: LeafNode => if (!Leaves(name(leaf))) refuse(name(leaf))
       case operator => if (!Operators(name(operator))) refuse(name(operator))
@@ -71,6 +78,17 @@ object ReadOnlyGuard {
   }
 }
 
+object SourcesOnly extends Rule[LogicalPlan] {
+  override def apply(plan: LogicalPlan): LogicalPlan = {
+    plan.foreach(ReadOnlyGuard.checkSource)
+    plan
+  }
+}
+
 class ReadOnlyGuard extends (SparkSessionExtensions => Unit) {
-  override def apply(extensions: SparkSessionExtensions): Unit = extensions.injectCheckRule(_ => ReadOnlyGuard.check)
+  override def apply(extensions: SparkSessionExtensions): Unit = {
+    // Spark looks for its own errors before it asks a check rule, and one of them lists the columns of a file: so a path is refused one step earlier too
+    extensions.injectPostHocResolutionRule(_ => SourcesOnly)
+    extensions.injectCheckRule(_ => ReadOnlyGuard.check)
+  }
 }
