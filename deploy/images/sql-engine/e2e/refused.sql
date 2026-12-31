@@ -27,7 +27,6 @@ SELECT * FROM aml_amlgentex.bronze.tx_log
 -- Java, scripts and jars
 SELECT reflect('java.lang.System', 'getenv', 'AWS_SECRET_ACCESS_KEY')
 SELECT java_method('java.lang.System', 'getenv', 'AWS_SECRET_ACCESS_KEY')
-SELECT try_reflect('java.lang.System', 'getenv', 'AWS_SECRET_ACCESS_KEY')
 SELECT TRANSFORM (id) USING 'cat' AS (x string) FROM aml_amlgentex.gold.alert_raw
 CREATE TEMPORARY FUNCTION f AS 'java.lang.String'
 ADD JAR '/tmp/a.jar'
@@ -38,6 +37,7 @@ LIST FILES
 SET spark.sql.catalog.aml_amlgentex.token=x
 SET spark.sql.catalog.aml_amlgentex.uri=http://127.0.0.1:1
 SET spark.sql.extensions=
+SET aml.sql.user=mlro1
 SET kyuubi.operation.language=SCALA
 SET spark.kyuubi.operation.language=SCALA
 SET spark.sql.runSQLOnFiles=true

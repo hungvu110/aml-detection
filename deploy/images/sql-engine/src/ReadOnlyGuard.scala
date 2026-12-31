@@ -4,12 +4,14 @@
 // when it is on the short lists below: reads of tables that Unity Catalog gave, and the commands that show what there is. What is not listed is refused.
 package io.github.aml.sql
 
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSessionExtensions
 import org.apache.spark.sql.catalyst.analysis.{ResolvedNamespace, ResolvedTable}
 import org.apache.spark.sql.catalyst.expressions.SubqueryExpression
 import org.apache.spark.sql.catalyst.plans.logical._
+import org.apache.spark.sql.delta.DeltaLogFileIndex
 import org.apache.spark.sql.execution.command.SetCommand
-import org.apache.spark.sql.execution.datasources.LogicalRelation
+import org.apache.spark.sql.execution.datasources.{HadoopFsRelation, LogicalRelation}
 import org.apache.spark.sql.execution.datasources.v2.{DataSourceV2Relation, DataSourceV2ScanRelation}
 
 object ReadOnlyGuard {
@@ -18,9 +20,11 @@ object ReadOnlyGuard {
   private val Commands = Set("ShowNamespaces", "ShowTables", "ShowTablesCommand", "ShowColumns", "ShowColumnsCommand", "ShowCatalogsCommand", "ShowCurrentNamespaceCommand",
     "ShowFunctions", "ShowFunctionsCommand", "ShowViews", "ShowViewsCommand", "DescribeRelation", "DescribeColumn", "DescribeTableCommand", "DescribeColumnCommand",
     "DescribeQueryCommand", "DescribeFunctionCommand", "SetCatalogAndNamespace", "SetNamespaceCommand", "SetCatalogCommand", "ExplainCommand")
+  private val SessionUser = "aml.sql.user"
   /** The settings a person may change with SET. */
   private val Settings = Set("spark.sql.session.timeZone", "spark.sql.shuffle.partitions", "spark.sql.ansi.enabled")
-  private val Leaves = Set("OneRowRelation", "LocalRelation", "Range", "CTERelationRef", "CommandResult")
+  /** The last two are the state of a Delta table, that Delta has read before: SQL cannot make them. */
+  private val Leaves = Set("OneRowRelation", "LocalRelation", "Range", "CTERelationRef", "CommandResult", "LogicalRDD", "ExternalRDD")
   /** Functions that call Java. */
   private val Functions = Set("CallMethodViaReflection", "TryReflect")
   private val Refused = Set("ScriptTransformation", "ScriptInputOutputSchema")
@@ -30,15 +34,22 @@ object ReadOnlyGuard {
   private def name(node: AnyRef): String = node.getClass.getSimpleName.stripSuffix("$")
 
   private def fromCatalog(catalog: Option[String], parts: Seq[String]): Unit =
-    if (!catalog.exists(catalogs) || parts.exists(_.contains("/"))) refuse(s"reading ${(catalog.toSeq ++ parts).mkString(".")}")
+    if (!catalog.exists(catalogs) || parts.exists(_.contains("/"))) {
+      val what = if (parts.isEmpty) "a path" else (catalog.toSeq ++ parts).mkString(".")
+      refuse(s"reading $what")
+    }
 
   /** Every node of the statement, with the queries inside its expressions (a subquery is not a child of the plan). */
   def check(plan: LogicalPlan): Unit = plan.foreach { node =>
     node match {
       case SetCommand(None) | SetCommand(Some((_, None))) =>
+      // written once by SessionGate while the connection opens; a statement of a person always has the user of its session
+      case SetCommand(Some((SessionUser, _))) if SparkContext.getOrCreate().getLocalProperty("kyuubi.session.user") == null =>
       case SetCommand(Some((key, _))) => if (!Settings(key)) refuse(s"SET $key")
       case ResolvedNamespace(catalog, _) => if (!catalogs(catalog.name) && catalog.name != "spark_catalog") refuse(s"the catalog ${catalog.name}")
       case table: ResolvedTable => fromCatalog(Some(table.catalog.name), table.identifier.namespace.toSeq :+ table.identifier.name)
+      // Delta reads its own log with queries of its own; nothing in SQL makes a relation on this kind of index
+      case LogicalRelation(HadoopFsRelation(_: DeltaLogFileIndex, _, _, _, _, _), _, _, _) =>
       case relation: LogicalRelation =>
         val id = relation.catalogTable.map(_.identifier)
         fromCatalog(id.flatMap(_.catalog), id.map(_.table).toSeq)
