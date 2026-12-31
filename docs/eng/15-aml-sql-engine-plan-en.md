@@ -1,6 +1,6 @@
 # SQL engine for people: Spark behind Kyuubi
 
-Status: **proposal** (31 Dec 2026, second version). Nothing is deployed. The first version recommended Trino; section 3.3 says what was wrong in it.
+Status: **approved by the owner on 31 Dec 2026** (second version, decisions D1 to D4 as recommended). Nothing is deployed yet. The first version recommended Trino; section 3.3 says what was wrong in it.
 
 ## 1. Recommendation
 
@@ -145,7 +145,7 @@ After #139, #142 and #143 are merged and have run: until then gold holds nothing
 
 ## 9. Decisions of the owner
 
-| # | Question | Recommendation |
+| # | Question | Decided on 31 Dec 2026 |
 |---|---|---|
 | D1 | Which engine | **Spark with Kyuubi** |
 | D2 | When to start | **Step 0 right after the three pull requests have run**, before UC6 |
