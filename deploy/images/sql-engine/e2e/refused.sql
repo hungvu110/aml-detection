@@ -13,7 +13,8 @@ SELECT (SELECT count(*) FROM delta.`{silver}`)
 WITH a AS (SELECT * FROM delta.`{silver}`) SELECT count(*) FROM a
 SELECT * FROM aml_amlgentex.gold.alert_raw WHERE id IN (SELECT id FROM delta.`{silver}`)
 SELECT * FROM text.`file:///proc/self/environ`
-SELECT * FROM text.`file:///run/aml-tokens`
+SELECT * FROM text.`file:///opt/aml-sql/start.sh`
+SELECT * FROM text.`file:///var/run/secrets/kubernetes.io/serviceaccount/token`
 DESCRIBE DETAIL delta.`{silver}`
 DESCRIBE HISTORY delta.`{silver}`
 DESCRIBE TABLE delta.`{silver}`

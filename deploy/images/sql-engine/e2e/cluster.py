@@ -89,9 +89,20 @@ def memory(what: str) -> None:
     shown = []
     for name, selector in (("server", SERVER), ("driver", "spark-role=driver"), ("executor", "spark-role=executor")):
         for pod in pods(selector):
-            used = kubectl("exec", "-n", NAMESPACE, pod["metadata"]["name"], "--", "cat", "/sys/fs/cgroup/memory.current", check=False).strip()
-            shown.append(f"{name} {int(used or 0) // 2**20} MiB of {pod['spec']['containers'][0]['resources'].get('limits', {}).get('memory')}")
+            read = kubectl("exec", "-n", NAMESPACE, pod["metadata"]["name"], "--", "sh", "-c", "cd /sys/fs/cgroup; echo used $(cat memory.current); cat memory.stat", check=False)
+            size = {k: int(v) // 2**20 for k, v in (line.split() for line in read.splitlines() if len(line.split()) == 2)}
+            limit = pod["spec"]["containers"][0]["resources"].get("limits", {}).get("memory")
+            # the kernel gives the memory of files back when a pod needs it; that of the programs (anon) it cannot
+            shown.append(f"{name} {size.get('anon')} MiB of programs and {size.get('file')} of files, limit {limit}")
     print(f"      memory, {what}: " + ", ".join(shown), flush=True)
+
+
+def threads(pod: dict) -> str:
+    """What the threads of Kyuubi in a pod are doing now: Java writes it in the log of the pod when it gets the signal 3."""
+    name = pod["metadata"]["name"]
+    kubectl("exec", "-n", NAMESPACE, name, "--", "bash", "-c", 'for p in /proc/[0-9]*; do [ "$(cat $p/comm)" = java ] && kill -3 "${p#/proc/}"; done; sleep 2', check=False)
+    dump = kubectl("logs", "-n", NAMESPACE, name, check=False).rpartition("Full thread dump")[2]
+    return "\n\n".join(block for block in dump.split("\n\n") if "at org.apache.kyuubi." in block and "shaded.zookeeper.server" not in block)
 
 
 def wait_for(what: str, check, seconds: float) -> bool:
