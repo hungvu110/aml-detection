@@ -1029,6 +1029,91 @@
  },
  {
   "catalog": "aml_amlgentex",
+  "schema": "features",
+  "name": "account_profile",
+  "comment": "EXTENSION TABLE, AMLGentex only. What the customer declared, without the name: silver.account_ext holds the names (C3) and is closed to the detection, so the scorecard of UC1 reads its numbers here. Copied from bronze with it, by the same job. GRAIN: one account (1-1 with account)",
+  "location": "s3://aml-lake/features/account_profile/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The 1-1 join key"
+   },
+   {
+    "name": "age",
+    "type_name": "INT",
+    "type_text": "int",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"age\", \"type\": \"integer\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Customer age, in years"
+   },
+   {
+    "name": "salary",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"salary\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Declared income, a month"
+   },
+   {
+    "name": "init_balance",
+    "type_name": "DECIMAL",
+    "type_text": "decimal(18,4)",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"init_balance\", \"type\": \"decimal(18,4)\", \"nullable\": false, \"metadata\": {}}",
+    "type_precision": 18,
+    "type_scale": 4,
+    "comment": "Opening balance"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ]
+ },
+ {
+  "catalog": "aml_amlgentex",
   "schema": "gold",
   "name": "alert_raw",
   "comment": "The raw alerts, before UC5 groups them into cases. Each row says which rule and version raised it, what was observed, the thresholds and the transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day; for UC4 one hit of graph_pattern_hit",
@@ -1165,6 +1250,127 @@
     "type_name": "STRING",
     "type_text": "string",
     "position": 14,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_amlgentex",
+  "schema": "gold",
+  "name": "customer_risk_daily",
+  "comment": "UC1: how risky each customer is at the end of each day, with the points that explain it (reference/risk_scorecard.yaml). GRAIN: one account on one day",
+  "location": "s3://aml-lake/gold/customer_risk_daily/amlgentex",
+  "columns": [
+   {
+    "name": "account_key",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"account_key\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The customer (one account each in AMLGentex)"
+   },
+   {
+    "name": "business_date",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"business_date\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The day at whose end the score holds"
+   },
+   {
+    "name": "score_profile",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"score_profile\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Points of the profile, 0 to 40 (age, declared income, opening balance against the income)"
+   },
+   {
+    "name": "score_channel",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"score_channel\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Points of the channel, 0 to 30. Always 0 for AMLGentex, which has one bank and where cash gives the label away"
+   },
+   {
+    "name": "score_behavior",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"score_behavior\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Points of the behavior in the last 30 days, 0 to 30 (counterparties, volume against customers of a similar income)"
+   },
+   {
+    "name": "risk_score",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"risk_score\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The sum of the three"
+   },
+   {
+    "name": "risk_tier",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"risk_tier\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "LOW, MEDIUM or HIGH"
+   },
+   {
+    "name": "scorecard_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"scorecard_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of reference/risk_scorecard.yaml"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "AMLGENTEX or IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
     "nullable": false,
     "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Version of the table definition in code"

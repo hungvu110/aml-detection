@@ -6,6 +6,9 @@ in, they would make many ordinary accounts pass their money straight on (2 430 a
 A rule is asked for a range of days, and gives at most one alert for an account on a day, on a day when something happened that belongs to the rule.
 The thresholds are in reference/rules.yaml, with the reasons for them. R2 has one variant, `flow`. The variant on balances of document 02 would say the
 same: in AMLGentex the balance changes by exactly the amount of each transaction.
+
+R5 is a rule above with lower thresholds, for the customers of high risk only (UC1): R5_R2 and R5_R3, each with its own versions. What counts is the tier
+of the day before: the tier of the day itself is made with the money of the alert.
 """
 import os
 from collections.abc import Callable
@@ -50,7 +53,7 @@ def ends(transaction: DataFrame) -> DataFrame:
     return view("from_account_key", "to_account_key", "OUT").unionByName(view("to_account_key", "from_account_key", "IN"))
 
 
-def _in_windows(df: DataFrame, column: str, days: int, first: date, last: date) -> DataFrame:
+def in_windows(df: DataFrame, column: str, days: int, first: date, last: date) -> DataFrame:
     """One row for each day `business_date` of the range whose window (that day and the `days - 1` before it) holds the row."""
     windows = F.explode(F.sequence(F.col(column), F.date_add(F.col(column), int(days) - 1)))
     return df.withColumn("business_date", windows).where(F.col("business_date").between(F.lit(first), F.lit(last)))
@@ -66,7 +69,7 @@ def pass_through(moves: DataFrame, first_seen: DataFrame, first: date, last: dat
     """R2: money comes in and at least `min_out_share` of it leaves within the window, on the same day or later (AMLGentex has no hours). What left before
     the first money came in does not count. The alert is on the day when the share is reached, not again on the days after it."""
     inn, out = F.col("direction") == "IN", F.col("direction") == "OUT"
-    windows = _in_windows(moves, "txn_date", params["window_days"], first, last)
+    windows = in_windows(moves, "txn_date", params["window_days"], first, last)
     windows = windows.withColumn("first_in", F.min(F.when(inn, F.col("txn_date"))).over(Window.partitionBy(*DAY_KEY))).where(F.col("txn_date") >= F.col("first_in"))
     sums = windows.groupBy(*DAY_KEY).agg(_sum(inn, F.col("amount")).alias("amount_in"), _sum(out, F.col("amount")).alias("amount_out"),
                                          _sum(out & (F.col("txn_date") == F.col("business_date")), F.col("amount")).alias("out_today"))
@@ -80,7 +83,7 @@ def new_counterparties(moves: DataFrame, first_seen: DataFrame, first: date, las
     """R3: the account sends to, or receives from, at least `min_new_counterparties` accounts it never dealt with before, within the window. An account
     that paid it before is not new when it is paid back, so the first day is that of the two directions together."""
     met = first_seen.withColumn("met", F.min("first_date").over(Window.partitionBy("account_key", "cpty_account_key"))).where(F.col("first_date") == F.col("met"))
-    windows = _in_windows(met.drop("met"), "first_date", params["window_days"], first, last)
+    windows = in_windows(met.drop("met"), "first_date", params["window_days"], first, last)
     inn, one = F.col("direction") == "IN", F.lit(1)
     counts = windows.groupBy(*DAY_KEY).agg(_sum(inn, one).alias("n_new_in"), _sum(~inn, one).alias("n_new_out"),
                                            _sum(F.col("first_date") == F.col("business_date"), one).alias("n_today"))
@@ -106,6 +109,8 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
     "R2": (pass_through, frozenset({"window_days", "min_amount_in", "min_out_share"})),
     "R3": (new_counterparties, frozenset({"window_days", "min_new_counterparties"})),
 }
+HIGH_RISK = {"R5_R2": "R2", "R5_R3": "R3"}            # R5 -> the rule whose thresholds it lowers
+RULES |= {rule_id: RULES[base] for rule_id, base in HIGH_RISK.items()}
 
 
 def check_params(name: str, rule_id: str, params: dict, known: dict[str, tuple[Callable, frozenset]], optional: dict[str, frozenset]) -> None:
@@ -147,16 +152,31 @@ def lookback_days(rules: list[Rule]) -> int:
     return max(int(rule.params["window_days"]) for rule in rules) - 1
 
 
-def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], first: date, last: date) -> DataFrame:
+def _of_high_risk(hits: DataFrame, risk: DataFrame, raised_already: list[DataFrame]) -> DataFrame:
+    """The hits on customers who were HIGH the day before, without those that the rule itself raised on the same account and day."""
+    high = risk.where(F.col("risk_tier") == "HIGH").select("account_key", F.date_add("business_date", 1).alias("business_date"), "risk_score")
+    hits = hits.join(high, DAY_KEY).withColumn("observed_value", F.map_concat("observed_value", F.create_map(F.lit("risk_score"), F.col("risk_score")))).drop("risk_score")
+    for already in raised_already:
+        hits = hits.join(already.select(*DAY_KEY), DAY_KEY, "left_anti")
+    return hits
+
+
+def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], first: date, last: date, risk: DataFrame | None = None) -> DataFrame:
     """The alerts of every rule from `first` to `last`, without the control columns. `transaction` must reach back `lookback_days`, and `first_seen`
-    (features.account_counterparty) to the beginning. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
+    (features.account_counterparty) to the beginning. `risk` (gold.customer_risk_daily) is needed from the day before `first` when a rule is for high risk. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
     start = first - timedelta(days=lookback_days(rules))
     moves = ends(transaction.where(F.col("business_date").between(F.lit(start), F.lit(last))))
     seen = first_seen.where(F.col("first_date") <= F.lit(last)).select("account_key", "cpty_account_key", "direction", "first_date")
+    hits = [RULES[rule.rule_id][0](moves, seen, first, last, rule.params) for rule in rules]
     found = None
-    for rule in rules:
+    for rule, hit in zip(rules, hits):
+        if rule.rule_id in HIGH_RISK:
+            if risk is None:
+                raise RuleError(f"{rule.rule_id}: it needs the risk tiers of the customers")
+            in_use = [already for base, already in zip(rules, hits) if base.rule_id == HIGH_RISK[rule.rule_id] and not base.is_shadow]
+            hit = _of_high_risk(hit, risk, in_use)
         threshold = F.create_map(*[part for name, value in sorted(rule.params.items()) for part in (F.lit(name), F.lit(float(value)))])
-        raised = RULES[rule.rule_id][0](moves, seen, first, last, rule.params).select(
+        raised = hit.select(
             F.substring(F.sha2(F.concat_ws("|", F.lit("RULE"), F.lit(rule.rule_id), F.lit(rule.version), "account_key", F.col("business_date").cast("string")), 256),
                         1, 32).alias("alert_id"),
             *DAY_KEY, F.lit("RULE").alias("detector"), F.lit(rule.rule_id).alias("rule_id"), F.lit(rule.version).alias("rule_version"),

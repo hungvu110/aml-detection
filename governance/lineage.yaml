@@ -10,6 +10,7 @@ jobs:
   tables:
     aml_<source>.silver.account: [aml_<source>.bronze.accounts]
     aml_<source>.silver.account_ext: [aml_<source>.bronze.accounts, aml_<source>.bronze.customer_name_seed]
+    aml_<source>.features.account_profile: [aml_<source>.bronze.accounts]
 - dag: silver_static_datasets
   sources: [ibm]
   tables:
@@ -59,10 +60,12 @@ jobs:
 - dag: detect_rules_<source>
   sources: [amlgentex]
   tables:
+    aml_<source>.gold.customer_risk_daily: [aml_<source>.features.account_profile, aml_<source>.silver.account_edge_daily]
     aml_<source>.gold.alert_raw:          # of the rules (UC3) and of the graph patterns (UC4)
     - aml_<source>.silver.transaction
     - aml_<source>.silver.account_edge_daily
     - aml_<source>.features.account_counterparty
+    - aml_<source>.gold.customer_risk_daily
     aml_<source>.gold.graph_pattern_hit: [aml_<source>.silver.transaction, aml_<source>.silver.account_edge_daily]
 - dag: screening
   sources: [amlgentex, ibm]

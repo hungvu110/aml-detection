@@ -74,13 +74,20 @@ def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one.
     Not the threshold test of UC6: its totals go through the driver, so Spark sees no column behind them (governance/tests/test_column_lineage.py)."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
 
     def day_writer(write):
         return lambda df, table, day: write(df, local(table), day)
+
+    def risk(source: str) -> int:
+        """It refuses a period without a customer or without an edge."""
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_profile')} (account_key) VALUES ('a')")
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.account_edge_daily')} (business_date, src_account_key, dst_account_key) VALUES (DATE'{DAY}', 'a', 'b')")
+        month = DAY[:7]
+        return risk_job.run(spark, source, month, RUN, write=day_writer(risk_job.replace_scores(*rules_job.period(month))), **common)
 
     def rules(source: str) -> int:
         spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction
@@ -127,7 +134,7 @@ def run_jobs(spark) -> None:
             lambda: transaction_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **ibm, **common),
             lambda: daily_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **common),
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
-            *([lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else []),
+            *([lambda: risk(source), lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else []),
             lambda: screening(source),
             *([lambda: measured_rules(source)] if source == "amlgentex" else []),
             lambda: measured_screening(source),

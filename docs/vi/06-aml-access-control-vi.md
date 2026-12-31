@@ -156,7 +156,7 @@ AML Access Console có một danh tính Unity Catalog riêng, `access-console@am
 
 Hai ô in đậm là điều kiện cứng của dự án: **`svc-detect` không đọc được nhãn và không thấy cột tên khách hàng dạng rõ**. Cả hai đều là rào cứng. Nhãn bị chặn ở MinIO (403, không cách nào đi vòng). Tên bị chặn ở cùng hai nơi đó từ 28/12/2026: deny cố định `customer-names` trong Git từ chối SELECT trên `silver.account_ext` với mọi người trừ `svc-pipeline` và `svc-screen`, dù console cấp quyền gì, và policy MinIO của `svc-detect` chặn file của bảng đó. Bảng không bị tách (D2): nó bị đóng cả bảng, vì Unity Catalog quyết định theo bảng, còn extension Spark để che cột thì chưa có (và job tự viết có thể tắt nó, xem 6.4).
 
-Cái giá của việc đóng bảng: `account_ext` của AMLGentex còn chứa tuổi, lương, số dư ban đầu và thành phố mà UC1 cần, còn bảng của IBM chứa loại thực thể. Các cột này không phải tên (C2), nên `svc-pipeline` sẽ chép những cột mà use case cần sang `features`, và `svc-detect` đọc ở đó. Hiện chưa có bảng feature nào chứa chúng: bảng này đi cùng UC1.
+Cái giá của việc đóng bảng: `account_ext` của AMLGentex còn chứa tuổi, lương, số dư ban đầu và thành phố mà UC1 cần, còn bảng của IBM chứa loại thực thể. Các cột này không phải tên (C2), nên `svc-pipeline` chép những cột mà use case cần sang `features`, và `svc-detect` đọc ở đó. Từ 01/01/2027, `features.account_profile` chứa tuổi, lương và số dư ban đầu cho UC1.
 
 CI kiểm cả hai điều kiện mỗi khi contract, dữ liệu OPA hoặc policy MinIO thay đổi (`access-console/tests/test_classified_readers.py`, tài liệu 14, mục 16.3).
 

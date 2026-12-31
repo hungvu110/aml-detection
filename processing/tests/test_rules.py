@@ -11,17 +11,21 @@ TRANSACTION = "txn_id string, business_date date, from_account_key string, to_ac
 SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
 R2 = R.Rule("R2", "1", {"window_days": 2, "min_amount_in": 1000, "min_out_share": 0.9}, "flow")
 R3 = R.Rule("R3", "1", {"window_days": 1, "min_new_counterparties": 3})
+R5_R2 = R.Rule("R5_R2", "1", {"window_days": 2, "min_amount_in": 700, "min_out_share": 0.9}, "flow")
+R5_R3 = R.Rule("R5_R3", "1", {"window_days": 1, "min_new_counterparties": 2})
+RISK = "account_key string, business_date date, risk_score double, risk_tier string"
 
 
 def d(day: int) -> dt.date:
     return dt.date(2025, 1, 1) + dt.timedelta(days=day - 1)
 
 
-def raised(spark, rules, tx, first_seen=(), first=1, last=31):
-    """tx: (id, day, from, to, amount). first_seen: (account, counterparty, direction, day). Returns (rule, account, day) -> alert."""
+def raised(spark, rules, tx, first_seen=(), first=1, last=31, risk=None):
+    """tx: (id, day, from, to, amount). first_seen: (account, counterparty, direction, day). risk: (account, day, score, tier). Returns (rule, account, day) -> alert."""
     transaction = spark.createDataFrame([(i, d(day), frm, to, Decimal(str(amount))) for i, day, frm, to, amount in tx], TRANSACTION)
     seen = spark.createDataFrame([(a, b, direction, d(day)) for a, b, direction, day in first_seen], SEEN)
-    return {(r["rule_id"], r["account_key"], r["business_date"].day): r for r in R.alerts(transaction, seen, rules, d(first), d(last)).collect()}
+    return {(r["rule_id"], r["account_key"], r["business_date"].day): r for r in
+            R.alerts(transaction, seen, rules, d(first), d(last), None if risk is None else spark.createDataFrame([(a, d(day), float(s), t) for a, day, s, t in risk], RISK)).collect()}
 
 
 def test_money_that_comes_in_and_leaves_the_next_day_is_an_alert_with_its_evidence(spark):
@@ -104,12 +108,61 @@ def test_the_id_is_stable_and_differs_by_version(spark):
     assert one["alert_id"] == again["alert_id"] != other["alert_id"] and len(one["alert_id"]) == 32
 
 
+# --- R5: lower thresholds for a customer of high risk -----------------------------------------------------------------------------------------
+
+SMALL = [("t1", 5, "x", "mule", 800), ("t2", 6, "mule", "boss", 800)]                    # too little for R2, enough for R5
+
+
+def test_a_customer_of_high_risk_is_caught_by_a_lower_threshold(spark):
+    [alert] = raised(spark, [R2, R5_R2], SMALL, risk=[("mule", 5, 62, "HIGH")]).values()
+    assert (alert["rule_id"], alert["account_key"], alert["business_date"], alert["txn_ids"]) == ("R5_R2", "mule", d(6), ["t1", "t2"])
+    assert alert["observed_value"] == {"amount_in": 800.0, "amount_out": 800.0, "out_share": 1.0, "risk_score": 62.0} and alert["threshold"]["min_amount_in"] == 700.0
+
+
+@pytest.mark.parametrize("risk, why", [
+    ([("mule", 5, 40, "MEDIUM")], "only HIGH counts"),
+    ([("mule", 6, 62, "HIGH")], "the tier of the day itself is made with the money of the alert"),
+    ([("mule", 4, 62, "HIGH")], "no longer HIGH the day before"),
+    ([("boss", 5, 62, "HIGH")], "somebody else"),
+    ([], "nobody has a tier"),
+])
+def test_the_lower_threshold_is_only_for_who_was_of_high_risk_the_day_before(spark, risk, why):
+    assert raised(spark, [R2, R5_R2], SMALL, risk=risk) == {}, why
+
+
+def test_what_the_rule_itself_raised_is_not_raised_again(spark):
+    big = [("t1", 5, "x", "mule", 1500), ("t2", 6, "mule", "boss", 1500)]
+    high = [("mule", 5, 62, "HIGH")]
+    assert list(raised(spark, [R2, R5_R2], big, risk=high)) == [("R2", "mule", 6)]
+    trial = R.Rule("R2", "9", R2.params, "flow", is_shadow=True)
+    assert set(raised(spark, [trial, R5_R2], big, risk=high)) == {("R2", "mule", 6), ("R5_R2", "mule", 6)}     # nobody sees the alert of a version on trial
+
+
+def test_two_new_counterparties_are_enough_for_a_customer_of_high_risk(spark):
+    tx = [("t1", 5, "a", "p1", 10), ("t2", 5, "a", "p2", 10)]
+    seen = [("a", "p1", "OUT", 5), ("a", "p2", "OUT", 5)]
+    assert list(raised(spark, [R3, R5_R3], tx, seen, risk=[("a", 4, 60, "HIGH")])) == [("R5_R3", "a", 5)]
+
+
+def test_a_rule_for_high_risk_without_the_tiers_is_an_error_and_not_silence(spark):
+    with pytest.raises(R.RuleError, match="R5_R2"):
+        raised(spark, [R2, R5_R2], SMALL)
+
+
 # --- reference/rules.yaml ----------------------------------------------------------------------------------------------------------------
 
 def test_the_rules_of_the_repository():
     rules = R.load_rules("AMLGENTEX")
-    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R2", "1", True), ("R2", "2", False), ("R3", "1", False)]
+    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R2", "1", True), ("R2", "2", False), ("R3", "1", False),
+                                                                    ("R5_R2", "1", False), ("R5_R3", "1", True)]
     assert R.lookback_days(rules) == 4
+
+
+def test_the_rules_for_high_risk_only_lower_the_size_of_their_rule():
+    """Document 02: 30 percent lower. The window and the share say what the pattern is, so they stay; 30 percent less than 3 accounts is 2.1, so R5_R3 has 2."""
+    rules = {r.rule_id: r.params for r in R.load_rules("AMLGENTEX") if (r.rule_id, r.version) != ("R2", "1")}
+    assert rules["R5_R2"] == {**rules["R2"], "min_amount_in": rules["R2"]["min_amount_in"] * 0.7}
+    assert rules["R5_R3"] == {**rules["R3"], "min_new_counterparties": round(rules["R3"]["min_new_counterparties"] * 0.7)}
 
 
 def test_a_rule_of_the_repository_has_one_version_in_use():

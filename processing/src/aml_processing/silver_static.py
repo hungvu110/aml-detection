@@ -60,6 +60,15 @@ def amlgentex_account_ext(accounts: DataFrame, names: DataFrame) -> DataFrame:
         "customer_name")
 
 
+def amlgentex_account_profile(accounts: DataFrame) -> DataFrame:
+    """The numbers the customer declared, for the detection, which may not read `account_ext` because of its names. The label of the account is not copied."""
+    return accounts.select(
+        F.concat_ws("|", F.lit(AMLGENTEX), "shard_id", "bank_id", F.col("account_id").cast("string")).alias("account_key"),
+        F.col("age").cast("int").alias("age"),
+        F.col("salary").cast(MONEY).alias("salary"),
+        F.col("init_balance").cast(MONEY).alias("init_balance"))
+
+
 # --- IBM ------------------------------------------------------------------------------------------------------------------------------------
 
 def _ibm_key(accounts: DataFrame):

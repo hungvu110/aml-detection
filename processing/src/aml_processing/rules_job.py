@@ -2,7 +2,7 @@
 
     detect_rules.py <source> <YYYY-MM or YYYY-MM-DD> --run-id <id>
 
-Reads the silver `transaction` and the first-seen pairs `features.account_counterparty`, runs the rules of reference/rules.yaml, opens the quality
+Reads the silver `transaction`, the first-seen pairs `features.account_counterparty` and the risk tiers `gold.customer_risk_daily` (UC1, for R5), runs the rules of reference/rules.yaml, opens the quality
 gate, and replaces the alerts of the rules in the period. Running a period again gives the same alerts, and removes those of a version that is gone.
 A month at a time, because a year of history day by day is 365 Spark jobs that each last longer to start than to run.
 
@@ -31,7 +31,8 @@ def tables(source: str) -> dict[str, str]:
     if source != S.AMLGENTEX:      # IBM comes with its own thresholds and with R1
         raise SystemExit(f"there is no rule for the source {source!r} yet")
     return {"transaction": f"aml_{source}.silver.transaction", "account": f"aml_{source}.silver.account",
-            "account_counterparty": f"aml_{source}.features.account_counterparty", "alert_raw": f"aml_{source}.gold.alert_raw"}
+            "account_counterparty": f"aml_{source}.features.account_counterparty", "customer_risk_daily": f"aml_{source}.gold.customer_risk_daily",
+            "alert_raw": f"aml_{source}.gold.alert_raw"}
 
 
 def period(text: str) -> tuple[date, date]:
@@ -48,6 +49,16 @@ def replace_alerts(first: date, last: date, detector: str = "RULE"):
     def write(df, table: str, _day: str) -> None:
         df.coalesce(1).writeTo(table).overwrite(F.expr(f"detector = '{detector}' AND business_date BETWEEN DATE'{first}' AND DATE'{last}'"))
     return write
+
+
+def days_without_tiers(risk, first: date, last: date) -> list[date]:
+    """The days whose tiers R5 needs and that have none: from the day before the period to the day before its end. The history may begin with the period."""
+    needed = {first + timedelta(days=n) for n in range(-1, (last - first).days)}
+    found = {row[0] for row in risk.where(F.col("business_date").between(F.lit(min(needed)), F.lit(max(needed)))).select("business_date").distinct().collect()}
+    missing = needed - found
+    if missing == {first - timedelta(days=1)} and risk.where(F.col("business_date") < F.lit(first)).isEmpty():
+        return []
+    return sorted(missing)
 
 
 def in_the_log_only(rows: list[tuple]) -> None:
@@ -75,10 +86,16 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
             log.section("result: failed, nothing written")
             log.error("no transaction in the period: silver is not loaded, and an empty answer would look like a quiet month")
             return 1
+        risk = read(names["customer_risk_daily"])
+        without = days_without_tiers(risk, first, last)
+        if without:
+            log.section("result: failed, nothing written")
+            log.error("days without the risk tiers of UC1: R5 would find nobody of high risk", days=len(without), first_missing=without[0])
+            return 1
         log.section("3/6 run the rules")
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
         columns = [p["name"] for p in contract["schema"][0]["properties"]]
-        found = R.alerts(transaction, read(names["account_counterparty"]), rules, first, last)
+        found = R.alerts(transaction, read(names["account_counterparty"]), rules, first, last, risk)
         built = S.with_control(found, source=source, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None),
                                schema_version=str(contract["version"])).select(*columns).persist()
         try:

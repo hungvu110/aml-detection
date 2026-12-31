@@ -1,6 +1,8 @@
-"""DAG of the rules of UC3 and the graph patterns of UC4 (doc 02, doc 08 s3.1). Imports Airflow.
+"""DAG of the risk tiers of UC1, the rules of UC3 and the graph patterns of UC4 (doc 02, doc 08 s3.1). Imports Airflow.
 
-`build_rules_dag` makes the DAG of one source: for each month one Spark job runs the rules on the month and replaces its alerts in `gold.alert_raw`. It
+`build_rules_dag` makes the DAG of one source: for each month one Spark job scores the customers (`gold.customer_risk_daily`), because rule R5 lowers its
+thresholds for those of high risk. R5 looks at the day before, so the first day of a month needs the last of the month before: months run in their order. Then
+one job runs the rules on the month and replaces its alerts in `gold.alert_raw`. It
 waits (a sensor that frees its worker) until the features DAG of the source has finished every day of the month, because rule R3 needs the pairs of
 accounts first seen on each. A day of the features that failed is repaired by running it **and the days after it** again: they took its pairs for new. A month and not a day, because the history is loaded once: 12 jobs instead of 365. It runs as svc-detect, without
 the catalog `aml_labels`: the detection never sees a label (doc 06 s4.2).
@@ -45,7 +47,7 @@ def days_of_month(logical_date, **_):
 
 
 def _job(task_id: str, source: str) -> SparkKubernetesOperator:
-    """The task `detect_x` runs the file `detect_x.py` of the image."""
+    """The task `x` runs the file `x.py` of the image."""
     return SparkKubernetesOperator(
         task_id=task_id,
         namespace=NAMESPACE,
@@ -68,7 +70,7 @@ def _job(task_id: str, source: str) -> SparkKubernetesOperator:
 def build_rules_dag(*, dag_id: str, description: str, source: str, first_day: str, last_day: str) -> DAG:
     """One month at a time, paused when it first appears. The first day must be the first of a month."""
     with DAG(dag_id=dag_id, description=description, schedule="@monthly", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
-             catchup=True, max_active_runs=1, tags=["gold", "uc3", "uc4", source, IDENTITY]) as dag:
+             catchup=True, max_active_runs=1, tags=["gold", "uc1", "uc3", "uc4", source, IDENTITY]) as dag:
         wait = ExternalTaskSensor(
             task_id="wait_for_features",
             external_dag_id=f"features_daily_{source}",
@@ -76,5 +78,5 @@ def build_rules_dag(*, dag_id: str, description: str, source: str, first_day: st
             execution_date_fn=days_of_month,
             mode="reschedule", poke_interval=300, timeout=int(timedelta(days=7).total_seconds()),
         )
-        wait >> _job("detect_rules", source) >> _job("detect_graph", source)
+        wait >> _job("score_customers", source) >> _job("detect_rules", source) >> _job("detect_graph", source)
     return dag

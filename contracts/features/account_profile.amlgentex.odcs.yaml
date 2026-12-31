@@ -1,0 +1,100 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: features.account_profile
+name: features_account_profile
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
+description:
+  purpose: 'EXTENSION TABLE, AMLGentex only. What the customer declared, without the name: silver.account_ext holds the names (C3) and is closed to the detection, so
+    the scorecard of UC1 reads its numbers here. Copied from bronze with it, by the same job. GRAIN: one account (1-1 with account)'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+- property: kind
+  value: extension
+- property: classification
+  value: C2
+schema:
+- name: account_profile
+  physicalName: account_profile
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The 1-1 join key
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: age
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: Customer age, in years
+  - name: salary
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Declared income, a month
+  - name: init_balance
+    logicalType: number
+    physicalType: decimal(18,4)
+    required: true
+    description: Opening balance
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: rows_match_source
+    type: custom
+    engine: aml
+    implementation: 'check: row_count_vs_source
+
+      tolerance: 0
+
+      '
+    severity: error
+  - id: income_above_zero
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE salary <= 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

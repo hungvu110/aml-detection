@@ -7,6 +7,13 @@ Reference data that no source generates. The silver transaction job reads it fro
 The rules of UC3 and their thresholds, one entry for each version on each source, with how they were chosen. The job `detect_rules` reads it. A version that
 has raised alerts is never edited: add a new one.
 
+R5 (`R5_R2`, `R5_R3`) lowers the size of a rule for customers of high risk: when that rule gets another version, R5 needs one too, and a test says so.
+
+## risk_scorecard.yaml
+
+How risky a customer is (UC1): the factors, their points and the tiers, with a version and with how they were chosen. The job `score_customers` reads it.
+Cash is not a factor on purpose: in AMLGentex only launderers use it.
+
 ## graph_patterns.yaml
 
 The graph patterns of UC4 and their thresholds, in the form of `rules.yaml`, with the comparison with chance that they were chosen from. The job `detect_graph`

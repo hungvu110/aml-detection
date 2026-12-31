@@ -69,7 +69,9 @@ def load_grid(path: str | None = None, rules_path: str | None = None, patterns_p
     names = [(rule.rule_id, rule.version) for rule in sets]
     if len(names) != len(set(names)):
         raise R.RuleError("a set of parameters is there twice")
-    running = [rule for rule in (*R.load_rules(said["source"], rules_path), *G.load_patterns(said["source"], patterns_path)) if not rule.is_shadow]
+    # not R5: its thresholds follow from those of its rule, so there is nothing of its own to try
+    running = [rule for rule in (*R.load_rules(said["source"], rules_path), *G.load_patterns(said["source"], patterns_path))
+               if not rule.is_shadow and rule.rule_id not in R.HIGH_RISK]
     in_use = frozenset((rule.rule_id, set_id(rule.params)) for rule in running)
     if not in_use <= set(names) or {rule_id for rule_id, _ in in_use} != set(said["grid"]):
         raise R.RuleError(f"the versions in use must be in the grid, and each rule of the grid must be in use: {sorted(in_use)}")

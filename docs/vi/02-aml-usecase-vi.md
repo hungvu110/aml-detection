@@ -187,6 +187,14 @@ Hạng rủi ro của UC1 không trực tiếp sinh alert mà dùng để hạ n
 - **Ví dụ:** Y khai thu nhập thấp nhưng nhận và chuyển đi số tiền gấp nhiều lần thu nhập, phần lớn bằng tiền mặt và qua ngân hàng khác: hồ sơ 35, kênh 25, hành vi 20, tổng 80, hạng cao. B chỉ giao dịch trong cùng ngân hàng với vài người quen, số tiền khớp với thu nhập: tổng 10, hạng thấp.
 - **Lưu ý dữ liệu:** UC1 chỉ chạy trên AMLGentex. IBM không có cột KYC nào nên không chấm được điểm hồ sơ, và vì vậy cũng không có hạng rủi ro để rule R5 hạ ngưỡng. Trên IBM, UC1 bị tắt hẳn thay vì chạy với một nửa số yếu tố — chạy nửa vời thì điểm của hai nguồn không so sánh được với nhau.
 
+**Đang chạy (01/01/2027): UC1 trên AMLGentex,** là task đầu tiên của DAG `detect_rules_amlgentex`, mỗi lần một tháng, ghi vào `gold.customer_risk_daily`. Các khoảng giá trị và số điểm nằm trong `reference/risk_scorecard.yaml`. Chúng được chọn theo phân bố của 10.000 khách hàng, không bao giờ theo nhãn.
+
+- **Hồ sơ (0–40):** tuổi (dưới 25, hoặc từ 75), thu nhập khai báo, số dư ban đầu so với thu nhập. **Hành vi (0–30), trong 30 ngày:** số đối tác, và lượng tiền so với các khách có thu nhập tương tự (năm nhóm).
+- **Bỏ tiền mặt, vì nó làm lộ đáp án.** Trong bộ mô phỏng của AMLGentex, chỉ người rửa tiền mới trả bằng tiền mặt: 871 giao dịch của 20 tài khoản. Cho điểm tiền mặt là dùng nhãn trá hình. Điều này đúng với mọi rule và mô hình trên nguồn này.
+- **Nhóm kênh luôn bằng 0.** Bỏ tiền mặt thì chỉ còn chuyển khác ngân hàng, mà bộ này chỉ có một ngân hàng. Vì vậy điểm cao nhất là 70; ngưỡng vẫn là 60 và 30.
+- **Kết quả năm 2025:** mỗi ngày khoảng 43 khách hạng HIGH (0,4%) và 1.320 khách MEDIUM (13%). Cả năm có 247 khách từng ở hạng HIGH.
+- **Tên khách vẫn được đóng.** Tuổi, thu nhập và số dư ban đầu được chép sang `features.account_profile`, vì `silver.account_ext` chứa tên và `svc-detect` không được đọc.
+
 ### UC2. Sàng lọc danh sách cấm vận và PEP
 
 - **Mục đích:** phát hiện khách hàng hoặc đối tác trùng tên với danh sách cấm vận hoặc PEP.
@@ -232,6 +240,7 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 2.430 cảnh báo thay vì 177.
 - **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
 - **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**. Từ 01/01/2027, R2 có phiên bản thứ hai, do phép thử ngưỡng của UC6 chọn (ở dưới): 2.000 tiền vào và 90% ra trong 5 ngày. Phiên bản đầu vẫn chạy ở trạng thái `SHADOW`: cảnh báo của nó được đánh dấu `is_shadow` và vẫn được đo, còn UC5 bỏ qua chúng. Khi chưa có UC5, ai đọc thẳng `gold.alert_raw` thì lọc `is_shadow = false`.
+- **R5 (01/01/2027) là hai rule, `R5_R2` và `R5_R3`:** R2 và R3 với quy mô hạ 30%, cho khách ở hạng HIGH vào **ngày hôm trước** (hạng của chính ngày đó đã tính cả số tiền gây ra cảnh báo). Cửa sổ và tỷ lệ của R2 giữ nguyên, và cái gì rule gốc đã báo thì không báo lại. `R5_R2` (1.400 tiền vào) thêm 16 cảnh báo trong năm 2025. `R5_R3` (2 đối tác mới, vì 3 hạ 30% là 2,1) sẽ thêm 189, bằng nửa số cảnh báo đang dùng, nên chạy ở trạng thái `SHADOW` cho đến khi UC6 đo xong.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
 
 R4 quay lại phạm vi sau khi đo file thật, nhưng **không còn là rule địa lý thuần**. Lý do: `silver.bank` của IBM gán được quốc gia cho 97,7% số tài khoản (59,9% từ tên mang tên nước, 37,8% suy luận từ cách đặt tên kiểu Mỹ, ghi rõ ở cột `bank_country_source`) — độ phủ thừa sức dùng. Nhưng 31 quốc gia xuất hiện trong dữ liệu gần như toàn nền kinh tế lớn, **không có nước nào thuộc danh sách đen FATF**, nên nhánh địa lý sẽ gần như không bắn alert nào.
@@ -414,14 +423,14 @@ Mỗi use case sinh một hoặc vài bảng gold từ các bảng silver ở tr
 
 | Use case | Đọc từ silver | Bảng gold | Kiểu phục vụ | Nhịp |
 | --- | --- | --- | --- | --- |
-| UC1 Rủi ro khách hàng | transaction, account, account\_ext | customer\_risk\_daily | Tra cứu theo tài khoản, BI phân bố hạng rủi ro | Ngày |
+| UC1 Rủi ro khách hàng | account\_profile, account\_edge\_daily | customer\_risk\_daily | Tra cứu theo tài khoản, BI phân bố hạng rủi ro | Mỗi lần một tháng khi nạp lịch sử |
 | UC2 Sàng lọc | account\_ext, watchlist\_entity | screening\_hit | Hàng đợi xác nhận khớp tên | Bấm tay, mỗi khi danh sách đổi (tài khoản thì không đổi) |
-| UC3 Rule | transaction, account\_counterparty (R5 sẽ cần customer\_risk\_daily) | alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay cảnh báo của kỳ đó | Mỗi lần một tháng khi nạp lịch sử |
+| UC3 Rule | transaction, account\_counterparty và customer\_risk\_daily cho R5 | alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay cảnh báo của kỳ đó | Mỗi lần một tháng khi nạp lịch sử |
 | UC4 Đồ thị | account\_edge\_daily, transaction | graph\_pattern\_hit, alert\_raw | Bảng lịch sử; chạy lại một kỳ thì thay kết quả của kỳ đó | Mỗi lần một tháng cho phần lịch sử, cửa sổ 14 ngày |
 | UC5 Cảnh báo và hồ sơ | alert\_raw, customer\_risk\_daily, transaction | aml\_case, case\_alert, case\_decision | Postgres + giao diện điều tra, có ghi ngược | Ngày |
 | UC6 Đo và tinh chỉnh | alert\_raw, case\_decision, txn\_label, laundering\_pattern | rule\_performance, typology\_coverage, threshold\_experiment | Dashboard | Tuần hoặc tháng, và khi thử ngưỡng |
 
-UC1 không tự đọc `silver.account_ext`: bảng đó chứa tên khách hàng và bị đóng với `svc-detect` (tài liệu 06, mục 4.2). Vì vậy job tạo `features` (`svc-pipeline`) phải chép sang đó các cột UC1 cần (tuổi, lương, số dư ban đầu, thành phố); bảng này được viết cùng lúc với UC1.
+UC1 không tự đọc `silver.account_ext`: bảng đó chứa tên khách hàng và bị đóng với `svc-detect` (tài liệu 06, mục 4.2). Vì vậy job của các bộ dữ liệu tĩnh (`svc-pipeline`) chép các cột UC1 cần (tuổi, lương, số dư ban đầu) sang `features.account_profile`.
 
 ### Thứ tự chạy mỗi ngày nghiệp vụ
 

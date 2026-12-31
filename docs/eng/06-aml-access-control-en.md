@@ -156,7 +156,7 @@ The AML Access Console has a Unity Catalog identity of its own, `access-console@
 
 The two bold cells are the hard conditions of the project: **`svc-detect` cannot read labels and cannot see the customer-name column in clear form**. Both are hard barriers. Labels are blocked at MinIO (403, no way around it). The names are blocked in the same two places since 28 Dec 2026: the fixed deny `customer-names` in Git refuses SELECT on `silver.account_ext` to everyone but `svc-pipeline` and `svc-screen`, whatever the console grants, and the MinIO policy of `svc-detect` denies the files of that table. The table is not split (D2): it is closed whole, because Unity Catalog decides on tables and the Spark extension that would mask the column does not exist yet (and a hand-written job could turn it off, see 6.4).
 
-What the closed table costs: `account_ext` of AMLGentex also holds age, salary, opening balance and city, which UC1 needs, and that of IBM holds the entity type. These columns are not names (C2), so `svc-pipeline` is to copy the ones a use case needs into `features`, where `svc-detect` reads them. No feature table holds them yet: it comes with UC1.
+What the closed table costs: `account_ext` of AMLGentex also holds age, salary, opening balance and city, which UC1 needs, and that of IBM holds the entity type. These columns are not names (C2), so `svc-pipeline` copies the ones a use case needs into `features`, where `svc-detect` reads them. Since 1 January 2027 `features.account_profile` holds age, salary and opening balance for UC1.
 
 CI checks both conditions on every change of the contracts, the OPA data or the MinIO policies (`access-console/tests/test_classified_readers.py`, document 14, section 16.3).
 

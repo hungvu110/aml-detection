@@ -25,7 +25,15 @@
 # already the best of their sets.
 #
 # Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
-# 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only, and R5 needs the risk tier of UC1.
+# 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only.
+#
+# R5 (1 Jan 2027) is a rule above with its size 30 percent lower, for the customers whose tier was HIGH the day before (UC1, risk_scorecard.yaml). It does not
+# raise again what the rule itself raised. The window and the share stay: they say what the pattern is, not how big it must be. When its rule gets another
+# version, it needs one too. Numbers for 2025, from the thresholds alone and never from the labels:
+#
+#   R5_R2   16 alerts, 14 accounts. In use.
+#   R5_R3  189 alerts, 63 accounts. 30 percent less than 3 counterparties is 2.1, so 2, and who meets many people is also why the customer is HIGH: it would
+#          add half of all alerts in use, so it is on trial (SHADOW) until UC6 has said what it is worth.
 rules:
 - rule_id: R2
   name: Money in then straight out
@@ -56,3 +64,22 @@ rules:
   params:
     window_days: 1
     min_new_counterparties: 3
+- rule_id: R5_R2
+  name: Money in then straight out, customer of high risk
+  source: AMLGENTEX
+  version: "1"
+  status: ACTIVE
+  variant: flow
+  params:
+    window_days: 5
+    min_amount_in: 1400
+    min_out_share: 0.9
+- rule_id: R5_R3
+  name: Many new counterparties, customer of high risk
+  source: AMLGENTEX
+  version: "1"
+  status: SHADOW
+  variant: null
+  params:
+    window_days: 1
+    min_new_counterparties: 2

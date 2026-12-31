@@ -39,8 +39,22 @@
   },
   "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
  },
+ "aml_amlgentex.features.account_profile": {
+  "inputs": ["aml_amlgentex.bronze.accounts"],
+  "columns": {
+   "account_key": {"aml_amlgentex.bronze.accounts.account_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.bank_id": ["TRANSFORMATION"], "aml_amlgentex.bronze.accounts.shard_id": ["TRANSFORMATION"]},
+   "age": {"aml_amlgentex.bronze.accounts.age": ["TRANSFORMATION"]},
+   "salary": {"aml_amlgentex.bronze.accounts.salary": ["TRANSFORMATION"]},
+   "init_balance": {"aml_amlgentex.bronze.accounts.init_balance": ["TRANSFORMATION"]},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {}
+ },
  "aml_amlgentex.gold.alert_raw": {
-  "inputs": ["aml_amlgentex.features.account_counterparty", "aml_amlgentex.silver.account_edge_daily", "aml_amlgentex.silver.transaction"],
+  "inputs": ["aml_amlgentex.features.account_counterparty", "aml_amlgentex.gold.customer_risk_daily", "aml_amlgentex.silver.account_edge_daily", "aml_amlgentex.silver.transaction"],
   "columns": {
    "alert_id": {"aml_amlgentex.features.account_counterparty.account_key": ["TRANSFORMATION"], "aml_amlgentex.features.account_counterparty.first_date": ["TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.business_date": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["AGGREGATION", "CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.transaction.business_date": ["TRANSFORMATION"], "aml_amlgentex.silver.transaction.from_account_key": ["TRANSFORMATION"], "aml_amlgentex.silver.transaction.to_account_key": ["TRANSFORMATION"]},
    "business_date": {"aml_amlgentex.features.account_counterparty.first_date": ["TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.business_date": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL"], "aml_amlgentex.silver.transaction.business_date": ["TRANSFORMATION"]},
@@ -49,7 +63,7 @@
    "rule_id": {},
    "rule_version": {},
    "variant": {},
-   "observed_value": {"aml_amlgentex.features.account_counterparty.direction": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.business_date": ["AGGREGATION", "CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["AGGREGATION", "CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.transaction.amount_base": ["AGGREGATION"]},
+   "observed_value": {"aml_amlgentex.features.account_counterparty.direction": ["CONDITIONAL"], "aml_amlgentex.gold.customer_risk_daily.risk_score": ["TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.business_date": ["AGGREGATION", "CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["AGGREGATION", "CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL", "TRANSFORMATION"], "aml_amlgentex.silver.transaction.amount_base": ["AGGREGATION"]},
    "threshold": {},
    "txn_ids": {"aml_amlgentex.silver.transaction.txn_id": ["AGGREGATION", "CONDITIONAL"]},
    "is_shadow": {},
@@ -58,7 +72,25 @@
    "loaded_at": {},
    "schema_version": {}
   },
-  "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.first_ts": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.last_ts": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.amount_base": ["FILTER"], "aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
+  "rows": {"aml_amlgentex.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.features.account_counterparty.cpty_account_key": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_amlgentex.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.gold.customer_risk_daily.account_key": ["JOIN"], "aml_amlgentex.gold.customer_risk_daily.business_date": ["JOIN"], "aml_amlgentex.gold.customer_risk_daily.risk_tier": ["FILTER"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.first_ts": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.last_ts": ["FILTER", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.amount_base": ["FILTER"], "aml_amlgentex.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
+ },
+ "aml_amlgentex.gold.customer_risk_daily": {
+  "inputs": ["aml_amlgentex.features.account_profile", "aml_amlgentex.silver.account_edge_daily"],
+  "columns": {
+   "account_key": {"aml_amlgentex.features.account_profile.account_key": ["IDENTITY"]},
+   "business_date": {},
+   "score_profile": {"aml_amlgentex.features.account_profile.age": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.init_balance": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.salary": ["CONDITIONAL"]},
+   "score_channel": {},
+   "score_behavior": {"aml_amlgentex.features.account_profile.account_key": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.salary": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL"]},
+   "risk_score": {"aml_amlgentex.features.account_profile.account_key": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.age": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.init_balance": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.salary": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL"]},
+   "risk_tier": {"aml_amlgentex.features.account_profile.account_key": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.age": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.init_balance": ["CONDITIONAL"], "aml_amlgentex.features.account_profile.salary": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.amount_base_sum": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["CONDITIONAL"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["CONDITIONAL"]},
+   "scorecard_version": {},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {"aml_amlgentex.features.account_profile.account_key": ["JOIN"], "aml_amlgentex.silver.account_edge_daily.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.dst_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.silver.account_edge_daily.src_account_key": ["FILTER", "GROUP_BY", "JOIN"]}
  },
  "aml_amlgentex.gold.fp_by_normal_pattern": {
   "inputs": ["aml_amlgentex.features.account_daily_agg", "aml_amlgentex.gold.alert_raw", "aml_labels.amlgentex.normal_pattern", "aml_labels.amlgentex.txn_label"],

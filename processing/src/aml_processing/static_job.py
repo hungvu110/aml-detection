@@ -2,8 +2,8 @@
 
     bronze_to_silver_static.py <source> <business_date> --run-id <id>
 
-Builds the silver tables that come from the static bronze sets (AMLGentex: `account`, `account_ext`; IBM: those two and `bank`, for every variant
-at once), opens the quality gate on each of them, and only when every gate is open replaces the whole of each table. Re-running gives the same
+Builds the silver tables that come from the static bronze sets (AMLGentex: `account`, `account_ext` and, without the names,
+`features.account_profile`; IBM: the first two and `bank`, for every variant at once), opens the quality gate on each of them, and only when every gate is open replaces the whole of each table. Re-running gives the same
 tables. Run as the identity svc-pipeline (the DAG and `dags/aml_common/spark_app.py` see to that).
 """
 import argparse
@@ -39,6 +39,8 @@ def _outputs(source: str) -> tuple[dict[str, str], list[Output]]:
         return reads, [
             Output(silver("account"), "silver/account.odcs.yaml", lambda b: S.amlgentex_account(b["accounts"]), lambda b: b["accounts"].count()),
             Output(silver("account_ext"), "silver/account_ext.amlgentex.odcs.yaml", lambda b: S.amlgentex_account_ext(b["accounts"], b["names"]),
+                   lambda b: b["accounts"].count()),
+            Output(f"{catalog}.features.account_profile", "features/account_profile.amlgentex.odcs.yaml", lambda b: S.amlgentex_account_profile(b["accounts"]),
                    lambda b: b["accounts"].count()),
         ]
     if source == S.IBM:

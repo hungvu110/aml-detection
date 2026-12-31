@@ -38,14 +38,17 @@ test_svc_detect_cannot_write_silver if not ask("svc-detect@aml.local", "MODIFY",
 
 test_svc_detect_writes_features if ask("svc-detect@aml.local", "MODIFY", table("aml_amlgentex", "features", "account_daily"))
 
-# UC3 and UC4 (doc 06 s4.2): it writes its alerts and its hits, which takes SELECT and MODIFY together; it reads nothing else of gold
+# UC1, UC3 and UC4 (doc 06 s4.2): it writes its tiers, its alerts and its hits, which takes SELECT and MODIFY together; it reads nothing else of gold
 test_svc_detect_writes_its_alerts_and_hits if {
-	every name in ["alert_raw", "graph_pattern_hit"] {
+	every name in ["customer_risk_daily", "alert_raw", "graph_pattern_hit"] {
 		every privilege in ["SELECT", "MODIFY"] {
 			ask("svc-detect@aml.local", privilege, table("aml_amlgentex", "gold", name))
 		}
 	}
 	not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "screening_hit"))
+	# what UC1 needs of the customer is copied without the name, and the table with the names stays closed
+	ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "features", "account_profile"))
+	not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "silver", "account_ext"))
 }
 
 # UC6: svc-eval writes its totals, and neither a label nor anything that UC5 or a detection reads. That it reads the labels is a grant made in the console

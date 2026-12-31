@@ -8,16 +8,22 @@ from aml_processing import rules_job as J
 
 TRANSACTION = "txn_id string, business_date date, from_account_key string, to_account_key string, amount_base decimal(18,4)"
 SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
+RISK = "account_key string, business_date date, risk_score double, risk_tier string"
 JAN = dt.date(2025, 1, 31)
 FEB = dt.date(2025, 2, 1)
 ALERTS = "aml_amlgentex.gold.alert_raw"
+
+
+def tiers(spark, tier="LOW", first=dt.date(2025, 1, 1), last=dt.date(2025, 2, 28), without=()):
+    days = [first + dt.timedelta(days=n) for n in range((last - first).days + 1)]
+    return spark.createDataFrame([("a", day, 65.0 if tier == "HIGH" else 0.0, tier) for day in days if day not in without], RISK)
 
 
 def tables(spark, accounts="abx"):
     rows = [("t1", JAN, "x", "a", Decimal(1500)), ("t2", FEB, "a", "b", Decimal(1500))]      # over the end of the month
     names = J.tables("amlgentex")
     return {names["transaction"]: spark.createDataFrame(rows, TRANSACTION), names["account_counterparty"]: spark.createDataFrame([], SEEN),
-            names["account"]: spark.createDataFrame([(a,) for a in accounts], "account_key string")}
+            names["account"]: spark.createDataFrame([(a,) for a in accounts], "account_key string"), names["customer_risk_daily"]: tiers(spark)}
 
 
 def run_job(spark, when, tables_):
@@ -46,6 +52,29 @@ def test_the_first_day_of_a_month_sees_all_the_days_that_the_longest_window_need
     code, written, _, _ = run_job(spark, "2025-02", {**tables(spark), J.tables("amlgentex")["transaction"]: spark.createDataFrame(rows, TRANSACTION)})
     assert code == 0
     assert [(a["rule_id"], a["rule_version"], a["is_shadow"], a["txn_ids"]) for a in written[ALERTS]] == [("R2", "2", False, ["t1", "t2"])]
+
+
+def test_the_first_day_of_a_month_knows_the_tier_of_the_last_day_of_the_month_before(spark):
+    names = J.tables("amlgentex")
+    small = [("t1", FEB, "x", "a", Decimal(1450)), ("t2", FEB, "a", "b", Decimal(1450))]       # R2 wants 2000, R5_R2 1400
+    given = {**tables(spark), names["transaction"]: spark.createDataFrame(small, TRANSACTION)}
+    code, written, _, _ = run_job(spark, "2025-02", {**given, names["customer_risk_daily"]: tiers(spark, "HIGH", last=JAN).union(tiers(spark, first=FEB))})
+    assert code == 0 and ("R5_R2", False) in {(a["rule_id"], a["is_shadow"]) for a in written[ALERTS]}
+    code, written, _, _ = run_job(spark, "2025-02", given)
+    assert code == 0 and "R5_R2" not in {a["rule_id"] for a in written[ALERTS]}
+
+
+def test_a_day_without_tiers_stops_the_job_instead_of_finding_nobody_of_high_risk(spark):
+    names = J.tables("amlgentex")
+    for without in (JAN, dt.date(2025, 2, 14)):
+        code, written, recorded, _ = run_job(spark, "2025-02", {**tables(spark), names["customer_risk_daily"]: tiers(spark, without=(without,))})
+        assert code == 1 and written == {} and recorded == []
+
+
+def test_the_very_first_day_has_no_tier_before_it(spark):
+    names = J.tables("amlgentex")
+    code, _, _, _ = run_job(spark, "2025-02", {**tables(spark), names["customer_risk_daily"]: tiers(spark, first=FEB)})
+    assert code == 0
 
 
 def test_a_month_without_an_alert_writes_an_empty_answer_and_passes(spark):

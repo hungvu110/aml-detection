@@ -162,6 +162,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `account_txn_window_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_graph_daily` | lõi | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | Cả hai |
 | `account_profile_daily_ext` | mở rộng | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
+| `account_profile` | mở rộng | Một tài khoản (1-1 với bảng account) | account\_key | không | AMLGentex |
 | `alert_features` | lõi | Một alert | alert\_id | business\_date | Cả hai |
 | `feature_stats_daily` | lõi | Một feature trong một ngày | feature\_name, business\_date | business\_date | Cả hai |
 
@@ -169,7 +170,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 
 | Bảng | UC | Grain: một dòng là | Khoá chính | Partition | Nguồn |
 | --- | --- | --- | --- | --- | --- |
-| `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | business\_date | AMLGentex |
+| `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | không, mỗi tháng một file | AMLGentex |
 | `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | (không: mỗi lần sàng lọc vài nghìn dòng) | Cả hai |
 | `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày, hoặc một pattern đồ thị | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
 | `graph_pattern_hit` | UC4 | Một pattern đồ thị, vào ngày của lần chuyển cuối cùng | hit\_id | (không: mỗi tháng chỉ có khoảng chục dòng) | AMLGentex, IBM sau |
@@ -483,6 +484,7 @@ Feature store áp dụng cùng nguyên tắc lõi và mở rộng: bảng lõi c
 | `account_txn_window_daily` | Lõi | Với cửa sổ 1, 7, 30 ngày: n\_in, n\_out, amt\_in, amt\_out, uniq\_cpty\_in, uniq\_cpty\_out, new\_cpty\_in, new\_cpty\_out, pass\_through (amt\_out / amt\_in), cross\_bank\_share, cash\_share; cờ window\_complete\_30d | Cả hai |
 | `account_graph_daily` | Lõi | in\_deg\_7d, out\_deg\_7d, two\_hop\_out\_7d, in\_cycle\_7d, n\_pattern\_hits\_7d | Cả hai |
 | `account_profile_daily_ext` | Mở rộng | age, salary, init\_balance, days\_in\_bank, phone\_changes\_30d, avg\_balance\_30d, min\_balance\_7d, balance\_after\_ratio\_1d (số dư cuối ngày / tiền vào), spend\_income\_ratio\_30d | AMLGentex |
+| `account_profile` | Mở rộng | age, salary, init\_balance: chép từ bronze, không có tên, để UC1 đọc (01/01/2027) | AMLGentex |
 | `alert_features` | Lõi | Khoá alert\_id. account\_key, business\_date, rule\_id, n\_rules\_distinct\_7d, n\_typology\_rules\_7d, amount\_total, risk\_tier (NULL với IBM) | Cả hai |
 | `feature_stats_daily` | Lõi | Khoá feature\_name, business\_date. n\_rows, null\_rate, mean, p01, p50, p99, histogram (ARRAY), feature\_version | Cả hai |
 
