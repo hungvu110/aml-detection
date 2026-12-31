@@ -38,6 +38,18 @@ class FeaturesDagTest(unittest.TestCase):
         self.assertIn('main_file="local:///opt/aml/silver_to_features.py"', SOURCE)
         self.assertIn("catalogs=features_catalogs(source)", SOURCE)
 
+    def test_a_day_waits_for_the_day_before(self):
+        """A pair of accounts is new on a day only if no day before saw it: with a day missing, the next ones would call its pairs new."""
+        job = SOURCE[SOURCE.index("job = SparkKubernetesOperator("):]
+        self.assertIn("depends_on_past=True", job)
+
+    def test_every_daily_dag_tries_again(self):
+        """A pod that cannot fetch the code from GitHub for two minutes (28 Nov 2025 of AMLGentex, on 31 Dec 2026) must not end the day."""
+        for name, dags in (("bronze_dag.py", 1), ("silver_dag.py", 2), ("features_dag.py", 1)):
+            source = (DAGS / "aml_common" / name).read_text()
+            self.assertEqual(source.count("catchup=True"), dags, name)
+            self.assertEqual(source.count("default_args=RETRY"), dags, name)
+
     def test_the_entry_point_is_in_the_image(self):
         dockerfile = (DAGS.parent / "deploy" / "images" / "spark" / "Dockerfile").read_text()
         self.assertIn("deploy/images/spark/silver_to_features.py", dockerfile)
