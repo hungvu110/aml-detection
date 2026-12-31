@@ -108,8 +108,13 @@ def test_the_id_is_stable_and_differs_by_version(spark):
 
 def test_the_rules_of_the_repository():
     rules = R.load_rules("AMLGENTEX")
-    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R2", "1", False), ("R3", "1", False)]
-    assert R.lookback_days(rules) == 1
+    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R2", "1", True), ("R2", "2", False), ("R3", "1", False)]
+    assert R.lookback_days(rules) == 4
+
+
+def test_a_rule_of_the_repository_has_one_version_in_use():
+    in_use = [r.rule_id for r in R.load_rules("AMLGENTEX") if not r.is_shadow]
+    assert sorted(in_use) == sorted(set(in_use))                 # two would raise the same money twice
 
 
 ENTRY = {"rule_id": "R3", "source": "AMLGENTEX", "version": "1", "status": "ACTIVE", "params": {"window_days": 1, "min_new_counterparties": 3}}

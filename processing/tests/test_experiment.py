@@ -20,7 +20,7 @@ def written(tmp_path, **change):
 
 
 def test_the_grid_of_the_repository_holds_what_runs_and_keeps_the_last_eight_weeks_apart():
-    assert REPOSITORY.in_use == {("R2", "min_amount_in=1000,min_out_share=0.9,window_days=2"), ("R3", "min_new_counterparties=3,window_days=1"),
+    assert REPOSITORY.in_use == {("R2", "min_amount_in=2000,min_out_share=0.9,window_days=5"), ("R3", "min_new_counterparties=3,window_days=1"),
                                  ("CYCLE", "max_accounts=5,window_days=14"), ("SCATTER_GATHER", "min_middlemen=2,window_days=14")}
     dev, holdout = REPOSITORY.periods[E.DEV], REPOSITORY.periods[E.HOLDOUT]
     assert holdout.days == 56 and holdout.last == dt.date(2025, 12, 31) and dev.last == holdout.first - dt.timedelta(days=1)
