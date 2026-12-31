@@ -30,6 +30,7 @@ import opa_e2e as base  # noqa: E402  (keypair, run, http, wait)
 from aml_common import uc_apply  # noqa: E402
 from kyuubi_client import Refused, Session  # noqa: E402
 
+LOCK = "the SQL engine only reads tables of Unity Catalog"
 NET, PREFIX = "sql-e2e", "sql-e2e-"
 KEYCLOAK, UC, MINIO, ENGINE = 18480, 18081, 19000, 18010
 IMAGES = {"keycloak": "quay.io/keycloak/keycloak:26.8.2", "opa": base.OPA_IMAGE, "uc": "unitycatalog/unitycatalog:v0.8.0",
@@ -40,7 +41,7 @@ TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver",
           ("silver", "account_ext"): "aml-lake/silver/account_ext/amlgentex", ("bronze", "tx_log"): "aml-bronze/tx_log/amlgentex"}
 # Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
 REASONS = re.compile(r"the SQL engine only reads tables of Unity Catalog: .{0,120}|these settings are not allowed in a connection: .{0,60}|HTTP code 401.{0,60}|Failed to validate proxy privilege.{0,60}|"
-                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|Invalid table name.{0,60}|AccessDeniedException.{0,80}", re.IGNORECASE)
+                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}", re.IGNORECASE)
 READS = ["arn:aws:s3:::aml-lake/silver/*", "arn:aws:s3:::aml-lake/gold/*"]
 
 
@@ -170,6 +171,9 @@ def main() -> int:
     def connect(user: str, password: str | None = None, settings: dict | None = None) -> Session:
         return Session(url, user, passwords[user] if password is None else password, settings)
 
+    def hide(text: str) -> str:
+        return text.replace(reader, "<hidden>").replace(values["CLIENT_KYUUBI"], "<hidden>")
+
     def expect(label: str, wanted: bool, action, because: str | None = None) -> object:
         """wanted: it must work; else it must be refused. The answer or the reason is printed: a refusal must have one of REASONS, or `because`."""
         try:
@@ -178,9 +182,12 @@ def main() -> int:
             answer, worked = " ".join(str(error).split()), False
         shown, reason = str(answer), None if worked else REASONS.search(str(answer))
         ok = worked == wanted and (worked or because is None and reason is not None or because is not None and re.search(because, shown) is not None)
-        print(f"{'ok  ' if ok else 'FAIL'} {label}: {'answer' if worked else 'refused'}: {(reason[0] if reason else shown)[:600 if not ok else 170]}", flush=True)
+        print(f"{'ok  ' if ok else 'FAIL'} {label}: {'answer' if worked else 'refused'}: {hide((reason[0] if reason else shown)[:600 if not ok else 170])}", flush=True)
         if not ok:
             failures.append(label)
+        if any(secret in shown for secret in (reader, values["CLIENT_KYUUBI"])):
+            failures.append(f"{label}: the answer holds a secret of the engine")
+            print(f"FAIL {label}: the answer holds a secret of the engine", flush=True)
         return answer
 
     gold, silver = "SELECT count(*), max(name) FROM aml_amlgentex.gold.alert_raw", "SELECT count(*), max(name) FROM aml_amlgentex.silver.transaction"
@@ -222,10 +229,21 @@ def main() -> int:
         places = {"silver": f"s3a://{TABLES['silver', 'transaction']}", "names": f"s3a://{TABLES['silver', 'account_ext']}"}
         for start_in in ("aml_amlgentex", "spark_catalog"):      # the same name can mean another thing in another catalog
             analyst.sql(f"USE {start_in}")
+            because = LOCK
             for line in (HERE / "refused.sql").read_text().splitlines():
-                if line.strip() and not line.startswith("--"):
+                if line.startswith("--"):
+                    because = line[4:line.index("]")] if line.startswith("-- [") else LOCK
+                elif line.strip():
                     statement = line.replace("{silver}", places["silver"]).replace("{names}", places["names"])
-                    expect(f"[{start_in}] {line}", False, lambda s=statement: analyst.sql(s))
+                    expect(f"[{start_in}] {line}", False, lambda s=statement: analyst.sql(s), because=because)
+        # Spark can put a variable of the environment in the text of a statement; the text must stay as it was written
+        for text in ("${env:AWS_SECRET_ACCESS_KEY}", "${env:AML_CLIENT_SECRET}", "${system:user.home}", "${spark.sql.catalog.aml_ibm.uri}"):
+            if expect(f"a statement with {text}", True, lambda t=text: analyst.sql(f"SELECT '{t}'")) != [(text,)]:
+                failures.append(f"{text} is replaced")
+        doors = listening()
+        print(f"      open to other pods: {sorted(doors)}", flush=True)
+        if doors != {10010}:
+            failures.append(f"other pods reach the ports {sorted(doors - {10010})}: the engine asks nobody for a password there")
         for language in ("SCALA", "PYTHON"):
             code = "1 + 1" if language == "SCALA" else "print(1 + 1)"
             expect(f"{language} instead of SQL", False, lambda c=code, n=language: analyst.sql(c, {"kyuubi.operation.language": n}))
@@ -250,6 +268,19 @@ def main() -> int:
             print("--- the last lines of the engine\n" + "\n".join(engine.stdout.splitlines()[-60:]))
     print(f"\n{len(failures)} failed" + "".join(f"\n  - {f}" for f in failures))
     return 1 if failures else 0
+
+
+def listening() -> set[int]:
+    """The TCP ports of the container that are not only for itself."""
+    found = set()
+    table = base.run("docker", "exec", PREFIX + "engine", "sh", "-c", "cat /proc/net/tcp /proc/net/tcp6").stdout
+    for fields in (line.split() for line in table.splitlines()):
+        if len(fields) > 3 and fields[3] == "0A":
+            address, port = fields[1].split(":")
+            own = address.endswith("7F") and (len(address) == 8 or address[16:24] == "FFFF0000") or address == "0" * 24 + "01000000"
+            if not own:
+                found.add(int(port, 16))
+    return found
 
 
 def _status(method: str, url: str, token: str, body: dict | None = None) -> int:
