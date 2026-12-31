@@ -6,7 +6,7 @@ bronze table replaced. Re-running a day never duplicates rows. Used by `bronze_i
 The DAGs are paused when they first appear. Unpause one only when its landing days exist: `catchup` then runs every day from the first one to
 the last, in order, one at a time (`max_active_runs=1`, and the pool `spark` has one slot).
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKubernetesOperator
 from airflow.providers.standard.sensors.python import PythonSensor
@@ -19,6 +19,8 @@ from aml_common.spark_app import MINIO_ENDPOINT, spark_application
 
 IDENTITY = "svc-pipeline"
 NAMESPACE = "aml"
+# For every DAG that loads day after day. The first thing a task pod does is fetch the code from GitHub, and a short loss of the network ended a day for good.
+RETRY = {"retries": 2, "retry_delay": timedelta(minutes=2)}
 
 
 def _plain(name: str, value: str) -> k8s.V1EnvVar:
@@ -55,6 +57,7 @@ def build_bronze_dag(*, dag_id: str, description: str, source: str, dataset: str
         end_date=datetime.fromisoformat(last_day),
         catchup=True,
         max_active_runs=1,
+        default_args=RETRY,
         tags=tags or ["bronze", source, IDENTITY],
     ) as dag:
         wait = PythonSensor(

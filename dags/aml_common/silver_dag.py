@@ -19,7 +19,7 @@ from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKu
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG
 
-from aml_common.bronze_dag import IDENTITY, NAMESPACE, SPARK_POD
+from aml_common.bronze_dag import IDENTITY, NAMESPACE, RETRY, SPARK_POD
 from aml_common.spark_app import FEW_FILES_CONF, spark_application
 
 
@@ -93,7 +93,7 @@ def build_silver_transaction_dag(*, dag_id: str, description: str, source: str, 
     """`variants` (IBM only) are all the variants that the tables hold: a run replaces the whole day, so it must name every one of them.
     The memory of the driver and of the executors can be raised for a source whose days are large."""
     with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
-             catchup=True, max_active_runs=1, tags=tags or ["silver", source, IDENTITY]) as dag:
+             catchup=True, max_active_runs=1, default_args=RETRY, tags=tags or ["silver", source, IDENTITY]) as dag:
         SparkKubernetesOperator(
             task_id=transaction_task_id(source),
             namespace=NAMESPACE,
@@ -131,7 +131,7 @@ def build_daily_account_dag(*, dag_id: str, description: str, source: str, first
                             driver_memory: str = "2g", executor_memory: str = "3g") -> DAG:
     """The same days as the transaction DAG of the source (`silver_transaction_<source>`), one at a time, paused when it first appears."""
     with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
-             catchup=True, max_active_runs=1, tags=tags or ["silver", "labels", source, IDENTITY]) as dag:
+             catchup=True, max_active_runs=1, default_args=RETRY, tags=tags or ["silver", "labels", source, IDENTITY]) as dag:
         wait = ExternalTaskSensor(
             task_id="wait_for_transaction",
             external_dag_id=f"silver_transaction_{source}",

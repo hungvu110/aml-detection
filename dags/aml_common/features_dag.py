@@ -12,7 +12,7 @@ from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKu
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG
 
-from aml_common.bronze_dag import IDENTITY, NAMESPACE, SPARK_POD
+from aml_common.bronze_dag import IDENTITY, NAMESPACE, RETRY, SPARK_POD
 from aml_common.silver_dag import daily_task_id
 from aml_common.spark_app import FEW_FILES_CONF, spark_application
 
@@ -39,7 +39,7 @@ def build_features_daily_dag(*, dag_id: str, description: str, source: str, firs
                              driver_memory: str = "2g", executor_memory: str = "3g") -> DAG:
     """The same days as the daily silver DAG of the source, one at a time, paused when it first appears."""
     with DAG(dag_id=dag_id, description=description, schedule="@daily", start_date=datetime.fromisoformat(first_day), end_date=datetime.fromisoformat(last_day),
-             catchup=True, max_active_runs=1, tags=tags or ["features", source, IDENTITY]) as dag:
+             catchup=True, max_active_runs=1, default_args=RETRY, tags=tags or ["features", source, IDENTITY]) as dag:
         wait = ExternalTaskSensor(
             task_id="wait_for_daily",
             external_dag_id=f"silver_daily_{source}",
@@ -48,6 +48,7 @@ def build_features_daily_dag(*, dag_id: str, description: str, source: str, firs
         )
         job = SparkKubernetesOperator(
             task_id=features_task_id(source),
+            depends_on_past=True,   # a failed day stops the days after it, which would take its pairs for new; clear it and they go on
             namespace=NAMESPACE,
             template_spec=spark_application(
                 name=features_job_name(source) + "-{{ ds_nodash }}",
