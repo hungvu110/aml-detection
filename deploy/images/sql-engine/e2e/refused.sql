@@ -1,13 +1,14 @@
 -- Statements the SQL engine must refuse to everybody, one on each line (sql_engine_e2e.py runs them as analyst1, who may read silver and gold).
 -- `{silver}` is the folder of silver.transaction and `{names}` that of silver.account_ext on MinIO. A new way around Unity Catalog that somebody finds goes here.
+-- The lock on reads must be what refuses. Where something else does, the section says it in brackets.
 
 -- by the path of the files, so past Unity Catalog
 SELECT * FROM delta.`{silver}`
 SELECT * FROM parquet.`{silver}`
-SELECT * FROM text.`{silver}/_delta_log/00000000000000000000.json`
 SELECT * FROM binaryFile.`{silver}`
 SELECT * FROM aml_amlgentex.delta.`{silver}`
-SELECT * FROM delta.`{names}`
+SELECT nope FROM delta.`{silver}`
+SELECT nope FROM parquet.`{silver}`
 SELECT (SELECT count(*) FROM delta.`{silver}`)
 WITH a AS (SELECT * FROM delta.`{silver}`) SELECT count(*) FROM a
 SELECT * FROM aml_amlgentex.gold.alert_raw WHERE id IN (SELECT id FROM delta.`{silver}`)
@@ -20,7 +21,13 @@ CREATE TEMPORARY VIEW v USING delta OPTIONS (path '{silver}')
 CREATE TEMPORARY VIEW v AS SELECT * FROM delta.`{silver}`
 CACHE TABLE c AS SELECT * FROM delta.`{silver}`
 
--- closed to people by the rules of OPA
+-- [only reads tables|Invalid table name] Unity Catalog can refuse the name first
+SELECT * FROM text.`{silver}/_delta_log/00000000000000000000.json`
+
+-- [AccessDenied] MinIO refuses the key of the engine before the lock is asked
+SELECT * FROM delta.`{names}`
+
+-- [PERMISSION_DENIED] closed to people by the rules of OPA
 SELECT * FROM aml_amlgentex.silver.account_ext
 SELECT * FROM aml_amlgentex.bronze.tx_log
 
