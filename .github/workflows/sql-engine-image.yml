@@ -1,0 +1,31 @@
+name: sql-engine-image
+# The image of the SQL engine for people (doc 15): Kyuubi on the Spark image of the jobs, and its end-to-end check with a real Keycloak, OPA, Unity Catalog and
+# MinIO. A pull request builds and checks; nothing is pushed yet (the chart of the engine comes later).
+on:
+  pull_request:
+    paths: ["deploy/images/sql-engine/**", "deploy/helm/opa/files/uc.rego", ".github/workflows/sql-engine-image.yml"]
+  workflow_dispatch:
+concurrency:
+  group: sql-engine-image-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: deploy/images/sql-engine
+          load: true
+          tags: aml-sql-engine:test
+          cache-from: type=gha,scope=sql-engine
+          cache-to: type=gha,scope=sql-engine,mode=max
+      - uses: astral-sh/setup-uv@v3
+      - name: End to end
+        run: >-
+          uv run --no-project --python 3.11 --with "pyhive==0.7.0" --with "thrift>=0.21" --with "deltalake==1.7.0" --with "pyarrow" --with "pyjwt" --with "cryptography"
+          python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py aml-sql-engine:test
