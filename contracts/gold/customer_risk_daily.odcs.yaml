@@ -1,0 +1,146 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.customer_risk_daily
+name: gold_customer_risk_daily
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-detect
+    role: producer
+description:
+  purpose: 'UC1: how risky each customer is at the end of each day, with the points that explain it (reference/risk_scorecard.yaml). GRAIN: one account on one day'
+customProperties:
+- property: catalogs          # IBM declares neither an age nor an income
+  value:
+  - aml_amlgentex
+- property: kind
+  value: output
+- property: classification
+  value: C2
+# No partition: a month is written at once, as one file of about 300 000 rows. A partition a day would be 365 small files a year.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: customer_risk_daily
+  physicalName: customer_risk_daily
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The customer (one account each in AMLGentex)
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: The day at whose end the score holds
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: score_profile
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Points of the profile, 0 to 40 (age, declared income, opening balance against the income)
+  - name: score_channel
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Points of the channel, 0 to 30. Always 0 for AMLGentex, which has one bank and where cash gives the label away
+  - name: score_behavior
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Points of the behavior in the last 30 days, 0 to 30 (counterparties, volume against customers of a similar income)
+  - name: risk_score
+    logicalType: number
+    physicalType: double
+    required: true
+    description: The sum of the three
+  - name: risk_tier
+    logicalType: string
+    physicalType: string
+    required: true
+    description: LOW, MEDIUM or HIGH
+    quality:
+    - id: risk_tier_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - LOW
+        - MEDIUM
+        - HIGH
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: scorecard_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: The version of reference/risk_scorecard.yaml
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: AMLGENTEX or IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: |
+      check: keys_in_parent
+      columns: [account_key]
+      parent: account
+      parent_column: account_key
+    severity: error
+  - id: every_customer_has_every_day
+    type: custom
+    engine: aml
+    implementation: |
+      check: row_count_vs_source
+      tolerance: 0
+    severity: error
+  - id: the_score_is_the_sum_of_its_parts
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE risk_score <> score_profile + score_channel + score_behavior OR LEAST(score_profile, score_channel, score_behavior) < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

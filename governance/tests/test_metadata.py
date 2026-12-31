@@ -17,6 +17,7 @@ PRODUCERS = {"screening_hit.odcs.yaml": "svc-screen"}          # where it is not
 # the totals of UC6 (doc 06 s3: aggregate measures), beside the alerts they measure
 MEASURES = {f"{name}.odcs.yaml" for name in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance", "threshold_experiment")}
 PRODUCERS |= dict.fromkeys(MEASURES, "svc-eval")
+CLASSES = dict.fromkeys(MEASURES, "C6") | {"customer_risk_daily.odcs.yaml": "C2"}      # where it is not that of the folder: a score is not an alert
 
 
 def contracts():
@@ -51,7 +52,7 @@ class ContractsTest(unittest.TestCase):
     def test_every_table_has_the_class_of_document_06(self):
         for path, _, properties in contracts():
             with self.subTest(path.name):
-                self.assertEqual(properties["classification"], "C6" if path.name in MEASURES else EXPECTED[path.parent.name][1])
+                self.assertEqual(properties["classification"], CLASSES.get(path.name, EXPECTED[path.parent.name][1]))
 
     def test_a_class_of_a_column_is_a_level_and_a_label_table_is_sealed(self):
         for path, contract, properties in contracts():

@@ -323,6 +323,7 @@
    "schema": "gold",
    "tables": [
     "alert_raw",
+    "customer_risk_daily",
     "graph_pattern_hit"
    ],
    "privileges": [

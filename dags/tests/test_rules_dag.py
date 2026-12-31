@@ -26,10 +26,10 @@ class RulesDagTest(unittest.TestCase):
     def test_a_job_has_a_kubernetes_name_without_underscores(self):
         self.assertEqual(plain_functions()["job_name"]("detect_rules", "amlgentex") + "-202501", "detect-rules-amlgentex-202501")
 
-    def test_the_two_jobs_write_the_alerts_one_after_the_other_and_their_files_are_in_the_image(self):
-        self.assertIn('wait >> _job("detect_rules", source) >> _job("detect_graph", source)', SOURCE)
+    def test_the_tiers_come_before_the_rules_and_the_jobs_run_one_after_the_other_and_their_files_are_in_the_image(self):
+        self.assertIn('wait >> _job("score_customers", source) >> _job("detect_rules", source) >> _job("detect_graph", source)', SOURCE)
         dockerfile = (DAGS.parent / "deploy" / "images" / "spark" / "Dockerfile").read_text()
-        for name in ("detect_rules.py", "detect_graph.py"):
+        for name in ("score_customers.py", "detect_rules.py", "detect_graph.py"):
             self.assertIn(f"deploy/images/spark/{name}", dockerfile)
 
     def test_the_job_gets_the_month(self):

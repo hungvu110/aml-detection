@@ -185,6 +185,14 @@ UC1's risk tier does not raise alerts directly. It lowers rule thresholds for hi
 - **Data note:** UC1's full scorecard runs on AMLGentex only, which is the source with age, declared income and opening balance. With no risk tier on IBM, rule R5 has nothing to lower its threshold against there.
 - **Reduced IBM variant (optional, off by default):** IBM does have `entity_type`, parsed from `Entity Name`, so a score built from customer type plus the behavioural factors is possible in principle. That scorecard is missing age, income and opening balance, which makes it a **different** scorecard: the two sources' scores would not be directly comparable. If it is run, it needs its own tier name and must stay out of the 2x2 cross-domain matrix.
 
+**What runs (1 January 2027): UC1 on AMLGentex,** the first task of the DAG `detect_rules_amlgentex`, one month at a time, to `gold.customer_risk_daily`. The bands and the points are in `reference/risk_scorecard.yaml`. They were chosen from how the 10,000 customers are spread, never from the labels.
+
+- **Profile (0–40):** age (under 25, or 75 and over), declared income, opening balance against income. **Behaviour (0–30), over 30 days:** counterparties, and volume against customers of a similar income (five groups).
+- **Cash is left out, because it gives the answer away.** In the simulator of AMLGentex only launderers ever pay in cash: 871 transactions of 20 accounts. A point for cash would be a label in disguise. The same holds for every rule and model on this source.
+- **The channel group is always 0.** Without cash only transfers to other banks are left, and this set has one bank. The most one can have is therefore 70; the thresholds stay 60 and 30.
+- **What comes out in 2025:** on a day about 43 customers are HIGH (0.4 percent) and 1,320 MEDIUM (13 percent). Over the year 247 are HIGH at least once.
+- **The names stay closed.** Age, income and opening balance are copied to `features.account_profile`, because `silver.account_ext` holds the names and `svc-detect` may not read it.
+
 ### UC2. Sanctions and PEP screening
 
 - **Purpose:** find customers or counterparties whose name matches a sanctions or PEP list.
@@ -230,6 +238,7 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 2,430 alerts instead of 177.
 - **R2 has no balance variant.** In AMLGentex a balance changes by exactly the amount of each transaction, so the balance says what the flow says. `features.account_daily_agg_ext` is not built.
 - **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**. R2 has a second version since 1 January 2027, chosen by the threshold test of UC6 (below): 2,000 in and 90 percent out within 5 days. The first one still runs as `SHADOW`: its alerts are marked `is_shadow` and are measured, and UC5 leaves them out. Until UC5 exists, whoever reads `gold.alert_raw` directly filters on `is_shadow = false`.
+- **R5 (1 January 2027) is two rules, `R5_R2` and `R5_R3`:** R2 and R3 with their size 30 percent lower, for customers who were HIGH **the day before** (the tier of the day itself is made with the money of the alert). The window and the share of R2 stay, and what the rule itself raised is not raised again. `R5_R2` (1,400 in) adds 16 alerts in 2025. `R5_R3` (2 new counterparties, since 30 percent less than 3 is 2.1) would add 189, half of all alerts in use, so it runs as `SHADOW` until UC6 has measured it.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
 
 R4 comes back into scope now that the real files have been measured, but it is **no longer a pure geography rule**. The reason: IBM's `silver.bank` can assign a country to 97.7 percent of accounts (59.9 percent from names that carry a country, 37.8 percent inferred from a US naming style, recorded in `bank_country_source`) — coverage is more than sufficient. But the 31 countries present are almost all major economies and **none sits on the FATF black list**, so the geography branch will fire almost never.
@@ -412,14 +421,14 @@ Each use case produces one or a few gold tables from the silver tables above, an
 
 | Use case | Reads from silver | Gold table | Serving style | Cadence |
 | --- | --- | --- | --- | --- |
-| UC1 Customer risk | transaction, account, account_ext | customer_risk_daily | Lookup by account, BI on the risk tier distribution | Daily |
+| UC1 Customer risk | account_profile, account_edge_daily | customer_risk_daily | Lookup by account, BI on the risk tier distribution | A month at a time for the history |
 | UC2 Screening | account_ext, watchlist_entity | screening_hit | A queue for confirming name matches | By hand, whenever the list changes (the accounts do not) |
-| UC3 Rules | transaction, account_counterparty (R5 will need customer_risk_daily) | alert_raw | History table; running a period again replaces its alerts | A month at a time for the history |
+| UC3 Rules | transaction, account_counterparty and, for R5, customer_risk_daily | alert_raw | History table; running a period again replaces its alerts | A month at a time for the history |
 | UC4 Graph | account_edge_daily, transaction | graph_pattern_hit, alert_raw | History table; running a period again replaces its hits | A month at a time for the history, over a 14-day window |
 | UC5 Alerts and cases | alert_raw, customer_risk_daily, transaction | aml_case, case_alert, case_decision | Postgres plus an investigation interface, written back | Daily |
 | UC6 Measure and tune | alert_raw, case_decision, txn_label, laundering_pattern | rule_performance, typology_coverage, threshold_experiment | Dashboard | Weekly or monthly, and whenever a threshold is tried |
 
-UC1 does not read `silver.account_ext` itself: that table holds the customer names and is closed to `svc-detect` (document 06, section 4.2). The job that builds `features` (`svc-pipeline`) must therefore copy the columns UC1 needs (age, salary, opening balance, city) there; that table is written together with UC1.
+UC1 does not read `silver.account_ext` itself: that table holds the customer names and is closed to `svc-detect` (document 06, section 4.2). The job of the static sets (`svc-pipeline`) therefore copies the columns UC1 needs (age, salary, opening balance) to `features.account_profile`.
 
 ### The order each business day
 

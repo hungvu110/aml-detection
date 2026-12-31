@@ -48,7 +48,8 @@ def test_ibm_loads_account_account_ext_and_bank(spark):
 
 def test_amlgentex_loads_account_and_account_ext(spark):
     code, written, _ = run_job(spark, "amlgentex", amlgentex_bronze(spark))
-    assert code == 0 and sorted(written) == ["aml_amlgentex.silver.account", "aml_amlgentex.silver.account_ext"]
+    assert code == 0 and sorted(written) == ["aml_amlgentex.features.account_profile", "aml_amlgentex.silver.account", "aml_amlgentex.silver.account_ext"]
+    assert not {"customer_name", "is_sar"} & set(written["aml_amlgentex.features.account_profile"][0].asDict())
     assert {r["source_system"] for r in written["aml_amlgentex.silver.account"]} == {"AMLGENTEX"}
     assert {r["customer_name"] for r in written["aml_amlgentex.silver.account_ext"]} == {"Ada", "Bob"}
 

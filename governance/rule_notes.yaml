@@ -39,6 +39,9 @@ first_date_not_after_last_date:
 first_ts_not_after_last_ts:
   says: The first transfer of a pair is not after the last one
   why: UC4 follows money in the order of these times.
+income_above_zero:
+  says: The declared income of a customer is above zero
+  why: The scorecard of UC1 divides by it, and compares customers of a similar income.
 is_sar_day_only_true:
   says: A row is there only for a labelled day
   why: The table is sparse. A missing row means no label, so a row that says "no" would say it twice, in two ways.
@@ -66,6 +69,9 @@ rows_match_manifest:
   why: Rows lost or read twice on the way from the source are found here, before anybody uses the day.
 rows_match_source:
   why: The job changes the shape of the rows, never their number. A difference means a join that dropped or multiplied them.
+every_customer_has_every_day:
+  says: Every customer has one row for each day of the period
+  why: A customer without a row has no tier, and rule R5 would treat a customer of high risk as an ordinary one.
 silver.bank rows_match_source:
   says: One row for each bank of the bronze accounts
   why: The job makes the banks from the accounts. More rows would mean a bank that is there twice, fewer a bank that was lost.
@@ -102,3 +108,6 @@ shares_between_0_and_1:
 every_planted_name_is_accounted_for:
   says: Every planted name was found as a match, found as a review, or missed
   why: A name that is in none of the three would make the recall look better or worse without a trace.
+the_score_is_the_sum_of_its_parts:
+  says: The risk score is the sum of its three parts, and none of them is below zero
+  why: The parts are the explanation of the score. If they do not add up, nobody can say why a customer is of high risk.

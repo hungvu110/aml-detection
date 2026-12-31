@@ -1,0 +1,30 @@
+# UC1 (doc 02): how risky a customer is, on each day. The job score_customers reads this file from the image. A change is a new version here, and a
+# version that has made scores is never edited.
+#
+# A customer gets the points of the first band that fits, for each factor; `from` belongs to the band, `below` does not. The sum gives the tier.
+#
+#   age                of the customer: the young, who lend their account (mules), and the old, who are used by others
+#   income             declared, a month: a low one explains little money
+#   balance_to_income  the balance at the opening over the income: money that the income does not explain
+#   counterparties     other accounts of the system that the customer paid or was paid by, within the window
+#   volume_to_peers    money moved between accounts within the window, over the average of the customers with a similar income (`peer_groups` groups of
+#                      the same size, from the lowest income to the highest)
+#
+# How the bands were chosen (1 Jan 2027): from how the 10 000 customers of AMLGentex are spread, never from the labels. Each profile band holds the outer 10
+# to 25 percent, each behavior band the top 3 to 11. The tiers are those of document 02. On a day about 43 customers are HIGH (0.4 percent) and 1 320
+# MEDIUM (13 percent); over the year 247 are HIGH at least once.
+#
+# The channel group of document 02 (30 points) has no factor here, so the most one can have is 70:
+#   - cash: in AMLGentex only launderers ever pay in cash (its simulator decides so: 871 transactions of 20 accounts), so a point for cash would be the label
+#   - other banks: this set has one bank
+source: AMLGENTEX
+version: "1"
+window_days: 30
+peer_groups: 5
+tiers: { MEDIUM: 30, HIGH: 60 }
+factors:
+- { name: age, group: profile, bands: [{ below: 25, points: 10 }, { from: 75, points: 10 }] }
+- { name: income, group: profile, bands: [{ below: 10000, points: 15 }, { below: 18000, points: 8 }] }
+- { name: balance_to_income, group: profile, bands: [{ from: 10, points: 15 }, { from: 6, points: 8 }] }
+- { name: counterparties, group: behavior, bands: [{ from: 8, points: 15 }, { from: 4, points: 8 }] }
+- { name: volume_to_peers, group: behavior, bands: [{ from: 5, points: 15 }, { from: 2, points: 8 }] }

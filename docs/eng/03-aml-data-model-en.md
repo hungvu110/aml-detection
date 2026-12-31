@@ -179,6 +179,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `account_txn_window_daily` | One account on one day | account_key, business_date | business_date | Both | UC3, UC5, UC6 |
 | `account_graph_daily` | One account on one day | account_key, business_date | business_date | Both | UC4, UC5 |
 | `account_profile_daily_ext` | One account on one day | account_key, business_date | business_date | AMLGentex | UC1, UC5 |
+| `account_profile` | One account (1-1 with the account table) | account_key | (none) | AMLGentex | UC1 |
 | `alert_features` | One alert | alert_id | business_date | Both | UC5, UC6 |
 | `feature_stats_daily` | One feature on one day | feature_name, business_date | business_date | Both | UC6 |
 
@@ -189,7 +190,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 
 | Table | Grain: one row is | Key | Partition | Source | Use case |
 | --- | --- | --- | --- | --- | --- |
-| `customer_risk_daily` | One account on one day | account_key, business_date | business_date | AMLGentex | UC1 |
+| `customer_risk_daily` | One account on one day | account_key, business_date | (none, one file a month) | AMLGentex | UC1 |
 | `screening_hit` | One match between an account and an entity on a list | hit_id | (none: a few thousand rows for each screening) | Both | UC2 |
 | `alert_raw` | One alert: one rule matching one account on one day, or one graph pattern | alert_id | (none: a day has a handful of alerts) | Both | UC3, UC4, UC5 |
 | `graph_pattern_hit` | One graph pattern, on the day of its last transfer | hit_id | (none: a month has a dozen hits) | AMLGentex, IBM later | UC4 |
