@@ -231,7 +231,7 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R1 không thể kích hoạt trên AMLGentex.** Không ai nộp tiền mặt vào: cả 871 giao dịch tiền mặt đều là tiền đi ra, và không giao dịch nào quá 1.118. R1 sẽ làm cùng IBM, nơi 10% giao dịch là tiền mặt.
 - **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 2.430 cảnh báo thay vì 177.
 - **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
-- **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**. Từ 01/01/2027, R2 có phiên bản thứ hai, do phép thử ngưỡng của UC6 chọn (ở dưới): 2.000 tiền vào và 90% ra trong 5 ngày. Phiên bản đầu vẫn chạy ở trạng thái `SHADOW`: cảnh báo của nó được đánh dấu `is_shadow`, vẫn được đo, và không bao giờ tới điều tra viên.
+- **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**. Từ 01/01/2027, R2 có phiên bản thứ hai, do phép thử ngưỡng của UC6 chọn (ở dưới): 2.000 tiền vào và 90% ra trong 5 ngày. Phiên bản đầu vẫn chạy ở trạng thái `SHADOW`: cảnh báo của nó được đánh dấu `is_shadow` và vẫn được đo, còn UC5 bỏ qua chúng. Khi chưa có UC5, ai đọc thẳng `gold.alert_raw` thì lọc `is_shadow = false`.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
 
 R4 quay lại phạm vi sau khi đo file thật, nhưng **không còn là rule địa lý thuần**. Lý do: `silver.bank` của IBM gán được quốc gia cho 97,7% số tài khoản (59,9% từ tên mang tên nước, 37,8% suy luận từ cách đặt tên kiểu Mỹ, ghi rõ ở cột `bank_country_source`) — độ phủ thừa sức dùng. Nhưng 31 quốc gia xuất hiện trong dữ liệu gần như toàn nền kinh tế lớn, **không có nước nào thuộc danh sách đen FATF**, nên nhánh địa lý sẽ gần như không bắn alert nào.
@@ -341,7 +341,7 @@ R3 sinh nhiều alert nhất mà gần như không bắt thêm được gì riê
 | R3 | 3 đối tác mới trong 1 ngày | 42 trên 141, 8 vụ | 26 trên 27, 4 vụ | Giữ, tốt nhất trong các bộ của nó |
 | SCATTER_GATHER | 2 trung gian, 14 ngày | 33 trên 52, 16 vụ | 11 trên 14, 4 vụ | Giữ, tốt nhất trong các bộ của nó |
 
-- **R2 mới có cái giá của nó.** Nó bắt được ít nhất bằng số vụ cũ, nhưng nhiều vụ hơn trong đó đã được rule khác bắt. Tính chung mọi rule thì mất 3 vụ ở phần đầu và 1 vụ ở tám tuần cuối, đổi lại bớt 135 alert phải mở. Cách chọn xét từng rule riêng lẻ nên không thấy điều này; phiên bản 1 được giữ ở `SHADOW` để tiếp tục theo dõi.
+- **R2 mới có cái giá của nó.** Nó bắt được ít nhất bằng số vụ cũ, nhưng nhiều vụ hơn trong đó đã được rule khác bắt. Tính chung mọi rule thì mất 3 vụ ở phần đầu và 1 vụ ở tám tuần cuối, đổi lại bớt 135 alert phải mở. Cách chọn xét từng rule riêng lẻ nên không thấy điều này. Phiên bản 1 được giữ ở `SHADOW`: cột `unique_tp` của nó trong `gold.rule_performance` là phần rửa tiền mà chỉ nó còn tìm thấy, đếm theo giao dịch và tài khoản, không theo vụ.
 - **Tám tuần cuối đã dùng hết.** Lần thử ngưỡng sau cần những ngày chưa ai xem, từ một lần sinh dữ liệu mới.
 
 ## Danh mục dataset miễn phí
