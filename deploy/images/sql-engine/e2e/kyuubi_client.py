@@ -32,7 +32,7 @@ class Session:
         try:
             answer = getattr(self.client, name)(request)
         except Exception as error:  # an HTTP 401 and the like
-            raise Refused(f"{type(error).__name__}: {error}") from error
+            raise Refused(f"HTTP code {self.http.code}, {type(error).__name__}") from error
         cookie = self.http.headers.get("Set-Cookie") if self.http.headers else None
         if cookie:       # as the JDBC driver does, or every call would sign in again
             self.http.setCustomHeaders({**self.headers, "Cookie": cookie.split(";")[0]})

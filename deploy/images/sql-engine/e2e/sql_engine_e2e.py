@@ -38,6 +38,9 @@ ISSUER = "http://keycloak:8080/realms/aml"
 CATALOGS = "aml_amlgentex,aml_ibm,aml_shared,aml_analysis"
 TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver", "transaction"): "aml-lake/silver/transaction/amlgentex",
           ("silver", "account_ext"): "aml-lake/silver/account_ext/amlgentex", ("bronze", "tx_log"): "aml-bronze/tx_log/amlgentex"}
+# Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
+REASONS = re.compile(r"the SQL engine only reads tables of Unity Catalog: .{0,120}|these settings are not allowed in a connection: .{0,60}|HTTP code 401.{0,60}|Failed to validate proxy privilege.{0,60}|"
+                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|.{0,60}python.{0,60}", re.IGNORECASE)
 READS = ["arn:aws:s3:::aml-lake/silver/*", "arn:aws:s3:::aml-lake/gold/*"]
 
 
@@ -163,16 +166,15 @@ def main() -> int:
     def connect(user: str, password: str | None = None, settings: dict | None = None) -> Session:
         return Session(url, user, passwords[user] if password is None else password, settings)
 
-    def expect(label: str, wanted: bool, action) -> object:
-        """wanted: it must work; else it must be refused. The answer or the reason is printed: a refusal for the wrong reason is a failure of the test."""
+    def expect(label: str, wanted: bool, action, because: str | None = None) -> object:
+        """wanted: it must work; else it must be refused. The answer or the reason is printed: a refusal must have one of REASONS, or `because`."""
         try:
             answer, worked = action(), True
         except Refused as error:
             answer, worked = " ".join(str(error).split()), False
-        ok = worked == wanted
-        shown = str(answer)
-        reason = re.search(r"(the SQL engine only reads[^\n]{0,140}|these settings are not allowed[^\n]{0,80}|sign-in refused[^\n]{0,60}|no person[^\n]{0,40}|PERMISSION_DENIED[^\n]{0,60})", shown)
-        print(f"{'ok  ' if ok else 'FAIL'} {label}: {'answer' if worked else 'refused'}: {(reason[1] if reason else shown)[:190]}", flush=True)
+        shown, reason = str(answer), None if worked else REASONS.search(str(answer))
+        ok = worked == wanted and (worked or because is None and reason is not None or because is not None and re.search(because, shown) is not None)
+        print(f"{'ok  ' if ok else 'FAIL'} {label}: {'answer' if worked else 'refused'}: {(reason[0] if reason else shown)[:600 if not ok else 170]}", flush=True)
         if not ok:
             failures.append(label)
         return answer
@@ -219,7 +221,7 @@ def main() -> int:
         expect("analyst1, gold, after all this", True, lambda: analyst.sql(gold))
         memory("the server and the engine")
         base.run("docker", "stop", PREFIX + "opa")
-        expect("analyst1, gold, without OPA", False, lambda: analyst.sql(gold))
+        expect("analyst1, gold, without OPA", False, lambda: analyst.sql(gold), because="50[03]")
     finally:
         logs = subprocess.run(["docker", "logs", PREFIX + "engine"], capture_output=True, text=True)
         engine = subprocess.run(["docker", "exec", PREFIX + "engine", "sh", "-c", "cat /tmp/kyuubi-work/*/*.log* 2>/dev/null"], capture_output=True, text=True)
