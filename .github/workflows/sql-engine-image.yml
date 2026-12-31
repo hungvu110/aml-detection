@@ -45,7 +45,7 @@ jobs:
       - name: End to end
         run: >-
           uv run --no-project --python 3.11 --with "pyhive==0.7.0" --with "thrift>=0.21" --with "deltalake==1.7.0" --with "pyarrow" --with "pyjwt" --with "cryptography"
-          --with "pyyaml" --with "kazoo" --with "pure-sasl" python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          --with "pyyaml" --with "kazoo" --with "pure-sasl" --with "thrift_sasl" python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
       - if: github.event_name == 'push'
         uses: docker/login-action@v4
         with:

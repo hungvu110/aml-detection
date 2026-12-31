@@ -272,10 +272,17 @@ def main() -> int:
                     failures.append(f"{name} is in {what}")
             if cluster.tokens(text):
                 failures.append(f"a token is in {what}")
-        first = cluster.driver()["metadata"]["name"]
+        first = cluster.driver()["metadata"]["name"]      # cannot be None: the round above had its answers from it
         cluster.kubectl("delete", "pod", "-n", cluster.NAMESPACE, first, "--grace-period=0", "--force")      # as when a query takes all of its memory
+        began, before = time.time(), len(failures)
         expect("mlro1, gold, with a new engine after the driver died", True, lambda: connect("mlro1").sql(gold))
-        if cluster.driver()["metadata"]["name"] == first or cluster.server()["status"]["containerStatuses"][0]["restartCount"]:
+        print(f"      it took {time.time() - began:.0f} s", flush=True)
+        if len(failures) > before:
+            print("--- what the threads of the server are doing\n" + hide(cluster.threads(cluster.server())), flush=True)
+        second = cluster.driver()
+        if second is None or second["metadata"]["name"] == first:
+            failures.append("no new driver after the first one died")
+        if cluster.server()["status"]["containerStatuses"][0]["restartCount"]:
             failures.append("the server did not outlive the driver")
         base.run("docker", "stop", PREFIX + "opa")
         expect("analyst1, gold, without OPA", False, lambda: connect("analyst1").sql(gold), because="50[03]")
@@ -312,6 +319,7 @@ def strangers(failures: list[str], expect, analyst: Session) -> None:
     print(f"      the list of the engines: {engines}", flush=True)
     if not engines:
         failures.append("the test found no engine in the list")
+    engine_port = int(re.search(r"serverUri=[\d.]+:(\d+)", " ".join(engines))[1]) if engines else 0
     for path in walk(zookeeper, spaces):
         for what, action in (("add to", lambda p=path: zookeeper.create(f"{p}/stranger", b"x")), ("change", lambda p=path: zookeeper.set(p, b"x"))):
             try:
@@ -329,16 +337,20 @@ def strangers(failures: list[str], expect, analyst: Session) -> None:
                 try:
                     hive.Connection(host=driver["status"]["podIP"], port=port, username=user, password=password or None, auth="CUSTOM" if password else None)
                     outcome.append("open")
+                except ImportError as error:      # the test itself is broken: this is no refusal
+                    outcome.append(f"broken: {error}")
                 except Exception as error:  # noqa: BLE001  (each port refuses in its own way)
-                    outcome.append(type(error).__name__)
+                    outcome.append(f"{type(error).__name__}: {error}"[:200])
 
             thread = threading.Thread(target=attempt, daemon=True)
             thread.start()
             thread.join(15)
-            if outcome == ["open"]:
-                failures.append(f"a stranger opens a session of {user} on the port {port} of the driver")
-            else:
-                print(f"ok   a stranger as {user} on the port {port} of the driver: {outcome[0] if outcome else 'no answer'}", flush=True)
+            answer = outcome[0] if outcome else "no answer"
+            # the port of the engine speaks the language of the test, so it must say that the login is wrong
+            ok = "Error validating the login" in answer if port == engine_port else answer != "open" and not answer.startswith("broken")
+            print(f"{'ok  ' if ok else 'FAIL'} a stranger as {user} on the port {port} of the driver{' (the engine)' if port == engine_port else ''}: {answer}", flush=True)
+            if not ok:
+                failures.append(f"a stranger as {user} on the port {port} of the driver: {answer}")
 
 
 def walk(zookeeper, paths: list[str]) -> list[str]:
