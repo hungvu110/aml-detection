@@ -28,7 +28,6 @@ find /tmp/noscala -name ExecutePython.class -delete
 jar uf /opt/kyuubi/externals/engines/spark/kyuubi-spark-sql-engine_*.jar -C /tmp/noscala org
 # in the jar of the engine itself: the class loader of Spark's own jars does not see the interface of Kyuubi that it implements
 jar uf /opt/kyuubi/externals/engines/spark/kyuubi-spark-sql-engine_*.jar -C /tmp/server io/github/aml/sql/EnvSecret.class
-ln -s "$(ls /opt/kyuubi/externals/engines/spark/kyuubi-spark-sql-engine_*.jar)" /opt/kyuubi/engine.jar
 rm -f /usr/bin/python3* /usr/local/bin/python3*
 rm -rf /src /tmp/server /tmp/engine /tmp/noscala /opt/kyuubi/externals/engines/spark/python
 ls /opt/kyuubi/externals/engines/spark
