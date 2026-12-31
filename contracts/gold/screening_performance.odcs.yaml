@@ -1,0 +1,153 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.screening_performance
+name: gold_screening_performance
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-eval
+    role: producer
+description:
+  purpose: 'UC6: how many of the names planted from the sanctions list the screening of UC2 found. Totals only. GRAIN: one way a name was altered, on one day of screening'
+customProperties:
+- property: catalogs
+  value:
+  - aml_amlgentex
+  - aml_ibm
+- property: kind
+  value: output
+- property: classification
+  value: C6
+# No partition: a few hundred rows.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: screening_performance
+  physicalName: screening_performance
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'The day of the screening'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: perturbation_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'How the planted name was altered, or ALL'
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: list_snapshot_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'The version of the list'
+  - name: thresholds_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The version of reference/screening.yaml'
+  - name: n_true
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Accounts with a planted name'
+  - name: n_match
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Found as a MATCH with the entity that was planted'
+  - name: n_review
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Found only as a REVIEW with that entity'
+  - name: n_missed
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Not found; a hit on another entity with a close name does not count'
+  - name: recall_match
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_match over n_true'
+  - name: recall_any
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'Found as a MATCH or as a REVIEW, over n_true'
+  - name: n_accounts_match
+    logicalType: integer
+    physicalType: bigint
+    required: false
+    description: 'Accounts with a MATCH on anybody; only for ALL'
+  - name: precision_match
+    logicalType: number
+    physicalType: double
+    required: false
+    description: 'n_match over n_accounts_match; only for ALL'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'AMLGENTEX or IBM'
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_true < 0 OR n_match < 0 OR n_review < 0 OR n_missed < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: every_planted_name_is_accounted_for
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_match + n_review + n_missed <> n_true
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: shares_between_0_and_1
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE recall_match < 0 OR recall_match > 1 OR recall_any < 0 OR recall_any > 1 OR precision_match < 0 OR precision_match > 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

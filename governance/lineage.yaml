@@ -68,3 +68,21 @@ jobs:
   sources: [amlgentex, ibm]
   tables:
     aml_<source>.gold.screening_hit: [aml_<source>.silver.account_ext, aml_shared.reference.watchlist_entity]
+- dag: measure                            # of the alerts of UC3 and UC4
+  sources: [amlgentex]
+  tables:
+    aml_<source>.gold.rule_performance:
+    - aml_<source>.gold.alert_raw
+    - aml_<source>.features.account_daily_agg
+    - aml_labels.<source>.txn_label
+    - aml_labels.<source>.account_label_daily
+    aml_<source>.gold.typology_coverage: [aml_<source>.gold.alert_raw, aml_labels.<source>.txn_label, aml_labels.<source>.laundering_pattern]
+    aml_<source>.gold.fp_by_normal_pattern:
+    - aml_<source>.gold.alert_raw
+    - aml_<source>.features.account_daily_agg
+    - aml_labels.<source>.txn_label
+    - aml_labels.<source>.normal_pattern
+- dag: measure                            # of the hits of UC2
+  sources: [amlgentex, ibm]
+  tables:
+    aml_<source>.gold.screening_performance: [aml_<source>.gold.screening_hit, aml_labels.<source>.screening_truth]

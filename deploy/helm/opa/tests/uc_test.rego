@@ -48,6 +48,22 @@ test_svc_detect_writes_its_alerts_and_hits if {
 	not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "screening_hit"))
 }
 
+# UC6: svc-eval reads the labels and writes its totals; it writes neither a label nor anything that UC5 or a detection reads
+test_svc_eval_measures_and_changes_nothing_it_measures if {
+	ask("svc-eval@aml.local", "SELECT", table("aml_labels", "amlgentex", "txn_label"))
+	ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "features", "account_daily_agg"))
+	every name in ["rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance"] {
+		every privilege in ["SELECT", "MODIFY"] {
+			ask("svc-eval@aml.local", privilege, table("aml_amlgentex", "gold", name))
+		}
+	}
+	every name in ["alert_raw", "graph_pattern_hit", "screening_hit"] {
+		not ask("svc-eval@aml.local", "MODIFY", table("aml_amlgentex", "gold", name))
+	}
+	not ask("svc-eval@aml.local", "MODIFY", table("aml_labels", "amlgentex", "txn_label"))
+	not ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "silver", "transaction"))
+}
+
 # UC2: svc-pipeline loads the list and nothing else of the shared catalogue; svc-screen writes its hits and reads no other table of gold
 test_svc_pipeline_writes_the_watchlist_only if {
 	ask("svc-pipeline@aml.local", "MODIFY", table("aml_shared", "reference", "watchlist_entity"))

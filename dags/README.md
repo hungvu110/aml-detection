@@ -10,6 +10,7 @@ Airflow DAGs, read by git-sync from `main` (doc 08 s3.1). Thin: the work is in t
 | `metadata_sync` | Fills DataHub from Unity Catalog, `contracts/`, `governance/` and `dq_result` (`svc-metadata`), daily, no Spark | runs |
 | `detect_rules_amlgentex` | UC3 and UC4: the rules of `reference/rules.yaml` on one month of silver, then the graph patterns of `reference/graph_patterns.yaml` (`gold.graph_pattern_hit`), alerts to `gold.alert_raw` (`svc-detect`); waits for the features of every day of the month | paused until unpaused by hand |
 | `screening` | UC2: the sanctions and PEP list to `aml_shared.reference.watchlist_entity` (`svc-pipeline`), then the customer names of each source against it, hits to `gold.screening_hit` (`svc-screen`) | by hand, whenever there is a new list |
+| `measure` | UC6: the alerts of UC3 and UC4, and the hits of UC2, against the labels: precision, recall and coverage to four tables of totals in `gold` (`svc-eval`) | by hand, after the detection has run again |
 | `spark_smoke` | SparkPi and a Unity Catalog read, by hand | runs |
 | `bronze_ibm_trans_hi_small`, `_hi_large`, `_li_large` | `ibm/trans` landing to `aml_ibm.bronze.trans`, one DAG for each variant: sensor on the manifest of day D, then the Spark job of `ingestion/` | `hi_small` is the first to run; all three are paused until unpaused by hand |
 

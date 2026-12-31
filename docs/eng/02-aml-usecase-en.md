@@ -312,6 +312,15 @@ There is no real investigator in this project. The labels already in the dataset
 
 R3 generates the most alerts while catching almost nothing on its own, so dropping it saves 6,000 alerts a month at the cost of 5 true positives. A real bank can rarely build this table, because it does not know which laundering transactions it missed. A synthetic dataset tells you.
 
+**What runs (1 Jan 2027): the measurement.** The DAG `measure`, by hand, as `svc-eval`: steps 1 and 2 above and the false alerts by normal behaviour, for each month and for the whole range, and the planted names of UC2. The numbers are totals in `gold.rule_performance`, `gold.typology_coverage`, `gold.fp_by_normal_pattern` and `gold.screening_performance`; no account and no transaction is in them. It changes no threshold.
+
+- **Three levels, not two.** ALERT is added to TXN and ACCOUNT: of 100 alerts, how many were worth opening. An alert is right when at least one of its transactions is laundering. It has no recall, because nobody can say how many alerts there should have been.
+- **`base_rate` stands beside each precision:** what somebody who picks transactions or accounts blindly would get right. A rule at 15 percent is good when the base rate is 0.1 percent, and useless when it is 15.
+- **A case is caught** when a rule in use pointed at one of its transactions, whenever that was. `detected_by` gives for each rule how many cases it caught: the typology × rule matrix.
+- **An alert of UC4 counts for one account,** the one the money started from, so at ACCOUNT level a cycle of four accounts finds at most one. TXN and the cases show the rest.
+- **UC2:** a planted name is found when the hit is on the entity that was planted. Precision on AMLGentex says little: its other names were made so that they are not close to the list.
+- **Not yet:** the backtest of thresholds (step 3) and the ranking model (step 4). Whoever chooses a threshold after reading these numbers has used the labels, so the backtest needs days that were never looked at (the 8-week holdout of document 07).
+
 ## Dataset catalogue
 
 Three sources cover all six use cases: one generator as the main track (AMLGentex), one large labelled set as a benchmark (IBM HI-Large), and one public list for UC2 (OpenSanctions).

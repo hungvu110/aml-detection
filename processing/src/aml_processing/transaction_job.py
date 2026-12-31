@@ -146,7 +146,7 @@ def _contract_name(table: str, source: str) -> str:
 def _gate_and_write(spark, outputs, source, business_date, day, run_id, source_rows, names, read, write, record, log, started) -> int:
     log.section("4/6 quality gate")
     checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    parents = {"account": read(names["account"])}
+    parents = {"account": read(names["account"])} if "account" in names else {}      # a table of totals has no account to look up
     graded = []
     for table, contract, built in outputs:
         results = quality.run_checks(built, contract_rules.checks_of(contract), source_rows=source_rows, parents=parents)

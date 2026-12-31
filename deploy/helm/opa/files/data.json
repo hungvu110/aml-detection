@@ -461,6 +461,53 @@
   },
   {
    "users": [
+    "service-account-svc-eval"
+   ],
+   "catalogs": [
+    "aml_labels"
+   ],
+   "schema": "*",
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "users": [
+    "service-account-svc-eval"
+   ],
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "features",
+   "tables": [
+    "account_daily_agg"
+   ],
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "users": [
+    "service-account-svc-eval"
+   ],
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
+   "schema": "gold",
+   "tables": [
+    "fp_by_normal_pattern",
+    "rule_performance",
+    "screening_performance",
+    "typology_coverage"
+   ],
+   "privileges": [
+    "MODIFY"
+   ]
+  },
+  {
+   "users": [
     "service-account-svc-mlops"
    ],
    "catalogs": [

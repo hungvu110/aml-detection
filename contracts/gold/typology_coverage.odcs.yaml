@@ -1,0 +1,128 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.typology_coverage
+name: gold_typology_coverage
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-eval
+    role: producer
+description:
+  purpose: 'UC6: how many laundering cases of each kind the rules in use caught, and which rule caught how many. Totals only. GRAIN: one typology in one period'
+customProperties:
+- property: catalogs          # aml_ibm joins with the rules of IBM
+  value:
+  - aml_amlgentex
+- property: kind
+  value: output
+- property: classification
+  value: C6
+# No partition: a few hundred rows.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: typology_coverage
+  physicalName: typology_coverage
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: period_start
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'First day of the measured period: a month, or the whole range that was measured'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: period_end
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'Last day of the measured period'
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: typology
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The kind of laundering case of aml_labels.laundering_pattern, or ALL'
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: n_true
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Cases that began in the period'
+  - name: n_detected
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Cases of which a rule in use pointed at one transaction or more, whenever that was'
+  - name: recall
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_detected over n_true'
+  - name: detected_by
+    logicalType: object
+    physicalType: map<string,bigint>
+    required: true
+    description: 'For each rule how many of the cases it caught; empty when nobody did'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'AMLGENTEX or IBM'
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_true < 0 OR n_detected < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: found_not_more_than_there_is
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_detected > n_true
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: shares_between_0_and_1
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE recall < 0 OR recall > 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
