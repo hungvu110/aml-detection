@@ -12,7 +12,7 @@ RUN <<'BUILD'
 set -eu
 scalac() { java -cp "/opt/spark/jars/*" scala.tools.nsc.Main "$@"; }
 mkdir -p /tmp/server /tmp/engine /opt/aml-sql
-scalac -d /tmp/server -classpath "$(ls /opt/kyuubi/jars/*.jar | tr '\n' ':')" /src/Seal.scala /src/EnvSecret.scala /src/KeycloakSignIn.scala /src/SessionGate.scala
+scalac -d /tmp/server -classpath "$(ls /opt/kyuubi/jars/*.jar | tr '\n' ':')" /src/Seal.scala /src/EngineList.scala /src/EnvSecret.scala /src/KeycloakSignIn.scala /src/SessionGate.scala
 jar cf /opt/kyuubi/jars/aml-sql-server.jar -C /tmp/server .
 scalac -d /tmp/engine -classpath "$(ls /opt/spark/jars/*.jar | tr '\n' ':')/tmp/server" /src/ReadOnlyGuard.scala /src/AmlUcToken.scala /src/PersonCatalog.scala
 mkdir -p /tmp/engine/io/github/aml/sql && cp /tmp/server/io/github/aml/sql/Seal*.class /tmp/engine/io/github/aml/sql/

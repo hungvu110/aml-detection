@@ -27,7 +27,7 @@ minio:
 internalSecretName: sql-engine-internal
 
 # The server is always there. The engine is two pods, a driver and an executor, that the server starts with the first connection and that go away when nobody has
-# been connected for `idle`. Each of them asks for its memory plus 384 MiB, so 2.8 GiB together with the sizes below.
+# been connected for `idle`. The driver asks for its memory plus 512 MiB, the executor for its memory plus 640 MiB: 3.1 GiB together with the sizes below.
 engine:
   idle: PT15M
   driverMemory: 1g

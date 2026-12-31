@@ -320,8 +320,10 @@ def strangers(failures: list[str], expect, analyst: Session) -> None:
     if not engines:
         failures.append("the test found no engine in the list")
     engine_port = int(re.search(r"serverUri=[\d.]+:(\d+)", " ".join(engines))[1]) if engines else 0
-    for path in walk(zookeeper, spaces):
-        for what, action in (("add to", lambda p=path: zookeeper.create(f"{p}/stranger", b"x")), ("change", lambda p=path: zookeeper.set(p, b"x"))):
+    if not any("_lock" in space for space in spaces):
+        failures.append("the test found no lock of the engines")
+    for path in ["/", *walk(zookeeper, spaces)]:
+        for what, action in (("add to", lambda p=path: zookeeper.create(f"{p.rstrip('/')}/stranger", b"x")), ("change", lambda p=path: zookeeper.set(p, b"x"))):
             try:
                 action()
                 failures.append(f"a stranger can {what} {path}")
@@ -346,11 +348,13 @@ def strangers(failures: list[str], expect, analyst: Session) -> None:
             thread.start()
             thread.join(15)
             answer = outcome[0] if outcome else "no answer"
-            # the port of the engine speaks the language of the test, so it must say that the login is wrong
-            ok = "Error validating the login" in answer if port == engine_port else answer != "open" and not answer.startswith("broken")
+            ok = answer != "open" and not answer.startswith("broken")
             print(f"{'ok  ' if ok else 'FAIL'} a stranger as {user} on the port {port} of the driver{' (the engine)' if port == engine_port else ''}: {answer}", flush=True)
             if not ok:
                 failures.append(f"a stranger as {user} on the port {port} of the driver: {answer}")
+    # the engine only closes the connection; it must do so because of the token, not because the test speaks another language
+    if "Invalid engine access token" not in cluster.kubectl("logs", "-n", cluster.NAMESPACE, driver["metadata"]["name"]):
+        failures.append("the engine did not say that the token of the stranger is wrong")
 
 
 def walk(zookeeper, paths: list[str]) -> list[str]:
