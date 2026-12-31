@@ -575,6 +575,20 @@ USING DELTA
 PARTITIONED BY (business_date)
 COMMENT 'Graph features over a 7-day window. GRAIN: one account on one day';
 
+CREATE TABLE IF NOT EXISTS aml_amlgentex.features.account_profile (
+    account_key                        STRING                NOT NULL COMMENT 'The 1-1 join key',
+    age                                INT                   NOT NULL COMMENT 'Customer age, in years',
+    salary                             DECIMAL(18,4)         NOT NULL COMMENT 'Declared income, a month',
+    init_balance                       DECIMAL(18,4)         NOT NULL COMMENT 'Opening balance',
+    source_system                      STRING                NOT NULL COMMENT 'AMLGENTEX or IBM',
+    run_id                             STRING                NOT NULL COMMENT 'Id of the Airflow run that wrote this row',
+    loaded_at                          TIMESTAMP             NOT NULL COMMENT 'When the row was written',
+    schema_version                     STRING                NOT NULL COMMENT 'Version of the table definition in code',
+    CONSTRAINT pk_account_profile PRIMARY KEY (account_key)
+)
+USING DELTA
+COMMENT 'EXTENSION TABLE, AMLGentex only. What the customer declared, without the name, for UC1. GRAIN: one account (1-1 with account)';
+
 CREATE TABLE IF NOT EXISTS aml_amlgentex.features.account_profile_daily_ext (
     account_key                        STRING                NOT NULL COMMENT 'Account',
     business_date                      DATE                  NOT NULL COMMENT 'The day the feature is cut off',
@@ -654,7 +668,6 @@ CREATE TABLE IF NOT EXISTS aml_amlgentex.gold.customer_risk_daily (
     CONSTRAINT pk_customer_risk_daily PRIMARY KEY (account_key, business_date)
 )
 USING DELTA
-PARTITIONED BY (business_date)
 COMMENT 'UC1, AMLGentex only. Risk tier of the customer plus the component scores that explain it. GRAIN: one account on one day';
 
 CREATE TABLE IF NOT EXISTS aml_${src}.gold.screening_hit (

@@ -72,9 +72,12 @@ def test_a_day_without_tiers_stops_the_job_instead_of_finding_nobody_of_high_ris
 
 
 def test_the_very_first_day_has_no_tier_before_it(spark):
+    """The history begins where silver begins, not where the tiers do: a month before that was never scored is a hole."""
     names = J.tables("amlgentex")
-    code, _, _, _ = run_job(spark, "2025-02", {**tables(spark), names["customer_risk_daily"]: tiers(spark, first=FEB)})
-    assert code == 0
+    given = {**tables(spark), names["customer_risk_daily"]: tiers(spark, first=FEB)}
+    assert run_job(spark, "2025-02", given)[0] == 1                   # there is a transaction of January
+    begins = spark.createDataFrame([("t2", FEB, "a", "b", Decimal(1500))], TRANSACTION)
+    assert run_job(spark, "2025-02", {**given, names["transaction"]: begins})[0] == 0
 
 
 def test_a_month_without_an_alert_writes_an_empty_answer_and_passes(spark):

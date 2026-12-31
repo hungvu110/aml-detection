@@ -83,11 +83,14 @@ def run_jobs(spark) -> None:
         return lambda df, table, day: write(df, local(table), day)
 
     def risk(source: str) -> int:
-        """It refuses a period without a customer or without an edge."""
+        """It refuses a period without a customer, or a day without a transaction."""
         spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_profile')} (account_key) VALUES ('a')")
-        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.account_edge_daily')} (business_date, src_account_key, dst_account_key) VALUES (DATE'{DAY}', 'a', 'b')")
         month = DAY[:7]
-        return risk_job.run(spark, source, month, RUN, write=day_writer(risk_job.replace_scores(*rules_job.period(month))), **common)
+        first, last = rules_job.period(month)
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.account_edge_daily')} (business_date, src_account_key, dst_account_key) "
+                  f"SELECT explode(sequence(DATE'{first}', DATE'{last}')), 'a', 'b'")
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) SELECT explode(sequence(DATE'{first}', DATE'{last}'))")
+        return risk_job.run(spark, source, month, RUN, write=day_writer(risk_job.replace_scores(first, last)), **common)
 
     def rules(source: str) -> int:
         spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction

@@ -2,7 +2,7 @@
 
     score_customers.py <source> <YYYY-MM or YYYY-MM-DD> --run-id <id>
 
-Reads `features.account_profile` and the silver `account_edge_daily`, scores with reference/risk_scorecard.yaml, opens the quality gate, and replaces the
+Reads `features.account_profile` and the silver `account_edge_daily` (and in `transaction` whether it is complete), scores with reference/risk_scorecard.yaml, opens the quality gate, and replaces the
 days of the period. It runs before the rules of the same month: R5 needs the tiers. Runs as svc-detect, which can read neither a label nor a name
 (doc 06 s4.2), so the results of the gate are in the log of the job only, as for the rules.
 """
@@ -26,8 +26,21 @@ CONTRACT = "gold/customer_risk_daily.odcs.yaml"
 def tables(source: str) -> dict[str, str]:
     if source != S.AMLGENTEX:      # IBM declares neither an age nor an income (doc 02)
         raise SystemExit(f"there is no scorecard for the source {source!r}")
-    return {"account_profile": f"aml_{source}.features.account_profile", "account_edge_daily": f"aml_{source}.silver.account_edge_daily",
+    return {"account_profile": f"aml_{source}.features.account_profile", "transaction": f"aml_{source}.silver.transaction",
+            "account_edge_daily": f"aml_{source}.silver.account_edge_daily",
             "account": f"aml_{source}.silver.account", "customer_risk_daily": f"aml_{source}.gold.customer_risk_daily"}
+
+
+def days_not_loaded(transaction, edge_daily, start: date, last: date) -> list[date]:
+    """The days from `start` to `last` whose transfers are missing, from the first day of silver on: they would lower the scores and say nothing. A day must have
+    a transaction, and an edge when one of its transactions is between two accounts (31 December 2025 has none)."""
+    begins = transaction.agg(F.min("business_date")).first()[0]
+    begin, inside = max(start, begins or start), F.col("business_date").between(F.lit(start), F.lit(last))
+    between = F.coalesce(F.col("from_account_key") != F.col("to_account_key"), F.lit(False))
+    has_transfer = dict(transaction.where(inside).groupBy("business_date").agg(F.max(between)).collect())
+    has_edge = {row[0] for row in edge_daily.where(inside).select("business_date").distinct().collect()}
+    days = [begin + timedelta(days=n) for n in range((last - begin).days + 1)]
+    return [day for day in days if day not in has_transfer or (has_transfer[day] and day not in has_edge)]
 
 
 def replace_scores(first: date, last: date):
@@ -51,14 +64,16 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     log.info("the scoring of the customers started", source=source, first_day=first, last_day=last, run_id=run_id, scorecard=card.version)
     log.section("2/6 read the profiles and the transfers")
     profile = read(names["account_profile"]).persist()
-    edges = read(names["account_edge_daily"]).where(F.col("business_date").between(F.lit(start), F.lit(last))).persist()
+    edge_daily = read(names["account_edge_daily"])
+    edges = edge_daily.where(F.col("business_date").between(F.lit(start), F.lit(last))).persist()
     try:
         customers, days = profile.count(), (last - first).days + 1
-        moved = edges.where(F.col("business_date") >= F.lit(first)).select("business_date").distinct().count()
-        log.info("read", customers=customers, days=days, days_with_transfers=moved, windows_reach_back_to=start)
-        if not customers or not moved:
+        without = days_not_loaded(read(names["transaction"]), edge_daily, start, last)
+        log.info("read", customers=customers, days=days, windows_reach_back_to=start)
+        if not customers or without:
             log.section("result: failed, nothing written")
-            log.error("no customer, or no transfer in the period: a table is not loaded, and everybody would look harmless")
+            log.error("no customer, or days whose transfers are not loaded: customers would look harmless", customers=customers, days=len(without),
+                      first_missing=without[0] if without else None)
             return 1
         log.section("3/6 score the customers")
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
