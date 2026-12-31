@@ -1498,7 +1498,7 @@
     "position": 4,
     "nullable": false,
     "type_json": "{\"name\": \"level\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "ALERT (one alert, right when one of its transactions is laundering), TXN (one transaction, counted once) or ACCOUNT (one account, right when it laundered in the period)"
+    "comment": "ALERT (one alert, right when one of its transactions is laundering), TXN (one transaction, counted once, in the period of its own day) or ACCOUNT (the account of an alert, right when it laundered in the same period; in a month, an alert of the first days can look wrong because the laundering was in the month before)"
    },
    {
     "name": "n_alerts",
@@ -1552,7 +1552,7 @@
     "position": 10,
     "nullable": true,
     "type_json": "{\"name\": \"precision\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
-    "comment": "tp over (tp + fp); NULL when the rule was silent"
+    "comment": "tp over (tp + fp); NULL when the rule pointed at nothing of the period"
    },
    {
     "name": "recall",
@@ -1579,7 +1579,7 @@
     "position": 13,
     "nullable": true,
     "type_json": "{\"name\": \"unique_tp\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
-    "comment": "What was right and no other rule in use found; near 0, the rule may be retired. NULL for ALERT and for ALL"
+    "comment": "What was right and no other rule version in use found; near 0, the rule may be retired. NULL for ALERT and for ALL"
    },
    {
     "name": "source_system",

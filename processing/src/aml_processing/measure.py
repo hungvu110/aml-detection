@@ -13,7 +13,7 @@ A version on trial (SHADOW) is measured like the others, and is left out of `ALL
 """
 from datetime import date, timedelta
 
-from pyspark.sql import Column, DataFrame, functions as F
+from pyspark.sql import Column, DataFrame, Window, functions as F
 
 ALL, NONE = "ALL", "NONE"
 RULE, PERIOD = ["rule_id", "rule_version"], ["period_start", "period_end"]
@@ -49,6 +49,11 @@ def evidence(alerts: DataFrame, labels: DataFrame) -> DataFrame:
     return one.join(known, "txn_id", "left")
 
 
+def days_without_accounts(labels: DataFrame, bad_days: DataFrame) -> int:
+    """Days with laundering for which account_label_daily has nobody: that day was not built."""
+    return labels.where("is_sar").select("business_date").distinct().join(bad_days.where("is_sar_day"), "business_date", "left_anti").count()
+
+
 def without_label(found: DataFrame) -> int:
     return found.where(F.col("is_sar").isNull()).count()
 
@@ -65,39 +70,44 @@ def _judged(alerts: DataFrame, found: DataFrame) -> DataFrame:
 
 
 def _graded(flagged: DataFrame) -> DataFrame:
-    """tp, fp and unique_tp of each rule and period. `flagged`: what a rule pointed at in a period (`item`), and whether it was right."""
-    flagged = flagged.select(*RULE, "is_shadow", *PERIOD, "item", "is_right").distinct()
-    others = flagged.where(~F.col("is_shadow") & (F.col("rule_id") != ALL)).groupBy(*PERIOD, "item").agg(F.collect_set("rule_id").alias("rules"))
-    alone = F.size(F.array_except(F.coalesce("rules", F.array().cast("array<string>")), F.array("rule_id"))) == 0
-    return flagged.join(others, [*PERIOD, "item"], "left").groupBy(*RULE, *PERIOD).agg(
+    """tp, fp and unique_tp of each rule, period and level. `flagged`: what a rule pointed at in a period (`item`), and whether it was right."""
+    version, place = F.concat_ws(" ", *RULE), Window.partitionBy("level", *PERIOD, "item")
+    in_use = ~F.col("is_shadow") & (F.col("rule_id") != ALL)
+    found = flagged.distinct().withColumn("versions", F.collect_set(F.when(in_use, version)).over(place))
+    alone = F.size(F.array_except("versions", F.array(version))) == 0
+    return found.groupBy(*RULE, *PERIOD, "level").agg(
         _count(F.col("is_right")).alias("tp"), _count(~F.col("is_right")).alias("fp"), _count(F.col("is_right") & alone).alias("unique_tp"))
 
 
 def rule_performance(alerts: DataFrame, found: DataFrame, labels: DataFrame, bad_days: DataFrame, active: DataFrame, spans: DataFrame) -> DataFrame:
-    """One row for each rule version, period and level, and for ALL of them together. `bad_days` is account_label_daily, `active` account_daily_agg."""
+    """One row for each rule version, period and level, and for ALL of them together. `bad_days` is account_label_daily, `active` account_daily_agg. The alerts
+    may go beyond the periods, and should: an alert of February can point at a transaction of January.
+
+    The three levels go through one plan, side by side. One plan for each level made Spark run out of memory while planning, as in UC4."""
+    def pointed_at(df: DataFrame, level: str, item: str, is_right: Column) -> DataFrame:
+        return df.select(*RULE, "is_shadow", *PERIOD, F.lit(level).alias("level"), F.col(item).alias("item"), is_right.alias("is_right"))
+
     judged = _and_the_whole(_judged(alerts, found))
-    by_alert = _in(judged, spans, "business_date").withColumn("item", F.col("alert_id"))
+    dated = _in(judged, spans, "business_date")
     bad = _in(bad_days.where("is_sar_day").select("account_key", "business_date"), spans, "business_date").select(*PERIOD, "account_key").distinct()
-    by_account = by_alert.drop("is_right", "item").join(bad.withColumn("is_right", F.lit(True)), [*PERIOD, "account_key"], "left").withColumn(
-        "is_right", F.coalesce("is_right", F.lit(False))).withColumn("item", F.col("account_key"))
-    by_txn = _in(_and_the_whole(found), spans, "txn_date").withColumn("item", F.col("txn_id")).withColumn("is_right", F.col("is_sar"))
+    by_account = dated.drop("is_right").join(bad.withColumn("laundered", F.lit(True)), [*PERIOD, "account_key"], "left")
+    flagged = (pointed_at(dated, "ALERT", "alert_id", F.col("is_right"))
+               .unionByName(pointed_at(_in(_and_the_whole(found), spans, "txn_date"), "TXN", "txn_id", F.col("is_sar")))
+               .unionByName(pointed_at(by_account, "ACCOUNT", "account_key", F.coalesce("laundered", F.lit(False)))))
 
     none = F.lit(None).cast("bigint")
-    truth = {
-        "ALERT": spans.select(*PERIOD, none.alias("n_true"), none.alias("n_population")),
-        "TXN": _in(labels, spans, "business_date").groupBy(*PERIOD).agg(_count(F.col("is_sar")).alias("n_true"), F.count("*").alias("n_population")),
-        "ACCOUNT": _in(active.select("account_key", "business_date"), spans, "business_date").groupBy(*PERIOD).agg(F.countDistinct("account_key").alias("n_population"))
-                   .join(bad.groupBy(*PERIOD).agg(F.count("*").alias("n_true")), PERIOD, "left").select(*PERIOD, F.coalesce("n_true", F.lit(0)).alias("n_true"), "n_population"),
-    }
+    of_txns = _in(labels, spans, "business_date").groupBy(*PERIOD).agg(_count(F.col("is_sar")).alias("n_true"), F.count("*").alias("n_population"))
+    of_accounts = (_in(active.select("account_key", "business_date"), spans, "business_date").groupBy(*PERIOD).agg(F.countDistinct("account_key").alias("n_population"))
+                   .join(bad.groupBy(*PERIOD).agg(F.count("*").alias("n_bad")), PERIOD, "left").select(*PERIOD, F.coalesce("n_bad", F.lit(0)).alias("n_true"), "n_population"))
+    truth = (spans.select(*PERIOD, none.alias("n_true"), none.alias("n_population"), F.lit("ALERT").alias("level"))
+             .unionByName(of_txns.withColumn("level", F.lit("TXN"))).unionByName(of_accounts.withColumn("level", F.lit("ACCOUNT"))))
+
     # a rule that was silent in a month has a row with zeros: a row that is not there would look like a month that was not measured
-    every = judged.select(*RULE).distinct().crossJoin(F.broadcast(spans))
-    raised = by_alert.groupBy(*RULE, *PERIOD).agg(F.count("*").alias("n_alerts"))
-    result = None
-    for level, flagged in (("ALERT", by_alert), ("TXN", by_txn), ("ACCOUNT", by_account)):
-        rows = (every.join(raised, [*RULE, *PERIOD], "left").join(_graded(flagged), [*RULE, *PERIOD], "left").fillna(0, ["n_alerts", "tp", "fp", "unique_tp"])
-                .join(truth[level], PERIOD, "left").withColumn("level", F.lit(level)))
-        result = rows if result is None else result.unionByName(rows)
-    return (result.withColumn("unique_tp", F.when((F.col("level") != "ALERT") & (F.col("rule_id") != ALL), F.col("unique_tp")))
+    every = judged.select(*RULE).distinct().crossJoin(F.broadcast(spans)).withColumn("level", F.explode(F.array(*map(F.lit, ("ALERT", "TXN", "ACCOUNT")))))
+    raised = dated.groupBy(*RULE, *PERIOD).agg(F.count("*").alias("n_alerts"))
+    rows = (every.join(raised, [*RULE, *PERIOD], "left").join(_graded(flagged), [*RULE, *PERIOD, "level"], "left").fillna(0, ["n_alerts", "tp", "fp", "unique_tp"])
+            .join(F.broadcast(truth), [*PERIOD, "level"], "left"))
+    return (rows.withColumn("unique_tp", F.when((F.col("level") != "ALERT") & (F.col("rule_id") != ALL), F.col("unique_tp")))
             .withColumn("precision", _share(F.col("tp"), F.col("tp") + F.col("fp"))).withColumn("recall", _share(F.col("tp"), F.col("n_true")))
             .withColumn("base_rate", _share(F.col("n_true"), F.col("n_population"))))
 

@@ -75,24 +75,30 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
     log.section("1/6 job")
     log.info("the measurement of the rules started", source=source, first_day=first, last_day=last, run_id=run_id)
     log.section("2/6 read the alerts and the labels")
-    alerts, labels = read(names["alert_raw"]).where(in_range).persist(), read(names["txn_label"])
+    # with the alerts after the range: they can point at transactions and cases inside it, and a month must not get other numbers when it is measured alone
+    alerts, labels = read(names["alert_raw"]).where(F.col("business_date") >= F.lit(first)).persist(), read(names["txn_label"])
     found = M.evidence(alerts, labels).persist()
     frames = [alerts, found]
     try:
-        n_alerts, unlabelled = alerts.count(), M.without_label(found)
-        log.info("alerts of the period", alerts=n_alerts, transactions=found.select("txn_id").distinct().count())
+        n_alerts, unlabelled = alerts.where(in_range).count(), M.without_label(found)
+        log.info("alerts of the period", alerts=n_alerts, alerts_after_it=alerts.count() - n_alerts, transactions=found.select("txn_id").distinct().count())
         if not n_alerts:
             return _nothing(log, "no alert in the period: the rules did not run, and zeros everywhere would look like bad rules")
         if unlabelled:
             return _nothing(log, f"{unlabelled} transactions of the alerts have no label: a wrong alert and an unknown one would look the same")
-        if labels.where(in_range).limit(1).count() == 0:
-            return _nothing(log, "no label in the period")
+        labels, bad_days, active = (read(names[name]).where(in_range) for name in ("txn_label", "account_label_daily", "account_daily_agg"))
+        cases, normal = read(names["laundering_pattern"]), read(names["normal_pattern"])
+        for name, frame in (("txn_label", labels), ("account_daily_agg", active), ("laundering_pattern", cases), ("normal_pattern", normal)):
+            if not frame.limit(1).count():
+                return _nothing(log, f"{names[name]} has nothing for the period: the numbers would be zeros that nobody measured")
+        if missing := M.days_without_accounts(labels, bad_days):
+            return _nothing(log, f"{missing} days with laundering are not in {names['account_label_daily']}: every account of those days would look innocent")
         log.section("3/6 compare")
-        spans, labels, active = M.periods(spark, first, last), labels.where(in_range), read(names["account_daily_agg"]).where(in_range)
+        spans = M.periods(spark, first, last)
         results = {
-            "rule_performance": M.rule_performance(alerts, found, labels, read(names["account_label_daily"]).where(in_range), active, spans),
-            "typology_coverage": M.typology_coverage(found, read(names["laundering_pattern"]), spans),
-            "fp_by_normal_pattern": M.fp_by_normal_pattern(alerts, found, read(names["normal_pattern"]), active, spans),
+            "rule_performance": M.rule_performance(alerts, found, labels, bad_days, active, spans),
+            "typology_coverage": M.typology_coverage(found, cases, spans),
+            "fp_by_normal_pattern": M.fp_by_normal_pattern(alerts, found, normal, active, spans),
         }
         outputs = [(names[name], *_built(name, frame, source, run_id)) for name, frame in results.items()]
         frames += [built for *_, built in outputs]

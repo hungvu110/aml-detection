@@ -115,13 +115,13 @@
    "precision": {"aml_labels.amlgentex.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
    "recall": {"aml_labels.amlgentex.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
    "base_rate": {"aml_amlgentex.features.account_daily_agg.account_key": ["AGGREGATION", "CONDITIONAL"], "aml_labels.amlgentex.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
-   "unique_tp": {"aml_amlgentex.gold.alert_raw.rule_id": ["AGGREGATION", "CONDITIONAL"], "aml_labels.amlgentex.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "unique_tp": {"aml_amlgentex.gold.alert_raw.account_key": ["CONDITIONAL", "WINDOW"], "aml_amlgentex.gold.alert_raw.alert_id": ["CONDITIONAL", "WINDOW"], "aml_amlgentex.gold.alert_raw.is_shadow": ["CONDITIONAL"], "aml_amlgentex.gold.alert_raw.rule_id": ["AGGREGATION", "CONDITIONAL"], "aml_amlgentex.gold.alert_raw.rule_version": ["AGGREGATION", "CONDITIONAL"], "aml_amlgentex.gold.alert_raw.txn_ids": ["CONDITIONAL", "WINDOW"], "aml_labels.amlgentex.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
    "source_system": {},
    "run_id": {},
    "loaded_at": {},
    "schema_version": {}
   },
-  "rows": {"aml_amlgentex.features.account_daily_agg.business_date": ["FILTER", "JOIN"], "aml_amlgentex.gold.alert_raw.account_key": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.alert_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.business_date": ["FILTER", "JOIN"], "aml_amlgentex.gold.alert_raw.is_shadow": ["FILTER"], "aml_amlgentex.gold.alert_raw.rule_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.rule_version": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.txn_ids": ["GROUP_BY", "JOIN"], "aml_labels.amlgentex.account_label_daily.account_key": ["JOIN"], "aml_labels.amlgentex.account_label_daily.business_date": ["FILTER", "JOIN"], "aml_labels.amlgentex.account_label_daily.is_sar_day": ["FILTER"], "aml_labels.amlgentex.txn_label.business_date": ["FILTER", "JOIN"], "aml_labels.amlgentex.txn_label.txn_id": ["JOIN"]}
+  "rows": {"aml_amlgentex.features.account_daily_agg.business_date": ["FILTER", "JOIN"], "aml_amlgentex.gold.alert_raw.account_key": ["JOIN"], "aml_amlgentex.gold.alert_raw.alert_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.business_date": ["FILTER", "JOIN"], "aml_amlgentex.gold.alert_raw.is_shadow": ["FILTER"], "aml_amlgentex.gold.alert_raw.rule_id": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.rule_version": ["GROUP_BY", "JOIN"], "aml_amlgentex.gold.alert_raw.txn_ids": ["JOIN"], "aml_labels.amlgentex.account_label_daily.account_key": ["JOIN"], "aml_labels.amlgentex.account_label_daily.business_date": ["FILTER", "JOIN"], "aml_labels.amlgentex.account_label_daily.is_sar_day": ["FILTER"], "aml_labels.amlgentex.txn_label.business_date": ["FILTER", "JOIN"], "aml_labels.amlgentex.txn_label.txn_id": ["JOIN"]}
  },
  "aml_amlgentex.gold.screening_hit": {
   "inputs": ["aml_amlgentex.silver.account_ext", "aml_shared.reference.watchlist_entity"],
