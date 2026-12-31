@@ -20,6 +20,7 @@ mkdir -p "$KYUUBI_CONF_DIR" /tmp/kyuubi-work
   echo "kyuubi.ha.zookeeper.auth.digest kyuubi:${AML_ZK_PASSWORD}"
   echo "kyuubi.session.engine.idle.timeout ${AML_ENGINE_IDLE:-PT15M}"
   echo "kyuubi.kubernetes.namespace ${AML_NAMESPACE}"
+  echo "kyuubi.session.engine.spark.main.resource local://$(ls /opt/kyuubi/externals/engines/spark/kyuubi-spark-sql-engine_*.jar)"
   echo "spark.master k8s://https://${KUBERNETES_SERVICE_HOST:?}:${KUBERNETES_SERVICE_PORT:?}"
   echo "spark.kubernetes.namespace ${AML_NAMESPACE}"
   echo "spark.kubernetes.container.image ${AML_ENGINE_IMAGE}"
