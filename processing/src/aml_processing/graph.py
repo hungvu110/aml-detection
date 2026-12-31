@@ -7,8 +7,8 @@ SCATTER_GATHER  one account pays several others, and at least `min_middlemen` of
 Both follow the order of time: an account can only pass on what it already received. Where a source knows the day and not the hour, two transfers of one day
 can be in either order. A pattern belongs to the day of its last transfer, and all of it lies within `window_days`.
 
-The amounts are not a condition, they are in the evidence. Document 02 wants them to fall along a cycle; on AMLGentex that leaves 22 of the 99 cycles, while
-the 99 are already ten times what chance gives. The thresholds are in reference/graph_patterns.yaml, with the measurements.
+The amounts are in the evidence, and no condition unless a version of CYCLE says so with `min_returned_share`: what comes back is at least that share of what was
+sent, and not more than it. Document 02 wants the amounts to fall along a cycle; on AMLGentex that leaves 22 of the 99 cycles. The thresholds are in reference/graph_patterns.yaml, with the measurements.
 
 A circle that closes again on a later day is another hit, because new money came back. On AMLGentex the 99 hits are 98 circles.
 
@@ -58,6 +58,9 @@ def cycles(edges: DataFrame, first: date, last: date, params: dict) -> DataFrame
                          F.greatest("since", "to_first").alias("since"), F.when(on, F.col("to")).alias("at"),
                          F.coalesce("business_date", F.when(back, F.col("to_day"))).alias("business_date")))
     closed = paths.where(F.col("business_date").between(F.lit(first), F.lit(last)))
+    if "min_returned_share" in params:
+        returned = F.element_at("legs", -1)["amount"] / F.element_at("legs", 1)["amount"]
+        closed = closed.where(returned.between(params["min_returned_share"], 1))
     return _one_for_each_circle(closed.select("account_key", F.col("account_key").alias("end_key"), "account_keys", "legs", "first_day", "business_date"))
 
 
@@ -97,15 +100,23 @@ PATTERNS: dict[str, tuple[Callable, frozenset]] = {
     "SCATTER_GATHER": (scatter_gathers, frozenset({"window_days", "min_middlemen"})),
 }
 
+OPTIONAL = {"CYCLE": frozenset({"min_returned_share"})}
+
+
+def check_limits(name: str, params: dict) -> None:
+    if not LEAST_ACCOUNTS <= params.get("max_accounts", LEAST_ACCOUNTS) <= MOST_ACCOUNTS:
+        raise RuleError(f"{name}: max_accounts must be from {LEAST_ACCOUNTS} to {MOST_ACCOUNTS}")
+    if params.get("min_middlemen", LEAST_MIDDLEMEN) < LEAST_MIDDLEMEN:
+        raise RuleError(f"{name}: min_middlemen must be at least {LEAST_MIDDLEMEN}")
+    if params.get("min_returned_share", 1) > 1:
+        raise RuleError(f"{name}: min_returned_share is a share, at most 1")
+
 
 def load_patterns(source_system: str, path: str | None = None) -> list[Rule]:
     """The versions of the source, as strict as the rules of UC3."""
-    patterns = load_rules(source_system, path or os.path.join(reference_dir(), "graph_patterns.yaml"), known=PATTERNS)
+    patterns = load_rules(source_system, path or os.path.join(reference_dir(), "graph_patterns.yaml"), known=PATTERNS, optional=OPTIONAL)
     for pattern in patterns:
-        if not LEAST_ACCOUNTS <= pattern.params.get("max_accounts", LEAST_ACCOUNTS) <= MOST_ACCOUNTS:
-            raise RuleError(f"{pattern.rule_id} version {pattern.version}: max_accounts must be from {LEAST_ACCOUNTS} to {MOST_ACCOUNTS}")
-        if pattern.params.get("min_middlemen", LEAST_MIDDLEMEN) < LEAST_MIDDLEMEN:
-            raise RuleError(f"{pattern.rule_id} version {pattern.version}: min_middlemen must be at least {LEAST_MIDDLEMEN}")
+        check_limits(f"{pattern.rule_id} version {pattern.version}", pattern.params)
     return patterns
 
 

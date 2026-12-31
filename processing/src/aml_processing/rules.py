@@ -108,22 +108,28 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
 }
 
 
-def load_rules(source_system: str, path: str | None = None, known: dict[str, tuple[Callable, frozenset]] = RULES) -> list[Rule]:
+def check_params(name: str, rule_id: str, params: dict, known: dict[str, tuple[Callable, frozenset]], optional: dict[str, frozenset]) -> None:
+    """The parameters that the rule needs, and no other than those it may have."""
+    if rule_id not in known:
+        raise RuleError(f"{name}: no such rule, known: {sorted(known)}")
+    needed, may = known[rule_id][1], optional.get(rule_id, frozenset())
+    if not needed <= set(params) <= needed | may:
+        raise RuleError(f"{name}: its parameters must be {sorted(needed)}" + (f", and may be {sorted(may)}" if may else ""))
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) and v > 0 for v in params.values()) or any(params[p] != int(params[p]) for p in WHOLE & set(params)):
+        raise RuleError(f"{name}: every parameter is a number above 0, and a whole one where it counts days, accounts or counterparties")
+
+
+def load_rules(source_system: str, path: str | None = None, known: dict[str, tuple[Callable, frozenset]] = RULES,
+               optional: dict[str, frozenset] | None = None) -> list[Rule]:
     """The versions of the source. Anything that is not understood is an error: a rule that silently does not run is worse than none. `known` is what the
-    file may name; the patterns of UC4 have their own."""
+    file may name, `optional` the parameters that a version may leave out; the patterns of UC4 have their own."""
     with open(path or os.path.join(reference_dir(), "rules.yaml")) as handle:
         entries = yaml.safe_load(handle)["rules"]
     found: dict[tuple[str, str], Rule] = {}
     for entry in entries:
         name = f"{entry['rule_id']} version {entry['version']}"
         params = entry["params"]
-        if entry["rule_id"] not in known:
-            raise RuleError(f"{name}: no such rule, known: {sorted(known)}")
-        if set(params) != known[entry["rule_id"]][1]:
-            raise RuleError(f"{name}: its parameters must be {sorted(known[entry['rule_id']][1])}")
-        if not all(isinstance(v, int | float) and not isinstance(v, bool) and v > 0 for v in params.values()) \
-                or any(params[p] != int(params[p]) for p in WHOLE & set(params)):
-            raise RuleError(f"{name}: every parameter is a number above 0, and a whole one where it counts days, accounts or counterparties")
+        check_params(name, entry["rule_id"], params, known, optional or {})
         if entry["status"] not in STATUSES:
             raise RuleError(f"{name}: status {entry['status']!r} is not one of {STATUSES}")
         if entry["source"] != source_system:

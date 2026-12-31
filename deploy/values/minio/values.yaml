@@ -219,6 +219,8 @@ policies:
       - *eventlog_write
       - { actions: *list_bucket, resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-labels, arn:aws:s3:::aml-config] }
       - { actions: *read, resources: [arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-labels/*, arn:aws:s3:::aml-config/*] }
+      # the threshold test runs the rules of UC3 and UC4 again; no table with a customer
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/transaction/*, arn:aws:s3:::aml-lake/silver/account_edge_daily/*] }
       - { actions: *rw, resources: [arn:aws:s3:::aml-lake/gold/*, arn:aws:s3:::aml-lake/aml_analysis/*] }
       - effect: Deny            # detection and case tables stay read-only for this identity
         actions: *write

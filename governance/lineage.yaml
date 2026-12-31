@@ -86,3 +86,12 @@ jobs:
   sources: [amlgentex, ibm]
   tables:
     aml_<source>.gold.screening_performance: [aml_<source>.gold.screening_hit, aml_labels.<source>.screening_truth]
+- dag: try_thresholds
+  sources: [amlgentex]
+  tables:
+    aml_<source>.gold.threshold_experiment:
+    - aml_<source>.silver.transaction
+    - aml_<source>.silver.account_edge_daily
+    - aml_<source>.features.account_counterparty
+    - aml_labels.<source>.txn_label
+    - aml_labels.<source>.laundering_pattern

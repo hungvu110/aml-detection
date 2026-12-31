@@ -1,0 +1,31 @@
+# The threshold test of UC6 (doc 02): which thresholds are tried, on which days, and how one is chosen. Written and merged BEFORE the labels are looked at for it:
+# whoever changes this file after reading the results chooses with the answers in hand. A changed file is another experiment, with another id.
+#
+# The days. The thresholds are tried on `dev`. The last 8 weeks (`holdout`, doc 07) are measured once, for the version in use and the suggested one of each rule;
+# the job refuses a second time.
+# The totals of the whole year, these 8 weeks included, were read on 1 Jan 2027, before this file was written. So the holdout is not untouched: it can still
+# show that a threshold only fits the days it was chosen on, but it is a weaker proof than in document 07.
+#
+# How one is chosen, for each rule: among the sets that catch at least as many laundering cases on `dev` as the version in use, the one with the highest share of
+# right alerts; when two are equal, the one with fewer alerts. The job only suggests. A new version comes with a pull request on rules.yaml or graph_patterns.yaml.
+#
+# With 10 cases of each kind in a year, one case more or less is chance.
+source: AMLGENTEX
+dev: { first_day: 2025-01-01, last_day: 2025-11-05 }
+holdout: { first_day: 2025-11-06, last_day: 2025-12-31 }
+# Every combination is run by the code of the detection itself. The version in use must be one of them. null: without this parameter.
+grid:
+  R2:                                   # money in then straight out
+    window_days: [2, 3, 5]              # launderers may wait longer than a day
+    min_amount_in: [500, 1000, 2000, 3000]
+    min_out_share: [0.8, 0.9]
+  R3:                                   # many new counterparties
+    window_days: [1, 3, 7, 14]          # a fan-out can be spread over days
+    min_new_counterparties: [3, 4, 5, 6, 8]
+  CYCLE:                                # money that returns to where it started
+    window_days: [7, 14, 21]
+    max_accounts: [5]
+    min_returned_share: [null, 0.5, 0.8]        # document 02: the amount falls along the way, since everybody keeps a part
+  SCATTER_GATHER:                       # money that spreads and meets again
+    window_days: [7, 14, 21, 28]
+    min_middlemen: [2, 3]

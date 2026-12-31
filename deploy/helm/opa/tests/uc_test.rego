@@ -51,7 +51,7 @@ test_svc_detect_writes_its_alerts_and_hits if {
 # UC6: svc-eval writes its totals, and neither a label nor anything that UC5 or a detection reads. That it reads the labels is a grant made in the console
 test_svc_eval_writes_its_totals_and_nothing_it_measures if {
 	ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "features", "account_daily_agg"))
-	every name in ["rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance"] {
+	every name in ["rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance", "threshold_experiment"] {
 		every privilege in ["SELECT", "MODIFY"] {
 			ask("svc-eval@aml.local", privilege, table("aml_amlgentex", "gold", name))
 		}
@@ -60,7 +60,11 @@ test_svc_eval_writes_its_totals_and_nothing_it_measures if {
 		not ask("svc-eval@aml.local", "MODIFY", table("aml_amlgentex", "gold", name))
 	}
 	not ask("svc-eval@aml.local", "MODIFY", table("aml_labels", "amlgentex", "txn_label"))
-	not ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "silver", "transaction"))
+	# the threshold test runs the rules again, on the transactions and without a customer
+	ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "silver", "transaction"))
+	not ask("svc-eval@aml.local", "MODIFY", table("aml_amlgentex", "silver", "transaction"))
+	not ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "silver", "account"))
+	not ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "silver", "account_ext"))
 }
 
 # UC2: svc-pipeline loads the list and nothing else of the shared catalogue; svc-screen writes its hits and reads no other table of gold

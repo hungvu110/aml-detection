@@ -71,7 +71,8 @@ def create_tables(spark, tables: list[dict]) -> None:
 
 
 def run_jobs(spark) -> None:
-    """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one."""
+    """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one.
+    Not the threshold test of UC6: its totals go through the driver, so Spark sees no column behind them (governance/tests/test_column_lineage.py)."""
     from aml_governance import gate
     from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
 

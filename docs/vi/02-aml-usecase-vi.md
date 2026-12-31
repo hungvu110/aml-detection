@@ -321,7 +321,14 @@ R3 sinh nhiều alert nhất mà gần như không bắt thêm được gì riê
 - **Một vụ được bắt** khi một rule đang dùng chỉ vào ít nhất một giao dịch của vụ đó, bất kể lúc nào. `detected_by` cho biết mỗi rule bắt được bao nhiêu vụ: đó là ma trận typology × rule.
 - **Một alert của UC4 chỉ tính cho một tài khoản,** nơi dòng tiền bắt đầu, nên ở cấp ACCOUNT một vòng bốn tài khoản chỉ tìm được nhiều nhất một. Cấp TXN và số vụ cho thấy phần còn lại. Một tài khoản được tính là đúng khi nó rửa tiền trong cùng kỳ: alert ở những ngày đầu tháng có thể trông như sai vì việc rửa tiền nằm ở tháng trước, nên hãy đọc cấp này trên cả năm.
 - **UC2:** một tên được cấy coi là tìm thấy khi hit rơi đúng vào thực thể đã cấy. Precision trên AMLGentex nói lên rất ít: các tên còn lại được sinh sao cho không giống danh sách.
-- **Chưa có:** thử ngưỡng (bước 3) và mô hình xếp hạng (bước 4). Ai chọn ngưỡng sau khi đọc các số này là đã dùng nhãn, nên việc thử ngưỡng cần những ngày chưa từng được xem (8 tuần holdout của tài liệu 07).
+- **Chưa có:** mô hình xếp hạng (bước 4).
+
+**Thử ngưỡng (bước 3)** là DAG `try_thresholds`, chạy bằng tay, dưới danh tính `svc-eval`. File `reference/threshold_grid.yaml` ghi thử những bộ tham số nào, trên những ngày nào, và chọn ra sao; file này được merge trước khi ai xem kết quả. Mỗi bộ được chạy bằng chính mã phát hiện, và số tổng hợp nằm trong `gold.threshold_experiment`.
+
+- **Hai phần của năm.** Mọi bộ được thử trên 01/01 đến 05/11. Tám tuần cuối chỉ được đo một lần, cho phiên bản đang dùng và bộ được đề xuất của mỗi rule; job từ chối đo lần thứ hai.
+- **Cách chọn:** bắt được ít nhất bằng số vụ của phiên bản đang dùng, rồi lấy tỷ lệ alert đúng cao nhất. Job chỉ đề xuất; con người duyệt bằng một pull request trên `reference/`.
+- **`min_returned_share` là tham số mới của CYCLE,** chưa phiên bản nào dùng: số tiền quay về ít nhất bằng tỷ lệ đó so với số đã gửi, và không nhiều hơn.
+- **Hai giới hạn.** Số tổng của cả năm đã được đọc trước khi viết phép thử này, nên tám tuần cuối là bằng chứng yếu hơn so với tài liệu 07. Và mỗi kiểu chỉ có 10 vụ một năm, nên hơn kém một vụ là do ngẫu nhiên.
 
 ## Danh mục dataset miễn phí
 
