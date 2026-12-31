@@ -152,13 +152,18 @@ def lookback_days(rules: list[Rule]) -> int:
     return max(int(rule.params["window_days"]) for rule in rules) - 1
 
 
-def _of_high_risk(hits: DataFrame, risk: DataFrame, raised_already: list[DataFrame]) -> DataFrame:
-    """The hits on customers who were HIGH the day before, without those that the rule itself raised on the same account and day."""
+def _of_high_risk(hits: DataFrame, risk: DataFrame) -> DataFrame:
+    """The hits on customers who were HIGH the day before, with the score in `observed_value`."""
     high = risk.where(F.col("risk_tier") == "HIGH").select("account_key", F.date_add("business_date", 1).alias("business_date"), "risk_score")
-    hits = hits.join(high, DAY_KEY).withColumn("observed_value", F.map_concat("observed_value", F.create_map(F.lit("risk_score"), F.col("risk_score")))).drop("risk_score")
-    for already in raised_already:
-        hits = hits.join(already.select(*DAY_KEY), DAY_KEY, "left_anti")
-    return hits
+    return hits.join(high, DAY_KEY).withColumn("observed_value", F.map_concat("observed_value", F.create_map(F.lit("risk_score"), F.col("risk_score")))).drop("risk_score")
+
+
+def _once(found: DataFrame) -> DataFrame:
+    """Without the alerts of R5 where the rule itself, in use, raised one on the same account and day. On the alerts together, for a second run of the rule inside
+    the plan of R5 made Spark run out of memory while planning, as in UC4."""
+    in_use = F.collect_set(F.when(~F.col("is_shadow"), F.col("rule_id"))).over(Window.partitionBy(*DAY_KEY))
+    base = F.create_map(*[F.lit(part) for pair in HIGH_RISK.items() for part in pair])[F.col("rule_id")]
+    return found.withColumn("_in_use", in_use).where(base.isNull() | ~F.array_contains("_in_use", base)).drop("_in_use")
 
 
 def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], first: date, last: date, risk: DataFrame | None = None) -> DataFrame:
@@ -167,20 +172,19 @@ def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], fir
     start = first - timedelta(days=lookback_days(rules))
     moves = ends(transaction.where(F.col("business_date").between(F.lit(start), F.lit(last))))
     seen = first_seen.where(F.col("first_date") <= F.lit(last)).select("account_key", "cpty_account_key", "direction", "first_date")
-    hits = [RULES[rule.rule_id][0](moves, seen, first, last, rule.params) for rule in rules]
     found = None
-    for rule, hit in zip(rules, hits):
+    for rule in rules:
+        hits = RULES[rule.rule_id][0](moves, seen, first, last, rule.params)
         if rule.rule_id in HIGH_RISK:
             if risk is None:
                 raise RuleError(f"{rule.rule_id}: it needs the risk tiers of the customers")
-            in_use = [already for base, already in zip(rules, hits) if base.rule_id == HIGH_RISK[rule.rule_id] and not base.is_shadow]
-            hit = _of_high_risk(hit, risk, in_use)
+            hits = _of_high_risk(hits, risk)
         threshold = F.create_map(*[part for name, value in sorted(rule.params.items()) for part in (F.lit(name), F.lit(float(value)))])
-        raised = hit.select(
+        raised = hits.select(
             F.substring(F.sha2(F.concat_ws("|", F.lit("RULE"), F.lit(rule.rule_id), F.lit(rule.version), "account_key", F.col("business_date").cast("string")), 256),
                         1, 32).alias("alert_id"),
             *DAY_KEY, F.lit("RULE").alias("detector"), F.lit(rule.rule_id).alias("rule_id"), F.lit(rule.version).alias("rule_version"),
             F.lit(rule.variant).cast("string").alias("variant"), "observed_value", threshold.alias("threshold"), "txn_ids",
             F.lit(rule.is_shadow).alias("is_shadow"))
         found = raised if found is None else found.unionByName(raised)
-    return found
+    return _once(found) if any(rule.rule_id in HIGH_RISK for rule in rules) else found
