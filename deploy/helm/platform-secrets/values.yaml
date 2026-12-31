@@ -78,8 +78,8 @@ secrets:
   # ---- the SQL engine (namespace aml, doc 15)
   - { namespace: aml, name: sql-engine-oidc, keys: { client-secret: random } }         # its Keycloak client `kyuubi` (read by the provisioner, below)
   # what its server shares with the driver of the engine, which is another pod: the seal of the tokens of people, the key by which they know each other, and
-  # the password of the list of the engines
-  - { namespace: aml, name: sql-engine-internal, keys: { seal: random, internal: random, zookeeper: random } }
+  # the password of the list of the engines; and the key between the driver and its executor
+  - { namespace: aml, name: sql-engine-internal, keys: { seal: random, internal: random, zookeeper: random, spark: random } }
 
 # A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
 # that signs in with it. The source wins: a copy that differs is set again.

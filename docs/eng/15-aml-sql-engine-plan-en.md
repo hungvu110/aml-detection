@@ -1,6 +1,6 @@
 # SQL engine for people: Spark behind Kyuubi
 
-Status: **approved by the owner on 31 Dec 2026** (second version, decisions D1 to D4 as recommended). Nothing is deployed yet. The first version recommended Trino; section 3.3 says what was wrong in it.
+Status: **approved by the owner on 31 Dec 2026** (second version, decisions D1 to D4 as recommended). In the cluster since 31 Dec 2026; section 5 describes it as it is built. How to connect: `deploy/values/sql-engine/README.md`. The first version recommended Trino; section 3.3 says what was wrong in it.
 
 ## 1. Recommendation
 
@@ -81,16 +81,18 @@ Without the second lock the MLRO could read silver by its path.
 DBeaver / Python
      |  user and password of Keycloak
      v
-Kyuubi server  -- checks the person at Keycloak, gets their UC token
-     |  opens a session with that token
+Kyuubi server (one pod, always there)  -- checks the person at Keycloak, gets their UC token
+     |  starts the engine if there is none, opens a session with that token, sealed
      v
-Spark engine (same pod, stops after 15 minutes without use)
+Spark engine (a driver pod and an executor pod, gone after 15 minutes without a connection)
      |-- "table gold.alert_raw?" --> Unity Catalog --> OPA (rules in Git + rights of the console)
      +-- reads the Delta files ----> MinIO, read-only user svc-sql
 ```
 
 - **Image:** our Spark image (Spark 3.5.2, Delta 3.2.1, the patched connector) plus Kyuubi 1.13.0 and three small classes: sign-in, token of the session, and the lock on reads.
-- **Pod:** one, in the namespace `aml`, with a small chart of our own. Memory: 2 GiB reserved, limit 4 GiB. The engine uses 2 cores.
+- **Pods:** three, in the namespace `aml`. The server comes from a small chart of our own: 512 MiB reserved, limit 1.25 GiB. The server asks Kubernetes for the two pods of the engine: the driver takes 1.5 GiB and the executor 1.6 GiB, with 2 cores. This is Spark on Kubernetes in cluster mode, and all three use one image.
+- **Why the engine is not in the pod of the server** (the owner's choice, 31 Dec 2026; the first version had one pod): a query that takes too much memory ends the engine, not the server, and the next person gets a new engine. The memory of the engine is only reserved while somebody is connected.
+- **Between the pods:** the server and the engine know each other by a key from a Secret, and Spark encrypts what its pods send each other. The token of a person is sealed with a key that only the server and the driver have. The server keeps the address of the engine in a small ZooKeeper of its own; others can read it and cannot write in it.
 - **Limits:** 2 queries at a time, 10 minutes each, and a result of at most 100,000 rows.
 - **Catalogs:** `aml_amlgentex`, `aml_ibm`, `aml_shared`, `aml_analysis`, the same names as in UC. A new table is visible as soon as `schema_apply` has made it.
 - **Audit:** the questions of UC already reach the Decision audit page of the console, with the name of the person.

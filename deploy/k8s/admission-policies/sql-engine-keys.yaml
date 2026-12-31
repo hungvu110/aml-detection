@@ -1,0 +1,54 @@
+# Who may use the keys of the SQL engine (doc 15 s5). The Secret sql-engine-internal opens the sealed tokens of the people who are connected, and lets a pod offer
+# itself as the engine; sql-engine-oidc is the password of its Keycloak client. Only pods of the ServiceAccount svc-sql may name them: the server, the driver and the
+# executor. Without this any job in the namespace aml could.
+#
+# Like minio-secrets, it trusts the ServiceAccount of the pod: who may create a pod under this account is a matter of RBAC and of the policy job-pods.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sql-engine-keys
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  variables:
+    - name: sa
+      expression: "has(object.spec.serviceAccountName) ? object.spec.serviceAccountName : 'default'"
+    - name: keys
+      expression: "['sql-engine-internal', 'sql-engine-oidc']"
+    - name: ctrs
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+    - name: vols
+      expression: "has(object.spec.volumes) ? object.spec.volumes : []"
+    # every way a pod can get a Secret
+    - name: used
+      expression: >-
+        variables.ctrs.exists(c, (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name in variables.keys)) ||
+        (has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef) && f.secretRef.name in variables.keys))) ||
+        variables.vols.exists(v, (has(v.secret) && v.secret.secretName in variables.keys) ||
+        (has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(s, has(s.secret) && s.secret.name in variables.keys)))
+  validations:
+    - expression: "variables.sa == 'svc-sql' || !variables.used"
+      message: "The Secrets sql-engine-internal and sql-engine-oidc are for the SQL engine only."
+---
+# To try a change first, set validationActions to [Warn] (the API only answers with a warning).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sql-engine-keys-aml
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  policyName: sql-engine-keys
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: aml

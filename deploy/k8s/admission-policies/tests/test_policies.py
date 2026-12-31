@@ -19,9 +19,10 @@ TOKEN = "only-for-this-test-server"
 START_SECONDS = 60
 DATAHUB = "datahub-auth-secrets"
 DATABASE = "datahub-db"
+SQL_ENGINE = ("sql-engine-internal", "sql-engine-oidc")
 DATAHUB_PODS = ("datahub-app-sa", "datahub-operator-sa")
 OTHERS = ("default", "svc-pipeline", "airflow-scheduler", "minio-sa")
-ACCOUNTS = (*DATAHUB_PODS, *OTHERS, "svc-metadata", "svc-eval", "datahub-postgres")
+ACCOUNTS = (*DATAHUB_PODS, *OTHERS, "svc-metadata", "svc-eval", "svc-sql", "datahub-postgres")
 
 
 def free_port() -> int:
@@ -94,7 +95,7 @@ def server(tmp_path_factory):
             # not the kind SparkApplication: its CRD is not on this server, and the policy on it does not look at pods
             found.must("apply", "-f", str(POLICIES))
             # a new policy works after a moment: wait until each one that looks at pods refuses
-            for secret in ("minio-root", DATAHUB, DATABASE):
+            for secret in ("minio-root", DATAHUB, DATABASE, SQL_ENGINE[0]):
                 wait(f"policy on {secret}", lambda: secret in found.create(pod("default", env(secret, "x"))))
             wait("policy on the pods of jobs", lambda: "its own ServiceAccount" in found.create(pod("default"), by="svc-pipeline"))
             yield found
@@ -176,6 +177,15 @@ def test_only_datahub_and_its_database_get_the_password_of_the_database(server, 
 
 def test_the_database_of_datahub_does_not_get_its_other_keys(server):
     assert DATAHUB in server.create(pod("datahub-postgres", EVERY_WAY["system key"]))
+
+
+@pytest.mark.parametrize("secret", SQL_ENGINE)
+@pytest.mark.parametrize("way", [lambda s: env(s, "seal"), env_from, volume, projected], ids=["env", "envFrom", "volume", "projected"])
+def test_only_the_sql_engine_gets_its_keys(server, way, secret):
+    for account in ACCOUNTS:
+        refused = server.create(pod(account, way(secret)))
+        assert refused == "" if account == "svc-sql" else "for the SQL engine only" in refused, account
+    assert "for the SQL engine only" in server.create(pod("svc-pipeline", way(secret), init=True))
 
 
 def test_a_job_makes_and_changes_only_pods_of_its_own_account(server):

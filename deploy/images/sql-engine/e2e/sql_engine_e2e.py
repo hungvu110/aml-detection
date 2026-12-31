@@ -164,7 +164,7 @@ def main() -> int:
 
     # --- 4. the engine
     cluster.create(NET, image)
-    keys = {k: secrets.token_hex(16) for k in ("seal", "internal", "zookeeper")}
+    keys = {k: secrets.token_hex(16) for k in ("seal", "internal", "zookeeper", "spark")}
     hidden = {"the key of MinIO": reader, "the secret of the client": values["CLIENT_KYUUBI"], **{f"the shared key {k}": v for k, v in keys.items()},
               **{f"the password of {u}": passwords[u] for u in ("analyst1", "mlro1", "investigator1")}}
     cluster.kubectl("create", "namespace", cluster.NAMESPACE)
@@ -270,6 +270,8 @@ def main() -> int:
             for name, value in hidden.items():
                 if value in text:
                     failures.append(f"{name} is in {what}")
+            if "_SPARK_AUTH_SECRET" in text:
+                failures.append(f"the key between the pods of Spark is in {what}")
             if cluster.tokens(text):
                 failures.append(f"a token is in {what}")
         first = cluster.driver()["metadata"]["name"]      # cannot be None: the round above had its answers from it
@@ -290,6 +292,8 @@ def main() -> int:
             session.close()
         if not cluster.wait_for("the pods of the engine to go away", lambda: not cluster.pods("spark-role in (driver,executor)"), 240):
             failures.append("the engine stays when nobody is connected")
+        if not cluster.wait_for("the stopped pods and their ConfigMaps to be deleted", lambda: not cluster.left_over(), 240):
+            failures.append(f"these stay after the engine: {cluster.left_over()}")
         cluster.memory("nobody is connected any more")
     finally:
         if failures:
@@ -322,7 +326,7 @@ def strangers(failures: list[str], expect, analyst: Session) -> None:
     engine_port = int(re.search(r"serverUri=[\d.]+:(\d+)", " ".join(engines))[1]) if engines else 0
     if not any("_lock" in space for space in spaces):
         failures.append("the test found no lock of the engines")
-    for path in ["/", *walk(zookeeper, spaces)]:
+    for path in ["/", *walk(zookeeper, ["/zookeeper", *spaces])]:
         for what, action in (("add to", lambda p=path: zookeeper.create(f"{p.rstrip('/')}/stranger", b"x")), ("change", lambda p=path: zookeeper.set(p, b"x"))):
             try:
                 action()

@@ -1,6 +1,6 @@
 # Engine truy vấn SQL cho người dùng: Spark qua Kyuubi
 
-Trạng thái: **chủ dự án đã duyệt ngày 31/12/2026** (bản thứ hai, các quyết định D1 đến D4 theo đúng khuyến nghị). Chưa triển khai gì. Bản đầu khuyên dùng Trino; mục 3.3 ghi bản đó sai ở đâu.
+Trạng thái: **chủ dự án đã duyệt ngày 31/12/2026** (bản thứ hai, các quyết định D1 đến D4 theo đúng khuyến nghị). Đã chạy trên cụm từ ngày 31/12/2026; mục 5 mô tả đúng bản đã xây. Cách kết nối: `deploy/values/sql-engine/README.md`. Bản đầu khuyên dùng Trino; mục 3.3 ghi bản đó sai ở đâu.
 
 ## 1. Khuyến nghị
 
@@ -81,16 +81,18 @@ Nếu thiếu lớp thứ hai, MLRO có thể đọc silver bằng đường d�
 DBeaver / Python
      |  tài khoản và mật khẩu Keycloak
      v
-Kyuubi server  -- kiểm tra người dùng ở Keycloak, lấy token UC của họ
-     |  mở phiên với token đó
+Kyuubi server (một pod, luôn chạy)  -- kiểm tra người dùng ở Keycloak, lấy token UC của họ
+     |  dựng engine nếu chưa có, mở phiên với token đó (đã niêm phong)
      v
-Engine Spark (cùng pod, tự tắt sau 15 phút không dùng)
+Engine Spark (một pod driver và một pod executor, tự biến mất sau 15 phút không có kết nối)
      |-- "bảng gold.alert_raw?" --> Unity Catalog --> OPA (luật trong Git + quyền của console)
      +-- đọc các file Delta ------> MinIO, tài khoản chỉ đọc svc-sql
 ```
 
 - **Image:** image Spark của ta (Spark 3.5.2, Delta 3.2.1, connector đã vá) cộng Kyuubi 1.13.0 và ba lớp nhỏ: đăng nhập, token của phiên, và khóa đường đọc.
-- **Pod:** một pod trong namespace `aml`, dùng một chart nhỏ của ta. RAM: đặt trước 2 GiB, giới hạn 4 GiB. Engine dùng 2 core.
+- **Pod:** ba pod trong namespace `aml`. Server do một chart nhỏ của ta tạo ra: đặt trước 512 MiB, giới hạn 1,25 GiB. Server xin Kubernetes hai pod của engine: driver chiếm 1,5 GiB và executor 1,6 GiB, dùng 2 core. Đây là Spark trên Kubernetes ở chế độ cluster, và cả ba pod dùng chung một image.
+- **Vì sao engine không nằm trong pod của server** (chủ dự án chọn ngày 31/12/2026; bản đầu chỉ có một pod): truy vấn dùng quá nhiều RAM chỉ làm chết engine, không làm chết server, và người kết nối sau có engine mới. RAM của engine chỉ bị giữ khi có người kết nối.
+- **Giữa các pod:** server và engine nhận ra nhau bằng một khóa lấy từ Secret, và Spark mã hóa những gì các pod của nó gửi cho nhau. Token của người dùng được niêm phong bằng khóa mà chỉ server và driver có. Server ghi địa chỉ của engine trong một ZooKeeper nhỏ của chính nó; pod khác đọc được nhưng không ghi được.
 - **Giới hạn:** 2 truy vấn cùng lúc, mỗi truy vấn 10 phút, kết quả tối đa 100.000 dòng.
 - **Catalog:** `aml_amlgentex`, `aml_ibm`, `aml_shared`, `aml_analysis`, trùng tên trong UC. Bảng mới thấy được ngay khi `schema_apply` tạo xong.
 - **Kiểm toán:** các câu hỏi của UC vốn đã vào trang Decision audit của console, kèm tên người hỏi.

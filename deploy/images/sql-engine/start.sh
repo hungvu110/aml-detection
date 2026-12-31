@@ -7,7 +7,7 @@
 #   AML_DRIVER_MEMORY, AML_EXECUTOR_MEMORY, AML_EXECUTOR_CORES              their size; the driver gets 512 MiB more than its heap, the executor 640 MiB
 #   AML_ENGINE_IDLE                   how long the engine waits without a connection before it stops
 #   AML_MINIO_SECRET, AML_MINIO_KEY   the Secret with the MinIO key of the engine, and the key in it, which is also the MinIO user
-#   AML_INTERNAL_SECRET               the Secret with the keys that the server shares with the driver: seal, internal, zookeeper
+#   AML_INTERNAL_SECRET               the Secret with the keys that the server shares with the driver: seal, internal, zookeeper (and spark, which the pods of the engine mount)
 #   AML_ZK_PASSWORD, AML_SEAL_KEY, AML_INTERNAL_KEY   those keys, for the server itself
 set -euo pipefail
 : "${AML_UC_URI:?}" "${AML_S3_ENDPOINT:?}" "${AML_SQL_CATALOGS:?}" "${AML_ENGINE_IMAGE:?}" "${AML_NAMESPACE:?}" "${AML_SERVICE_ACCOUNT:?}" "${AML_MINIO_SECRET:?}"
