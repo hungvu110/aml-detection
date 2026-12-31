@@ -3,10 +3,12 @@
 package io.github.aml.sql
 
 import org.apache.kyuubi.config.KyuubiConf
+import org.apache.kyuubi.ha.HighAvailabilityConf.HA_ENGINE_REF_ID
 import org.apache.kyuubi.service.authentication.EngineSecuritySecretProvider
 
 class EnvSecret extends EngineSecuritySecretProvider {
-  override def initialize(conf: KyuubiConf): Unit = ()
+  /** Kyuubi calls this when it starts. In the server (no engine id) its ZooKeeper runs by then and its door is still shut: the moment to close the list. */
+  override def initialize(conf: KyuubiConf): Unit = if (conf.get(HA_ENGINE_REF_ID).isEmpty) EngineList.close(conf)
 
   override def getSecret(): String = {
     val secret = sys.env.getOrElse("AML_INTERNAL_KEY", "")

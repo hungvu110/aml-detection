@@ -4,7 +4,7 @@
 #   AML_UC_URI, AML_S3_ENDPOINT       the addresses the engine calls
 #   AML_SQL_CATALOGS                  the catalogs people see, with commas (also read by the lock on reads)
 #   AML_ENGINE_IMAGE, AML_ENGINE_PULL, AML_NAMESPACE, AML_SERVICE_ACCOUNT   the pods of the engine: this same image
-#   AML_DRIVER_MEMORY, AML_EXECUTOR_MEMORY, AML_EXECUTOR_CORES              their size; each pod gets 384 MiB more than its heap
+#   AML_DRIVER_MEMORY, AML_EXECUTOR_MEMORY, AML_EXECUTOR_CORES              their size; the driver gets 512 MiB more than its heap, the executor 640 MiB
 #   AML_ENGINE_IDLE                   how long the engine waits without a connection before it stops
 #   AML_MINIO_SECRET, AML_MINIO_KEY   the Secret with the MinIO key of the engine, and the key in it, which is also the MinIO user
 #   AML_INTERNAL_SECRET               the Secret with the keys that the server shares with the driver: seal, internal, zookeeper

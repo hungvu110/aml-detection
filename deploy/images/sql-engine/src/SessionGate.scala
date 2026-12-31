@@ -4,7 +4,7 @@
 // any other setting ends the connection.
 package io.github.aml.sql
 
-import java.util.{Collections, Map => JMap}
+import java.util.{Map => JMap}
 import org.apache.kyuubi.plugin.SessionConfAdvisor
 import scala.collection.JavaConverters._
 
@@ -26,6 +26,7 @@ class SessionGate extends SessionConfAdvisor {
     val sealedToken = Seal.close(user, SignedIn.token(user))
     val catalogs = sys.env("AML_SQL_CATALOGS").split(',').map(_.trim).filter(_.nonEmpty)
     val opening = Seq(s"SET aml.sql.user=$user", s"SET aml.sql.token=$sealedToken") ++ (catalogs.tail :+ catalogs.head).map(c => s"USE $c")
-    Collections.singletonMap("kyuubi.session.engine.spark.initialize.sql", opening.mkString(";"))
+    // the second one: what this session makes in the list of the engines is closed to others (EngineList)
+    Map("kyuubi.session.engine.spark.initialize.sql" -> opening.mkString(";"), "kyuubi.ha.zookeeper.auth.type" -> "DIGEST").asJava
   }
 }
