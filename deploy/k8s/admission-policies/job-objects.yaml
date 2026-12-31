@@ -1,0 +1,47 @@
+# A job identity touches only the ConfigMaps, Services and PersistentVolumeClaims of Spark jobs (doc 08 s3.2): those with the label
+# spark-app-selector, which Spark puts on all it makes and uses to clean up at its end. Without this a job could rewrite, or delete and make
+# again, the rules of OPA, the configuration of Airflow or the script of a Job that runs under another account.
+#
+# RBAC (deploy/helm/job-identities, spark-driver) says what may be done, but cannot say on which objects. The label does not name the
+# identity: a job can still delete the ConfigMap of another Spark job, or put another in its place.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: job-objects
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["configmaps", "services", "persistentvolumeclaims"]
+  matchConditions:
+    - name: requester-is-a-job-identity
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:aml:svc-')"
+  variables:
+    - name: newIsSpark
+      expression: "has(object.metadata.labels) && 'spark-app-selector' in object.metadata.labels"
+    - name: oldIsSpark
+      expression: "has(oldObject.metadata.labels) && 'spark-app-selector' in oldObject.metadata.labels"
+  validations:
+    # an object is there for CREATE and UPDATE, an old one for UPDATE and DELETE
+    - expression: >-
+        (request.operation == 'DELETE' || variables.newIsSpark) && (request.operation == 'CREATE' || variables.oldIsSpark)
+      message: "A job identity may only create, change or delete objects with the label spark-app-selector (those of Spark jobs)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: job-objects-aml
+  labels:
+    app.kubernetes.io/part-of: aml
+spec:
+  policyName: job-objects
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: aml

@@ -5,7 +5,11 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ . }}
+  name: {{ .name }}
+  {{- with .podSecurity }}
+  labels:
+    pod-security.kubernetes.io/enforce: {{ . }}
+  {{- end }}
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
     argocd.argoproj.io/sync-options: Prune=false,Delete=false

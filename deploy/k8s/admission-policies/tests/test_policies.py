@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 POLICIES = Path(__file__).resolve().parents[1]
+HELM = Path(__file__).resolve().parents[3] / "helm"
 ASSETS = Path(os.environ.get("KUBEBUILDER_ASSETS", "/nowhere"))
 TOKEN = "only-for-this-test-server"
 START_SECONDS = 60
@@ -21,6 +22,8 @@ DATAHUB = "datahub-auth-secrets"
 DATABASE = "datahub-db"
 DATAHUB_PODS = ("datahub-app-sa", "datahub-operator-sa")
 OTHERS = ("default", "svc-pipeline", "airflow-scheduler", "minio-sa")
+OPERATOR = "spark-operator:spark-operator-controller"      # it makes the drivers, from what a job identity submits
+SPARK_LABEL = {"spark-app-selector": "spark-1"}
 ACCOUNTS = (*DATAHUB_PODS, *OTHERS, "svc-metadata", "svc-eval", "datahub-postgres")
 
 
@@ -52,7 +55,12 @@ class Server:
 
 
 def asking(account: str) -> list[str]:
-    return ["--as", f"system:serviceaccount:aml:{account}"] if account else []
+    name = account if ":" in account else f"aml:{account}"
+    return ["--as", f"system:serviceaccount:{name}"] if account else []
+
+
+def chart(name: str, *args: str) -> str:
+    return subprocess.run(["helm", "template", "x", str(HELM / name), "-n", "aml", *args], capture_output=True, text=True, check=True).stdout
 
 
 def wait(what: str, ready) -> None:
@@ -76,27 +84,34 @@ def server(tmp_path_factory):
         [ASSETS / "kube-apiserver", "--etcd-servers", etcd_url, "--secure-port", str(api), "--bind-address", "127.0.0.1",
          "--cert-dir", tmp / "certs", "--token-auth-file", tmp / "tokens.csv", "--authorization-mode", "RBAC",
          "--service-account-issuer", "https://test", "--service-account-key-file", tmp / "sa.key",
-         "--service-account-signing-key-file", tmp / "sa.key", "--service-cluster-ip-range", "10.0.0.0/24"],
+         "--service-account-signing-key-file", tmp / "sa.key", "--service-cluster-ip-range", "10.0.0.0/24",
+         "--allow-privileged=true"],   # as on the cluster: the namespace refuses it, not the server
     ]
     with (tmp / "log").open("w") as log:
         running = [subprocess.Popen([str(part) for part in c], stdout=log, stderr=log) for c in commands]
         try:
             found = Server(f"https://127.0.0.1:{api}")
             wait("API server", lambda: found.kubectl("get", "--raw", "/readyz").returncode == 0)
+            found.must("create", "namespace", "elsewhere")
+            found.must("apply", "-f", "-", stdin=chart("platform-secrets", "-s", "templates/namespaces.yaml"))
             for namespace in ("aml", "elsewhere"):
-                found.must("create", "namespace", namespace)
                 for account in ACCOUNTS:
                     found.must("create", "serviceaccount", account, "-n", namespace)
             # RBAC lets every account do everything here: what is refused is refused by a policy
             found.must("create", "clusterrolebinding", "all", "--clusterrole=cluster-admin", "--group=system:serviceaccounts")
             for account in ("svc-pipeline", "svc-eval"):
                 found.must("create", "-n", "aml", "-f", "-", stdin=json.dumps(pod(account, name=f"running-{account}")))
+            for name, labels in (("of-an-application", {}), ("of-a-job", SPARK_LABEL)):
+                for kind in OBJECTS:
+                    found.must("create", "-n", "aml", "-f", "-", stdin=json.dumps(thing(kind, name, labels)))
             # not the kind SparkApplication: its CRD is not on this server, and the policy on it does not look at pods
             found.must("apply", "-f", str(POLICIES))
             # a new policy works after a moment: wait until each one that looks at pods refuses
             for secret in ("minio-root", DATAHUB, DATABASE):
                 wait(f"policy on {secret}", lambda: secret in found.create(pod("default", env(secret, "x"))))
             wait("policy on the pods of jobs", lambda: "its own ServiceAccount" in found.create(pod("default"), by="svc-pipeline"))
+            wait("policy on the volumes", lambda: "no disk" in found.create(pod("svc-pipeline", DISK), by="svc-pipeline"))
+            wait("policy on the objects", lambda: "spark-app-selector" in found.create(thing("ConfigMap", "new", {}), by="svc-pipeline"))
             yield found
         finally:
             for process in reversed(running):
@@ -111,6 +126,20 @@ def pod(account: str, spec: dict | None = None, init: bool = False, name: str = 
     containers = {"containers": [plain], "initContainers": [used]} if init else {"containers": [plain, used]}
     return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name},
             "spec": {"serviceAccountName": account, **containers, **extra.get("pod", {})}}
+
+
+OBJECTS = {
+    "ConfigMap": {"data": {"k": "v"}},
+    "Service": {"spec": {"ports": [{"port": 80}]}},
+    "PersistentVolumeClaim": {"spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}}},
+}
+
+
+def thing(kind: str, name: str, labels: dict) -> dict:
+    return {"apiVersion": "v1", "kind": kind, "metadata": {"name": name, "labels": labels}, **OBJECTS[kind]}
+
+
+DISK = {"pod": {"volumes": [{"name": "logs", "persistentVolumeClaim": {"claimName": "airflow-logs"}}]}}
 
 
 def env(secret: str, key: str) -> dict:
@@ -189,6 +218,75 @@ def test_a_job_makes_and_changes_only_pods_of_its_own_account(server):
     del without["spec"]["serviceAccountName"]
     assert "its own ServiceAccount" in server.create(without, by="svc-pipeline")
     assert "its own ServiceAccount" in server.change_image("running-svc-eval", by="svc-pipeline")
+
+
+@pytest.mark.parametrize("by", ["svc-pipeline", OPERATOR])
+def test_a_spark_pod_mounts_no_disk(server, by):
+    """The disk of MinIO or of a database holds the data of every identity; a folder of the node holds all of them."""
+    def refused(source: dict) -> str:
+        return server.create(pod("svc-pipeline", {"pod": {"volumes": [{"name": "v", **source}]}}), by=by)
+
+    for source in ({"emptyDir": {}}, {"configMap": {"name": "c"}}, {"secret": {"secretName": "s"}},
+                   {"downwardAPI": {"items": [{"path": "p", "fieldRef": {"fieldPath": "metadata.name"}}]}}, {"projected": {"sources": [{"serviceAccountToken": {"path": "t"}}]}}):
+        assert refused(source) == "", source
+    claim = {"spec": OBJECTS["PersistentVolumeClaim"]["spec"]}
+    for source in ({"persistentVolumeClaim": {"claimName": "export-0-minio-0"}}, {"ephemeral": {"volumeClaimTemplate": claim}},
+                   {"csi": {"driver": "x"}}, {"nfs": {"server": "x", "path": "/"}}):
+        assert "no disk" in refused(source), source
+    assert refused({"hostPath": {"path": "/"}})
+
+
+def test_other_pods_keep_their_disks(server):
+    assert server.create(pod("svc-pipeline", DISK), by="airflow-scheduler") == ""
+    assert server.create(pod("minio-sa", DISK)) == ""
+
+
+def test_no_pod_of_aml_reaches_the_node(server):
+    """Pod Security Standard `baseline`, a label of the namespace (deploy/helm/platform-secrets)."""
+    for spec in ({"pod": {"volumes": [{"name": "v", "hostPath": {"path": "/"}}]}}, {"pod": {"hostPID": True}},
+                 {"container": {"securityContext": {"privileged": True}}}):
+        for by in ("", "svc-pipeline", OPERATOR, "airflow-scheduler"):
+            refusal = server.create(pod("svc-pipeline", spec), by=by)
+            assert "PodSecurity" in refusal or "no disk" in refusal, (spec, by, refusal)
+        assert "PodSecurity" in server.create(pod("default", spec)), spec
+
+
+@pytest.mark.parametrize("kind", OBJECTS)
+def test_a_job_changes_only_the_objects_of_spark_jobs(server, kind):
+    def ask(verb: str, name: str, by: str = "svc-pipeline") -> str:
+        done = server.kubectl(*verb.split(), kind, name, "--dry-run=server", "-n", "aml", *asking(by), *(["a=b"] if verb == "label" else []))
+        return done.stderr if done.returncode else ""
+
+    def create(labels: dict) -> str:
+        return server.create(thing(kind, "new", labels), by="svc-pipeline")
+
+    assert create(SPARK_LABEL) == ""
+    assert "spark-app-selector" in create({})
+    for verb in ("delete", "label"):
+        assert ask(verb, "of-a-job") == ""
+        assert "spark-app-selector" in ask(verb, "of-an-application"), verb
+        assert ask(verb, "of-an-application", by="airflow-scheduler") == ""
+    steal = server.kubectl("label", kind, "of-an-application", "spark-app-selector=x", "--dry-run=server", "-n", "aml", *asking("svc-pipeline"))
+    assert "spark-app-selector" in steal.stderr and steal.returncode
+
+
+def test_a_driver_cleans_up_by_label_and_cannot_empty_the_namespace(server):
+    """What Spark does at its end, as one request on the collection."""
+    def delete(selector: str) -> subprocess.CompletedProcess:
+        return server.kubectl("delete", "--raw", f"/api/v1/namespaces/aml/configmaps?dryRun=All{selector}", *asking("svc-pipeline"))
+
+    assert delete("&labelSelector=spark-app-selector%3Dspark-1").returncode == 0
+    everything = delete("")
+    assert everything.returncode and "spark-app-selector" in everything.stderr
+
+
+def test_the_role_of_a_driver_is_what_spark_needs():
+    """Spark 3.5.2 creates its executors and one ConfigMap, and at the end deletes by label. It changes nothing but its pods."""
+    [role] = [d for d in yaml.safe_load_all(chart("job-identities")) if d and d["kind"] == "Role" and d["metadata"]["name"] == "spark-driver"]
+    verbs = {resource: set(rule["verbs"]) for rule in role["rules"] for resource in rule["resources"]}
+    read_and_clean = {"get", "list", "watch", "delete", "deletecollection"}
+    assert verbs == {"pods": read_and_clean | {"create", "update", "patch"}, "configmaps": read_and_clean | {"create"},
+                     "services": read_and_clean, "persistentvolumeclaims": read_and_clean}
 
 
 def test_airflow_still_starts_the_task_pod_of_every_identity(server):

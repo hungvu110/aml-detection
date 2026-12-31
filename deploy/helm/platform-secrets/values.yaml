@@ -13,7 +13,12 @@ tools:
 
 # The namespaces the Secrets live in. argocd exists before anything (Argo CD itself); the others are made here, at the first
 # sync, and never deleted with this application.
-namespaces: [aml, platform, monitoring]
+# podSecurity: the Pod Security Standard that Kubernetes enforces on every new pod of the namespace. `baseline` refuses what reaches the node:
+# hostPath, privileged containers, the network and the processes of the node.
+namespaces:
+  - { name: aml, podSecurity: baseline }
+  - { name: platform }
+  - { name: monitoring }      # none: the node exporter reads the node
 
 secrets:
   # ---- monitoring: the admin login of Grafana (keys as the chart reads them); the login of the exporters of Postgres and of the
