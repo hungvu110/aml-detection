@@ -146,7 +146,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 
 - Chạy bù: bật máy là Airflow tự chạy các ngày lỡ, tuần tự.
 - Chạy lại một khoảng ngày (đổi logic, sửa lỗi): `airflow dags backfill` với `--reset-dagruns`. Vì mọi job ghi đè partition nên không cần dọn dữ liệu trước.
-- Thử ngưỡng UC6: chạy lại riêng task UC3 trên một khoảng ngày, ghi vào `gold.threshold_experiment` thay vì `alert_raw` (tài liệu 02).
+- Thử ngưỡng UC6: một DAG riêng, `try_thresholds`, chạy lại các rule của UC3 và mẫu của UC4 trên một khoảng ngày với tham số khác, và chỉ ghi số tổng hợp vào `gold.threshold_experiment`, không bao giờ ghi alert (tài liệu 02).
 
 ### 3.4 Bảo trì bảng
 

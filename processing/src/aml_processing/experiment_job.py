@@ -60,13 +60,22 @@ def run(spark, mode: str, source: str, run_id: str, read=None, write=None, recor
     log.section("1/6 job")
     log.info("the threshold test started", source=source, mode=mode, experiment=grid.experiment_id, first_day=period.first, last_day=period.last, run_id=run_id)
     sets, chosen = grid.sets, None
+    before = [r.asDict() for r in read(names["threshold_experiment"]).select("experiment_id", "split", "rule_id", "param_set_id", "is_in_use", "is_suggested").collect()]
+    mine = [r for r in before if r["experiment_id"] == grid.experiment_id]
+
+    def marked(column: str) -> frozenset[tuple[str, str]]:
+        return frozenset((r["rule_id"], r["param_set_id"]) for r in mine if r["split"] == E.DEV and r[column])
+
+    if mode == "try" and any(r["split"] == E.HOLDOUT for r in mine):
+        return _stop(log, "this experiment is closed: what was suggested has been measured on the holdout, and must stay as it was")
     if mode == "confirm":
-        before = [r.asDict() for r in read(names["threshold_experiment"]).select("experiment_id", "split", "rule_id", "param_set_id", "is_suggested").collect()]
         if any(r["split"] == E.HOLDOUT for r in before):
             return _stop(log, "the holdout was measured before: a second look would choose the thresholds with it")
-        chosen = frozenset((r["rule_id"], r["param_set_id"]) for r in before if r["experiment_id"] == grid.experiment_id and r["is_suggested"])
+        chosen = marked("is_suggested")
         if not chosen:
             return _stop(log, f"experiment {grid.experiment_id} has not been tried yet, so there is nothing to confirm")
+        if marked("is_in_use") != grid.in_use:
+            return _stop(log, "another version runs now than when the sets were tried: the suggestion would have nothing to be compared with, and the holdout would be used up")
         sets = [s for s in grid.sets if (s.rule_id, s.version) in chosen | grid.in_use]
 
     log.section("2/6 read silver and the labels")
@@ -90,19 +99,22 @@ def run(spark, mode: str, source: str, run_id: str, read=None, write=None, recor
         scores: dict[tuple[str, str], E.Score] = {}
         for rule in sets:
             scores[rule.rule_id, rule.version] = found = E.score(E.alerts_of(rule, transaction, edges, seen, period), labels, period)
-            log.info("set tried", rule=rule.rule_id, params=rule.version, alerts=found.n_alerts, right=found.tp, cases=len(found.cases & cases))
+            if split == E.DEV:         # of the holdout nothing is said before it is written: numbers that somebody read and no table remembers could be asked for again
+                log.info("set tried", rule=rule.rule_id, params=rule.version, alerts=found.n_alerts, right=found.tp, cases=len(found.cases & cases))
             if found.unlabelled:
                 return _stop(log, f"{found.unlabelled} transactions of the alerts have no label: a wrong alert and an unknown one would look the same")
         chosen = chosen or E.suggested(scores, grid.in_use, cases)
         rows = E.rows(grid, split, sets, scores, chosen, cases, n_sar_txns)
-        _say(log, rows)
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
         frame = spark.createDataFrame([tuple(row.values()) for row in rows], RESULT)
         built = S.with_control(frame, source=source, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None), schema_version=str(contract["version"])).select(
             *[p["name"] for p in contract["schema"][0]["properties"]]).persist()
         frames.append(built)
-        return _gate_and_write(spark, [(names["threshold_experiment"], contract, built)], source, str(period.last), period.last, run_id, len(rows), names, read,
+        code = _gate_and_write(spark, [(names["threshold_experiment"], contract, built)], source, str(period.last), period.last, run_id, len(rows), names, read,
                                write or replace_split(grid.experiment_id, split), record, log, started)
+        if code == 0:
+            _say(log, rows)
+        return code
     finally:
         for frame in frames:
             frame.unpersist()

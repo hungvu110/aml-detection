@@ -31,12 +31,18 @@ def test_the_grid_of_the_repository_holds_what_runs_and_keeps_the_last_eight_wee
     {"holdout": {"first_day": dt.date(2025, 11, 5), "last_day": dt.date(2025, 12, 31)}},                      # a day in both
     {"grid": {"R2": {"window_days": [2], "min_amount_in": [1000], "min_out_share": [0.9]}}},                  # rules that run are missing
     {"grid": {"R9": {"window_days": [2]}}},
-    {"grid": {"CYCLE": {"window_days": [14], "max_accounts": [9]}}},                                          # the detection refuses it
     {"grid": {"R3": {"window_days": [1, 1], "min_new_counterparties": [3]}}},
 ])
 def test_a_mistake_in_the_grid_stops_the_job(tmp_path, change):
     with pytest.raises(RuleError):
         E.load_grid(written(tmp_path, **change))
+
+
+def test_a_value_that_the_detection_refuses_is_refused_here(tmp_path):
+    with open(E.os.path.join(E.reference_dir(), "threshold_grid.yaml")) as handle:
+        grid = yaml.safe_load(handle)["grid"]
+    with pytest.raises(RuleError, match="max_accounts"):
+        E.load_grid(written(tmp_path, grid={**grid, "CYCLE": {"window_days": [14], "max_accounts": [5, 9]}}))
 
 
 def test_another_file_is_another_experiment(tmp_path):

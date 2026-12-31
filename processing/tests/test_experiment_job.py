@@ -10,6 +10,7 @@ from test_graph import frames
 
 DEV, HOLDOUT = E.Period(dt.date(2025, 1, 1), dt.date(2025, 1, 20)), E.Period(dt.date(2025, 1, 21), dt.date(2025, 1, 31))
 SETS = [Rule("R2", "in=100", {"window_days": 2, "min_amount_in": 100, "min_out_share": 0.9}), Rule("R2", "in=1000", {"window_days": 2, "min_amount_in": 1000, "min_out_share": 0.9}),
+        Rule("R2", "in=5000", {"window_days": 2, "min_amount_in": 5000, "min_out_share": 0.9}),                          # neither in use nor any good
         Rule("CYCLE", "14", {"window_days": 14, "max_accounts": 5}), Rule("CYCLE", "14 falling", {"window_days": 14, "max_accounts": 5, "min_returned_share": 0.5})]
 GRID = E.Grid("exp1", "AMLGENTEX", {E.DEV: DEV, E.HOLDOUT: HOLDOUT}, SETS, frozenset({("R2", "in=100"), ("CYCLE", "14")}))
 # id: (day, from, to, amount, its case)
@@ -30,7 +31,7 @@ def run_job(spark, mode, before=(), labels=None):
         "account_counterparty": spark.createDataFrame([], "account_key string, cpty_account_key string, direction string, first_date date"),
         "txn_label": spark.createDataFrame(labelled, "txn_id string, business_date date, is_sar boolean, pattern_id string"),
         "laundering_pattern": spark.createDataFrame([(c, "a", dt.date(2025, 1, day)) for c, day in cases.items()], "pattern_id string, account_key string, first_date date"),
-        "threshold_experiment": spark.createDataFrame(list(before), "experiment_id string, split string, rule_id string, param_set_id string, is_suggested boolean"),
+        "threshold_experiment": spark.createDataFrame(list(before), "experiment_id string, split string, rule_id string, param_set_id string, is_in_use boolean, is_suggested boolean"),
     }
     given = {names[name]: frame for name, frame in given.items()}
     written, recorded = {}, []
@@ -49,7 +50,7 @@ def test_every_set_is_measured_on_the_days_before_the_holdout(tried):
     assert code == 0 and list(rows) == [(s.rule_id, s.version) for s in SETS] and all(row[-2] is True for one in recorded for row in one)
     assert {(r["split"], r["eval_start"], r["eval_end"], r["n_cases"], r["n_sar_txns"]) for r in rows.values()} == {(E.DEV, DEV.first, DEV.last, 2, 5)}      # c3 is of the holdout
     counts = {name: (r["n_alerts"], r["tp"], r["n_cases_found"], r["n_cases_only_it"]) for name, r in rows.items()}
-    assert counts == {("R2", "in=100"): (2, 1, 1, 1), ("R2", "in=1000"): (1, 1, 1, 1), ("CYCLE", "14"): (2, 1, 1, 1), ("CYCLE", "14 falling"): (1, 1, 1, 1)}
+    assert counts == {("R2", "in=100"): (2, 1, 1, 1), ("R2", "in=1000"): (1, 1, 1, 1), ("R2", "in=5000"): (0, 0, 0, 0), ("CYCLE", "14"): (2, 1, 1, 1), ("CYCLE", "14 falling"): (1, 1, 1, 1)}
 
 
 def test_the_better_set_is_suggested_and_the_one_in_use_is_marked(tried):
@@ -65,7 +66,7 @@ def test_no_id_of_an_account_a_transaction_or_a_case_is_written(tried):
 
 
 def before(tried):
-    return [(r["experiment_id"], r["split"], r["rule_id"], r["param_set_id"], r["is_suggested"]) for r in tried[1].values()]
+    return [(r["experiment_id"], r["split"], r["rule_id"], r["param_set_id"], r["is_in_use"], r["is_suggested"]) for r in tried[1].values()]
 
 
 def test_the_holdout_is_measured_for_the_sets_that_matter_and_only_once(spark, tried):
@@ -73,8 +74,26 @@ def test_the_holdout_is_measured_for_the_sets_that_matter_and_only_once(spark, t
     assert code == 0 and set(rows) == {("R2", "in=100"), ("R2", "in=1000"), ("CYCLE", "14"), ("CYCLE", "14 falling")}
     assert {(r["split"], r["n_cases"]) for r in rows.values()} == {(E.HOLDOUT, 1)} and rows["R2", "in=1000"]["n_cases_found"] == 1
     assert {name for name, r in rows.items() if r["is_suggested"]} == {("R2", "in=1000"), ("CYCLE", "14 falling")}      # as on dev, never chosen again
-    again = [*before(tried), ("another", E.HOLDOUT, "R2", "in=100", False)]
+    again = [*before(tried), ("another", E.HOLDOUT, "R2", "in=100", True, False)]
     assert run_job(spark, "confirm", again) == (1, {}, [])
+
+
+def test_the_holdout_is_not_spent_when_another_version_runs_by_now(spark, tried):
+    """The suggestion was merged as the version in use before it was confirmed: there is nothing left to compare it with."""
+    changed = [(*row[:4], row[5], row[5]) for row in before(tried)]
+    assert run_job(spark, "confirm", changed) == (1, {}, [])
+
+
+def test_an_experiment_is_closed_once_it_is_confirmed(spark, tried):
+    assert run_job(spark, "try", [("exp1", E.HOLDOUT, "R2", "in=100", True, False)]) == (1, {}, [])
+
+
+def test_the_numbers_of_the_holdout_are_not_said_when_they_are_not_kept(spark, tried, monkeypatch):
+    said = []
+    monkeypatch.setattr(J, "_gate_and_write", lambda *args: 1)
+    monkeypatch.setattr(J, "_say", lambda *args: said.append(args))
+    monkeypatch.setattr(J.Log, "info", lambda self, message, **fields: said.append(message) if message == "set tried" else None)
+    assert run_job(spark, "confirm", before(tried))[0] == 1 and said == []
 
 
 def test_nothing_is_confirmed_before_it_was_tried(spark, tried):
