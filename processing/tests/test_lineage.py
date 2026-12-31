@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, features_job, graph_job, labels_job, rules_job, screening_job, static_job, transaction_job
+from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -15,13 +15,13 @@ DAILY_INPUTS = {
     "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
                                 "account_counterparty": {"account_edge_daily"}},
 }
-TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", *DAILY_INPUTS}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", *DAILY_INPUTS}
 
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
-    jobs = yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]
-    [job] = [j for j in jobs if j["dag"] == dag and source in j["sources"]]
-    return {table.replace("<source>", source): {t.replace("<source>", source) for t in inputs} for table, inputs in job["tables"].items()}
+    jobs = [j for j in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] if j["dag"] == dag and source in j["sources"]]
+    assert jobs
+    return {table.replace("<source>", source): {t.replace("<source>", source) for t in inputs} for job in jobs for table, inputs in job["tables"].items()}
 
 
 def used_by(builder, reads: dict[str, str]) -> set[str]:
@@ -66,6 +66,18 @@ def test_the_screening_job(source):
     assert declared(source, "screening") == {names["screening_hit"]: {names["account_ext"], names["watchlist_entity"]}}
 
 
+@pytest.mark.parametrize("source", SOURCES)
+def test_the_jobs_of_the_measurement(source):
+    screening = measure_job.screening_tables(source)
+    expected = {screening["screening_performance"]: {screening["screening_hit"], screening["screening_truth"]}}
+    if source == "amlgentex":
+        names = measure_job.rule_tables(source)
+        used = {"rule_performance": ("account_daily_agg", "txn_label", "account_label_daily"), "typology_coverage": ("txn_label", "laundering_pattern"),
+                "fp_by_normal_pattern": ("account_daily_agg", "txn_label", "normal_pattern")}
+        expected |= {names[table]: {names["alert_raw"], *(names[i] for i in inputs)} for table, inputs in used.items()}
+    assert declared(source, "measure") == expected
+
+
 def test_each_table_is_made_once_and_by_a_job_that_is_tested_here():
     made = [(table, source) for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
             for table in job["tables"]]
@@ -73,11 +85,15 @@ def test_each_table_is_made_once_and_by_a_job_that_is_tested_here():
     assert {j["dag"] for j in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]} == TESTED_DAGS
 
 
-def test_no_label_feeds_silver_or_features():
-    """T13, on the declared lineage: a line from a label into silver or features would be a leak, or a mistake that looks like one."""
+def test_no_label_feeds_silver_features_or_an_alert():
+    """T13, on the declared lineage: a line from a label into silver, features or an alert would be a leak, or a mistake that looks like one. The totals of UC6
+    are made from labels, so nothing may be made from them."""
     labels = {"aml_ibm.bronze.patterns", "aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models"}
-    for source in SOURCES:
-        for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"]:
-            for table, inputs in declared(source, job["dag"]).items() if source in job["sources"] else ():
-                if not table.startswith("aml_labels."):
-                    assert not {i for i in inputs if i.startswith("aml_labels.") or i in labels}, table
+    made = {(job["dag"], table): inputs for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
+            for table, inputs in declared(source, job["dag"]).items()}
+    totals = {table for dag, table in made if dag == "measure"}
+    assert len(totals) == 5
+    for (dag, table), inputs in made.items():
+        assert not inputs & totals, table
+        if not table.startswith("aml_labels.") and dag != "measure":
+            assert not {i for i in inputs if i.startswith("aml_labels.") or i in labels}, table

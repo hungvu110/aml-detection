@@ -176,10 +176,11 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
 | `case_alert` | UC5 | Một alert thuộc một case | case\_id, alert\_id | không | AMLGentex |
 | `case_decision` | UC5 | Một kết luận điều tra của một case | case\_id | không | AMLGentex |
-| `rule_performance` | UC6 | Một phiên bản rule trong một kỳ, ở một cấp đo | rule\_id, rule\_version, period\_start, level | không | Cả hai |
-| `typology_coverage` | UC6 | Một typology trong một kỳ | period\_start, typology | không | Cả hai |
+| `rule_performance` | UC6 | Một phiên bản rule trong một kỳ (một tháng, hoặc cả khoảng), ở một cấp đo: ALERT, TXN hoặc ACCOUNT | rule\_id, rule\_version, period\_start, period\_end, level | không | AMLGentex (IBM khi có rule) |
+| `typology_coverage` | UC6 | Một typology trong một kỳ; `detected_by` là map từ mỗi rule tới số vụ nó bắt được | period\_start, period\_end, typology | không | AMLGentex (IBM khi có rule) |
 | `threshold_experiment` | UC6 | Một bộ tham số trong một thí nghiệm | experiment\_id, param\_set\_id | không | Cả hai |
-| `fp_by_normal_pattern` | UC6 | Một rule và một loại hành vi hợp pháp trong một kỳ | period\_start, rule\_id, normal\_pattern\_type | không | AMLGentex |
+| `fp_by_normal_pattern` | UC6 | Một phiên bản rule và một loại hành vi hợp pháp trong một kỳ | rule\_id, rule\_version, period\_start, period\_end, normal\_pattern\_type | không | AMLGentex |
+| `screening_performance` | UC6 | Một kiểu biến đổi tên được cấy, trong một ngày sàng lọc | business\_date, perturbation\_type | không | Cả hai |
 | `model_monitoring` | UC6 | Một phiên bản mô hình trong một ngày | model\_name, model\_version, business\_date | business\_date | Cả hai |
 
 ### `ml`, `aml_shared`, `aml_analysis`
@@ -205,7 +206,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 
 - `account_counterparty_daily` có grain **cặp tài khoản × chiều × ngày**, còn `account_daily_agg` có grain **tài khoản × ngày**. Cái đầu lớn hơn nhiều, chỉ dùng để đếm số đối tác khác nhau, và không được lưu: nó được đọc từ `silver.account_edge_daily`.
 - `alert_raw` có grain **alert**, không phải giao dịch. Một alert tham chiếu nhiều giao dịch qua mảng `txn_ids`.
-- `rule_performance` có thêm cột `level` trong khoá vì cùng một rule được đo ở hai cấp: giao dịch và tài khoản. Thiếu cột này thì hai con số khác nhau sẽ đè lên nhau.
+- `rule_performance` có thêm cột `level` trong khoá vì cùng một rule được đo ở ba cấp: alert, giao dịch và tài khoản. Thiếu cột này thì các con số khác nhau sẽ đè lên nhau.
 - Bảng nào có dòng ở ngày nào: `account_label_daily` là bảng thưa, một tài khoản chỉ có dòng ở ngày nó tham gia giao dịch bị gắn nhãn (ở bên gửi hoặc bên nhận), nên mô hình coi thiếu dòng là không có nhãn. `account_edge_daily` giữ giao dịch tự chuyển (Reinvestment của IBM) và không có cạnh cho giao dịch có một đầu nằm ngoài hệ thống. Với IBM, `screening_truth` có dòng cho mọi tài khoản của thực thể bị cấy tên, vì việc cấy tên tính theo thực thể.
 
 ## Schema dữ liệu nguồn
@@ -518,10 +519,11 @@ Hàng đợi điều tra chạy trên Postgres (`ops.case`, `ops.case_event` lư
 
 | Bảng | Khoá | Cột | Nguồn |
 | --- | --- | --- | --- |
-| `rule_performance` | rule\_id, rule\_version, period\_start, level | period\_end, level (TXN, ACCOUNT), n\_alerts, tp, fp, precision, unique\_tp | Cả hai |
-| `typology_coverage` | period\_start, typology | n\_true, n\_detected, recall, detected\_by (ARRAY rule\_id) | Cả hai |
+| `rule_performance` | rule\_id, rule\_version, period\_start, period\_end, level | level (ALERT, TXN, ACCOUNT), n\_alerts, tp, fp, n\_true, n\_population, precision, recall, base\_rate, unique\_tp | AMLGentex |
+| `typology_coverage` | period\_start, period\_end, typology | n\_true, n\_detected, recall, detected\_by (MAP rule\_id → số vụ) | AMLGentex |
 | `threshold_experiment` | experiment\_id, param\_set\_id | rule\_id, variant, params (JSON), eval\_start, eval\_end, alerts\_per\_day, tp, precision, recall, unique\_tp, mlflow\_run\_id | Cả hai |
-| `fp_by_normal_pattern` | period\_start, rule\_id, normal\_pattern\_type | n\_fp, share\_of\_fp | AMLGentex |
+| `fp_by_normal_pattern` | rule\_id, rule\_version, period\_start, period\_end, normal\_pattern\_type | n\_fp, share\_of\_fp, share\_of\_accounts | AMLGentex |
+| `screening_performance` | business\_date, perturbation\_type | n\_true, n\_match, n\_review, n\_missed, recall\_match, recall\_any, n\_accounts\_match, precision\_match | Cả hai |
 | `model_monitoring` | model\_name, model\_version, business\_date | n\_scored, psi\_score, top\_drift\_features (ARRAY), precision\_at\_k (điền khi nhãn đã về) | Cả hai |
 
 `fp_by_normal_pattern` là phân tích riêng của AMLGentex: alert sai rơi vào loại hành vi hợp pháp nào (trả lương, định kỳ…), dựa trên `aml_labels.amlgentex.normal_pattern`.

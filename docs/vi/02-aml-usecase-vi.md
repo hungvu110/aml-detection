@@ -314,6 +314,15 @@ Trong project của bạn không có điều tra viên thật. Nhãn có sẵn t
 
 R3 sinh nhiều alert nhất mà gần như không bắt thêm được gì riêng, nên bỏ R3 giảm 6.000 alert mỗi tháng mà chỉ mất 5 TP. Ngân hàng thật khó có bảng này vì họ không biết giao dịch rửa tiền nào bị bỏ sót. Dataset tổng hợp cho bạn biết điều đó.
 
+**Đang chạy (01/01/2027): phần đo.** DAG `measure`, chạy bằng tay, dưới danh tính `svc-eval`: bước 1 và 2 ở trên, cộng với alert sai theo hành vi bình thường, cho từng tháng và cho cả khoảng ngày, và các tên được cấy của UC2. Số liệu là số tổng hợp trong `gold.rule_performance`, `gold.typology_coverage`, `gold.fp_by_normal_pattern` và `gold.screening_performance`; không có tài khoản hay giao dịch nào trong đó. Việc đo không đổi ngưỡng nào.
+
+- **Ba cấp, không phải hai.** Thêm cấp ALERT bên cạnh TXN và ACCOUNT: trong 100 alert, bao nhiêu cái đáng mở. Một alert đúng khi có ít nhất một giao dịch của nó là rửa tiền. Cấp này không có recall, vì không ai nói được đáng lẽ phải có bao nhiêu alert.
+- **`base_rate` đứng cạnh mỗi precision:** người chọn bừa giao dịch hoặc tài khoản sẽ đúng bao nhiêu. Rule đúng 15% là tốt khi base rate là 0,1%, và vô dụng khi base rate cũng là 15%.
+- **Một vụ được bắt** khi một rule đang dùng chỉ vào ít nhất một giao dịch của vụ đó, bất kể lúc nào. `detected_by` cho biết mỗi rule bắt được bao nhiêu vụ: đó là ma trận typology × rule.
+- **Một alert của UC4 chỉ tính cho một tài khoản,** nơi dòng tiền bắt đầu, nên ở cấp ACCOUNT một vòng bốn tài khoản chỉ tìm được nhiều nhất một. Cấp TXN và số vụ cho thấy phần còn lại.
+- **UC2:** một tên được cấy coi là tìm thấy khi hit rơi đúng vào thực thể đã cấy. Precision trên AMLGentex nói lên rất ít: các tên còn lại được sinh sao cho không giống danh sách.
+- **Chưa có:** thử ngưỡng (bước 3) và mô hình xếp hạng (bước 4). Ai chọn ngưỡng sau khi đọc các số này là đã dùng nhãn, nên việc thử ngưỡng cần những ngày chưa từng được xem (8 tuần holdout của tài liệu 07).
+
 ## Danh mục dataset miễn phí
 
 Ba nguồn đủ cho cả 6 use case: một bộ sinh dữ liệu làm luồng chính (AMLGentex), một bộ có nhãn quy mô lớn làm benchmark (IBM HI-Large), và một danh sách công khai cho UC2 (OpenSanctions).

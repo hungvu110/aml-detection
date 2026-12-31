@@ -20,6 +20,7 @@ import re
 import sys
 import tempfile
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,7 +73,7 @@ def create_tables(spark, tables: list[dict]) -> None:
 def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, graph_job, labels_job, rules_job, screening_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
@@ -98,6 +99,21 @@ def run_jobs(spark) -> None:
         spark.sql(f"INSERT INTO {local('aml_shared.reference.watchlist_entity')} (entity_id, snapshot_date, name, name_norm) VALUES ('e', DATE'{DAY}', 'n', 'n')")
         return screening_job.run(spark, source, DAY, RUN, write=day_writer(screening_job.replace_hits), read=common["read"])
 
+    def measured_rules(source: str) -> int:
+        """It refuses a period without an alert, and an alert on a transaction without a label."""
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
+                  f"VALUES ('1', 'R2', '1', 'a', DATE'{DAY}', array('t'), false)")
+        spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.txn_label')} (txn_id, business_date, is_sar) VALUES ('t', DATE'{DAY}', true)")
+        return measure_job.run_rules(spark, source, DAY, DAY, RUN, write=day_writer(measure_job.replace_periods(date.fromisoformat(DAY), date.fromisoformat(DAY))), **common)
+
+    def measured_screening(source: str) -> int:
+        """It refuses a day without a hit, and labels without a planted name."""
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.screening_hit')} (account_key, entity_id, business_date, match_class, list_snapshot_date, thresholds_version) "
+                  f"VALUES ('a', 'e', DATE'{DAY}', 'MATCH', DATE'{DAY}', '1')")
+        spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.screening_truth')} (account_key, planted_entity_id, planted_snapshot_date, perturbation_type) "
+                  f"VALUES ('a', 'e', DATE'{DAY}', 'TYPO')")
+        return measure_job.run_screening(spark, source, DAY, RUN, write=day_writer(measure_job.replace_screening), **common)
+
     for source in ("amlgentex", "ibm"):
         ibm = {"variants": ["HI-Small"], "existing": lambda *args: set()} if source == "ibm" else {}
         jobs = [
@@ -108,6 +124,8 @@ def run_jobs(spark) -> None:
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
             *([lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else []),
             lambda: screening(source),
+            *([lambda: measured_rules(source)] if source == "amlgentex" else []),
+            lambda: measured_screening(source),
         ]
         for job in jobs:
             if job() != 0:

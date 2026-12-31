@@ -1,0 +1,153 @@
+"""UC6 (doc 02): what the alerts of UC2, UC3 and UC4 are worth, against the answers in `aml_labels`. Plain functions on DataFrames; nothing here reads or writes
+a table. The detection never sees what is read here, and nothing here changes a threshold.
+
+Three levels, because they give different numbers and none is the right one alone (doc 02, "At which level you measure"):
+
+  ALERT    one alert; right when at least one of its transactions is laundering. What an investigator feels: of 100 alerts, how many were worth opening.
+           There is no recall: nobody can say how many alerts there should have been.
+  TXN      one transaction, counted once, on its own day. All the transactions of the period are the population.
+  ACCOUNT  one account; right when it took part in laundering in the period. The population is the accounts with a transaction in the period.
+
+`base_rate` is what somebody who picks transactions or accounts blindly would get right. A precision means nothing without it.
+A version on trial (SHADOW) is measured like the others, and is left out of `ALL`, of the coverage and of what "another rule" found.
+"""
+from datetime import date, timedelta
+
+from pyspark.sql import Column, DataFrame, functions as F
+
+ALL, NONE = "ALL", "NONE"
+RULE, PERIOD = ["rule_id", "rule_version"], ["period_start", "period_end"]
+
+
+def periods(spark, first: date, last: date) -> DataFrame:
+    """period_start, period_end: each month of the range, cut to it, and the whole range when it has more than one month."""
+    found, start = [], first
+    while start <= last:
+        end = min((start.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1), last)
+        found.append((start, end))
+        start = end + timedelta(days=1)
+    return spark.createDataFrame(found + ([(first, last)] if len(found) > 1 else []), "period_start date, period_end date").coalesce(1)
+
+
+def _in(df: DataFrame, spans: DataFrame, day: str) -> DataFrame:
+    """One row for each period that holds the day."""
+    return df.join(F.broadcast(spans), F.col(day).between(F.col("period_start"), F.col("period_end")))
+
+
+def _share(part: Column, whole: Column) -> Column:
+    return F.when(whole > 0, part / whole)
+
+
+def _count(condition: Column) -> Column:
+    return F.coalesce(F.sum(condition.cast("bigint")), F.lit(0))
+
+
+def evidence(alerts: DataFrame, labels: DataFrame) -> DataFrame:
+    """One row for each transaction of each alert, with its label. is_sar is NULL when the transaction has none: see `without_label`."""
+    known = labels.select("txn_id", F.col("business_date").alias("txn_date"), "is_sar", "pattern_id")
+    one = alerts.select("alert_id", *RULE, "is_shadow", "account_key", "business_date", F.explode("txn_ids").alias("txn_id"))
+    return one.join(known, "txn_id", "left")
+
+
+def without_label(found: DataFrame) -> int:
+    return found.where(F.col("is_sar").isNull()).count()
+
+
+def _and_the_whole(df: DataFrame) -> DataFrame:
+    """The same rows again under the rule ALL: what the rules that are in use find together."""
+    return df.unionByName(df.where(~F.col("is_shadow")).withColumn("rule_id", F.lit(ALL)).withColumn("rule_version", F.lit(ALL)))
+
+
+def _judged(alerts: DataFrame, found: DataFrame) -> DataFrame:
+    """The alerts, with `is_right`."""
+    right = found.groupBy("alert_id").agg(F.max("is_sar").alias("is_right"))
+    return alerts.select("alert_id", *RULE, "is_shadow", "account_key", "business_date").join(right, "alert_id", "left").withColumn("is_right", F.coalesce("is_right", F.lit(False)))
+
+
+def _graded(flagged: DataFrame) -> DataFrame:
+    """tp, fp and unique_tp of each rule and period. `flagged`: what a rule pointed at in a period (`item`), and whether it was right."""
+    flagged = flagged.select(*RULE, "is_shadow", *PERIOD, "item", "is_right").distinct()
+    others = flagged.where(~F.col("is_shadow") & (F.col("rule_id") != ALL)).groupBy(*PERIOD, "item").agg(F.collect_set("rule_id").alias("rules"))
+    alone = F.size(F.array_except(F.coalesce("rules", F.array().cast("array<string>")), F.array("rule_id"))) == 0
+    return flagged.join(others, [*PERIOD, "item"], "left").groupBy(*RULE, *PERIOD).agg(
+        _count(F.col("is_right")).alias("tp"), _count(~F.col("is_right")).alias("fp"), _count(F.col("is_right") & alone).alias("unique_tp"))
+
+
+def rule_performance(alerts: DataFrame, found: DataFrame, labels: DataFrame, bad_days: DataFrame, active: DataFrame, spans: DataFrame) -> DataFrame:
+    """One row for each rule version, period and level, and for ALL of them together. `bad_days` is account_label_daily, `active` account_daily_agg."""
+    judged = _and_the_whole(_judged(alerts, found))
+    by_alert = _in(judged, spans, "business_date").withColumn("item", F.col("alert_id"))
+    bad = _in(bad_days.where("is_sar_day").select("account_key", "business_date"), spans, "business_date").select(*PERIOD, "account_key").distinct()
+    by_account = by_alert.drop("is_right", "item").join(bad.withColumn("is_right", F.lit(True)), [*PERIOD, "account_key"], "left").withColumn(
+        "is_right", F.coalesce("is_right", F.lit(False))).withColumn("item", F.col("account_key"))
+    by_txn = _in(_and_the_whole(found), spans, "txn_date").withColumn("item", F.col("txn_id")).withColumn("is_right", F.col("is_sar"))
+
+    none = F.lit(None).cast("bigint")
+    truth = {
+        "ALERT": spans.select(*PERIOD, none.alias("n_true"), none.alias("n_population")),
+        "TXN": _in(labels, spans, "business_date").groupBy(*PERIOD).agg(_count(F.col("is_sar")).alias("n_true"), F.count("*").alias("n_population")),
+        "ACCOUNT": _in(active.select("account_key", "business_date"), spans, "business_date").groupBy(*PERIOD).agg(F.countDistinct("account_key").alias("n_population"))
+                   .join(bad.groupBy(*PERIOD).agg(F.count("*").alias("n_true")), PERIOD, "left").select(*PERIOD, F.coalesce("n_true", F.lit(0)).alias("n_true"), "n_population"),
+    }
+    # a rule that was silent in a month has a row with zeros: a row that is not there would look like a month that was not measured
+    every = judged.select(*RULE).distinct().crossJoin(F.broadcast(spans))
+    raised = by_alert.groupBy(*RULE, *PERIOD).agg(F.count("*").alias("n_alerts"))
+    result = None
+    for level, flagged in (("ALERT", by_alert), ("TXN", by_txn), ("ACCOUNT", by_account)):
+        rows = (every.join(raised, [*RULE, *PERIOD], "left").join(_graded(flagged), [*RULE, *PERIOD], "left").fillna(0, ["n_alerts", "tp", "fp", "unique_tp"])
+                .join(truth[level], PERIOD, "left").withColumn("level", F.lit(level)))
+        result = rows if result is None else result.unionByName(rows)
+    return (result.withColumn("unique_tp", F.when((F.col("level") != "ALERT") & (F.col("rule_id") != ALL), F.col("unique_tp")))
+            .withColumn("precision", _share(F.col("tp"), F.col("tp") + F.col("fp"))).withColumn("recall", _share(F.col("tp"), F.col("n_true")))
+            .withColumn("base_rate", _share(F.col("n_true"), F.col("n_population"))))
+
+
+def typology_coverage(found: DataFrame, cases: DataFrame, spans: DataFrame) -> DataFrame:
+    """One row for each kind of laundering case (and ALL) of the cases that began in the period. A case is detected when a rule in use pointed at one of its
+    transactions, whenever that was; `detected_by` says for each rule how many of the cases."""
+    one = cases.groupBy("pattern_id").agg(F.min("pattern_type").alias("typology"), F.min("first_date").alias("first_date"))
+    caught = found.where(F.col("is_sar") & ~F.col("is_shadow") & F.col("pattern_id").isNotNull()).groupBy("pattern_id").agg(F.collect_set("rule_id").alias("rules"))
+    placed = _in(one, spans, "first_date").join(caught, "pattern_id", "left")
+    placed = placed.unionByName(placed.withColumn("typology", F.lit(ALL)))
+    key = [*PERIOD, "typology"]
+    totals = placed.groupBy(*key).agg(F.count("*").alias("n_true"), F.count("rules").alias("n_detected"))
+    by_rule = (placed.select(*key, F.explode("rules").alias("rule_id")).groupBy(*key, "rule_id").agg(F.count("*").alias("n"))
+               .groupBy(*key).agg(F.map_from_entries(F.sort_array(F.collect_list(F.struct("rule_id", "n")))).alias("detected_by")))
+    empty = F.create_map().cast("map<string,bigint>")
+    return totals.join(by_rule, key, "left").withColumn("detected_by", F.coalesce("detected_by", empty)).withColumn("recall", _share(F.col("n_detected"), F.col("n_true")))
+
+
+def fp_by_normal_pattern(alerts: DataFrame, found: DataFrame, normal: DataFrame, active: DataFrame, spans: DataFrame) -> DataFrame:
+    """The false alerts of each rule by what their account normally does. An account in several kinds of pattern counts in each, so the shares add up to more
+    than 1; `share_of_accounts` is how common the kind is, and only a share of false alerts well above it says something."""
+    kinds = normal.select("account_key", F.col("pattern_type").alias("normal_pattern_type")).distinct()
+
+    def with_kind(df: DataFrame) -> DataFrame:
+        return df.join(kinds, "account_key", "left").fillna(NONE, ["normal_pattern_type"])
+
+    wrong = _in(_and_the_whole(_judged(alerts, found)).where(~F.col("is_right")), spans, "business_date")
+    totals = wrong.groupBy(*RULE, *PERIOD).agg(F.count("*").alias("n_all"))
+    seen = _in(active.select("account_key", "business_date"), spans, "business_date").select(*PERIOD, "account_key").distinct()
+    common = (with_kind(seen).groupBy(*PERIOD, "normal_pattern_type").agg(F.count("*").alias("n_kind"))
+              .join(seen.groupBy(*PERIOD).agg(F.count("*").alias("n_accounts")), PERIOD))
+    return (with_kind(wrong).groupBy(*RULE, *PERIOD, "normal_pattern_type").agg(F.count("*").alias("n_fp")).join(totals, [*RULE, *PERIOD])
+            .join(common, [*PERIOD, "normal_pattern_type"], "left")
+            .select(*RULE, *PERIOD, "normal_pattern_type", "n_fp", _share(F.col("n_fp"), F.col("n_all")).alias("share_of_fp"),
+                    F.coalesce(_share(F.col("n_kind"), F.col("n_accounts")), F.lit(0.0)).alias("share_of_accounts")))
+
+
+def screening_performance(hits: DataFrame, truth: DataFrame) -> DataFrame:
+    """UC2: one row for each way a planted name was altered, and ALL. Found means the entity that was planted; a hit on somebody else with a close name is not.
+    How many matches were wrong can only be said for all accounts together: a wrong one has no way it was altered."""
+    best = hits.groupBy("account_key", F.col("entity_id").alias("planted_entity_id")).agg(F.min("match_class").alias("found_as"))        # MATCH comes before REVIEW
+    placed = truth.select("account_key", "planted_entity_id", "perturbation_type").join(best, ["account_key", "planted_entity_id"], "left")
+    placed = placed.unionByName(placed.withColumn("perturbation_type", F.lit(ALL)))
+    is_match, is_review = F.coalesce(F.col("found_as") == "MATCH", F.lit(False)), F.coalesce(F.col("found_as") == "REVIEW", F.lit(False))
+    rows = placed.groupBy("perturbation_type").agg(F.count("*").alias("n_true"), _count(is_match).alias("n_match"), _count(is_review).alias("n_review"))
+    matched = hits.where(F.col("match_class") == "MATCH").agg(F.countDistinct("account_key").alias("accounts"))
+    whole = F.col("perturbation_type") == ALL
+    return (rows.crossJoin(matched).withColumn("n_missed", F.col("n_true") - F.col("n_match") - F.col("n_review"))
+            .withColumn("recall_match", _share(F.col("n_match"), F.col("n_true")))
+            .withColumn("recall_any", _share(F.col("n_match") + F.col("n_review"), F.col("n_true")))
+            .withColumn("n_accounts_match", F.when(whole, F.col("accounts"))).withColumn("precision_match", F.when(whole, _share(F.col("n_match"), F.col("accounts"))))
+            .drop("accounts"))

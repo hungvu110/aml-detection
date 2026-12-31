@@ -93,3 +93,12 @@ score_between_0_and_1:
 rank_within_candidates:
   says: The rank of a hit is one of its candidates
   why: An investigator reads "2 of 40". A rank outside of it means that hits were lost or counted twice.
+found_not_more_than_there_is:
+  says: Nobody finds more laundering than there is
+  why: A join that repeats a row counts a case twice, and the recall of a rule would look better than it is.
+shares_between_0_and_1:
+  says: Precision, recall and every other share are between 0 and 1
+  why: A share outside of it means that two numbers of different things were divided.
+every_planted_name_is_accounted_for:
+  says: Every planted name was found as a match, found as a review, or missed
+  why: A name that is in none of the three would make the recall look better or worse without a trace.

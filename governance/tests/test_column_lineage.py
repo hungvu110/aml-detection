@@ -2,7 +2,10 @@
 workflow `lineage` keeps equal to what the code of the jobs does). Standard library and PyYAML only: the workflow `contracts` runs it.
 
 What it cannot see: a value that a job collects in its driver and puts back, and which kind of join was used. One job does the first: the screening of UC2 sends the
-names of the customers to its workers to compare them. processing/tests/test_screening.py checks that none of them is in its table or its log."""
+names of the customers to its workers to compare them. processing/tests/test_screening.py checks that none of them is in its table or its log.
+
+The totals of UC6 (class C6 of doc 06 s3) are made from labels, that is what they are for. In those tables a label may be counted in a number, and may decide which
+rows there are; a column of text that takes something from a label is still a leak, unless ALLOWED names it."""
 import copy
 import json
 import unittest
@@ -27,6 +30,7 @@ _CASE_KEY = ("ts", "from_bank", "from_account_raw", "to_bank", "to_account_raw",
 _CASE = ({"bronze.patterns.variant": {"JOIN", "GROUP_BY", "FILTER"}, **{f"bronze.patterns.{name}": {"JOIN", "GROUP_BY"} for name in _CASE_KEY}},
          "a left join on a key made unique first: it adds the case for txn_label, and no row comes or goes. That it stays a left join is tested in "
          "processing/tests/test_silver_transaction.py")
+_KIND = "the name of a kind of case, the same for all of them: it names no case, no account and no transaction"
 ALLOWED = {
     ("silver.transaction", "txn_id"): _ORDER, ("silver.transaction_ext", "txn_id"): _ORDER,
     ("silver.transaction", ROWS): _CASE, ("silver.transaction_ext", ROWS): _CASE,
@@ -34,7 +38,12 @@ ALLOWED = {
                                             "the legal type at the start of the name (Corporation #123), never the name: the contract allows six values"),
     ("gold.screening_hit", ROWS): ({f"silver.account_ext.{name}": {"FILTER", "JOIN"} for name in ("customer_name", "entity_name")},
                                    "the name of a customer decides which accounts have a hit, which is what a screening is; no column holds it"),
+    ("gold.typology_coverage", "typology"): ({"laundering_pattern.pattern_type": {"AGGREGATION"}}, _KIND),
+    ("gold.fp_by_normal_pattern", "normal_pattern_type"): ({"normal_pattern.pattern_type": {"CONDITIONAL", "TRANSFORMATION"}}, _KIND),
+    ("gold.screening_performance", "perturbation_type"): ({"screening_truth.perturbation_type": {"IDENTITY"}}, _KIND),
 }
+COUNTING = {"AGGREGATION", "CONDITIONAL"}      # sum(CASE WHEN is_sar ...)
+NUMBERS = {"bigint", "double"}
 # (table without its catalog) -> the tables it reads beside its declared inputs
 ALLOWED_INPUTS = {"silver.transaction": {"bronze.patterns"}, "silver.transaction_ext": {"bronze.patterns"},      # the same left join
                   "features.account_counterparty": {"features.account_counterparty"}}                            # the pairs seen before the day
@@ -60,6 +69,23 @@ def levels() -> dict[str, str]:
     return found
 
 
+def totals() -> dict[str, set[str]]:
+    """Table of class C6 in gold -> its columns that are numbers."""
+    found = {}
+    for path in (ROOT / "contracts" / "gold").glob("*.odcs.yaml"):
+        contract = yaml.safe_load(path.read_text())
+        properties = {p["property"]: p["value"] for p in contract["customProperties"]}
+        if properties["classification"] == "C6":
+            for catalog in properties["catalogs"]:
+                found[f"{catalog}.{contract['id']}"] = {c["name"] for c in contract["schema"][0]["properties"] if c["physicalType"] in NUMBERS}
+    return found
+
+
+def without_source(name: str) -> str:
+    """aml_amlgentex.gold.x -> gold.x, and aml_labels.amlgentex.x -> x: what ALLOWED calls it."""
+    return name.split(".", 2)[2] if name.startswith("aml_labels.") else name.split(".", 1)[1]
+
+
 def declared_inputs() -> dict[str, set[str]]:
     found = {}
     for job in yaml.safe_load((ROOT / "governance" / "lineage.yaml").read_text())["jobs"]:
@@ -69,7 +95,7 @@ def declared_inputs() -> dict[str, set[str]]:
     return found
 
 
-LEVELS, DECLARED = levels(), declared_inputs()
+LEVELS, DECLARED, TOTALS = levels(), declared_inputs(), totals()
 
 
 def leaks(lineage: dict) -> list[str]:
@@ -83,7 +109,8 @@ def leaks(lineage: dict) -> list[str]:
         for column, sources in [*said["columns"].items(), (ROWS, said["rows"])]:
             allowed = ALLOWED.get((short, column), ({}, ""))[0]
             for source, how in sources.items():
-                if source in LEVELS and LEVELS.get(f"{table}.{column}") != LEVELS[source] and not set(how) <= allowed.get(source.removeprefix(f"{catalog}."), set()):
+                counted = table in TOTALS and LEVELS.get(source) == "C5" and (column == ROWS or column in TOTALS[table] and set(how) <= COUNTING)
+                if source in LEVELS and LEVELS.get(f"{table}.{column}") != LEVELS[source] and not counted and not set(how) <= allowed.get(without_source(source), set()):
                     found.append(f"{table}.{column} <- {source} ({LEVELS[source]}, {', '.join(how)})")
         # a table can be used without any of its columns (a count of its rows)
         extra = {f"{catalog}.{name}" for name in ALLOWED_INPUTS.get(short, set())}
@@ -126,10 +153,22 @@ class ColumnLineageTest(unittest.TestCase):
         lineage["aml_ibm.features.account_daily_agg"]["inputs"].append("aml_labels.ibm.txn_label")
         self.assertEqual(leaks(lineage), ["aml_ibm.features.account_daily_agg reads aml_labels.ibm.txn_label, which governance/lineage.yaml does not name"])
 
+    def test_a_total_may_count_a_label_and_hold_none(self):
+        table, label = "aml_amlgentex.gold.rule_performance", "aml_labels.amlgentex.txn_label"
+        self.assertEqual(self.broken(table, "tp", f"{label}.is_sar", "AGGREGATION", "CONDITIONAL"), [])
+        self.assertEqual(len(self.broken(table, "tp", f"{label}.is_sar", "IDENTITY")), 1)                     # the label itself, not a count
+        self.assertEqual(len(self.broken(table, "rule_id", f"{label}.txn_id", "AGGREGATION")), 1)             # max(txn_id) is a transaction
+        self.assertEqual(len(self.broken("aml_amlgentex.gold.typology_coverage", "typology", f"{label}.pattern_id", "AGGREGATION")), 1)
+        self.assertEqual(len(self.broken(table, ROWS, "aml_amlgentex.silver.account_ext.customer_name", "FILTER")), 1)      # a name is no label
+        self.assertEqual(len(self.broken("aml_amlgentex.gold.alert_raw", ROWS, f"{label}.is_sar", "FILTER")), 1)            # an alert is no total
+
+    def test_the_tables_of_totals_are_those_of_uc6(self):
+        self.assertEqual({t.split(".", 1)[1] for t in TOTALS}, {f"gold.{t}" for t in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance")})
+
     def test_every_exception_is_still_needed(self):
         for (short, column), (sources, _) in ALLOWED.items():
             tables = [t for t in LINEAGE if t.split(".", 1)[1] == short]
-            found = {s.split(".", 1)[1]: set(how) for t in tables for s, how in (LINEAGE[t]["rows"] if column == ROWS else LINEAGE[t]["columns"].get(column, {})).items()}
+            found = {without_source(s): set(how) for t in tables for s, how in (LINEAGE[t]["rows"] if column == ROWS else LINEAGE[t]["columns"].get(column, {})).items()}
             for source, ways in sources.items():
                 with self.subTest(short, column=column, source=source):
                     self.assertEqual(found.get(source), ways)

@@ -1,0 +1,130 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.fp_by_normal_pattern
+name: gold_fp_by_normal_pattern
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-eval
+    role: producer
+description:
+  purpose: 'UC6: on which kind of normal behaviour the false alerts fall. Totals only. GRAIN: one rule version and one kind of normal pattern in one period'
+customProperties:
+- property: catalogs          # aml_ibm joins with the rules of IBM
+  value:
+  - aml_amlgentex
+- property: kind
+  value: output
+- property: classification
+  value: C6
+# No partition: a few hundred rows.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: fp_by_normal_pattern
+  physicalName: fp_by_normal_pattern
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: rule_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The rule of UC3 or the pattern of UC4, or ALL for every rule in use together'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: rule_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The version of its thresholds, or ALL'
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: period_start
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'First day of the measured period: a month, or the whole range that was measured'
+    primaryKey: true
+    primaryKeyPosition: 3
+  - name: period_end
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'Last day of the measured period'
+    primaryKey: true
+    primaryKeyPosition: 4
+  - name: normal_pattern_type
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The kind of legitimate behaviour of aml_labels.normal_pattern, or NONE'
+    primaryKey: true
+    primaryKeyPosition: 5
+  - name: n_fp
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'False alerts on accounts of this kind; an account of several kinds counts in each'
+  - name: share_of_fp
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_fp over all the false alerts of the rule; the shares add up to more than 1'
+  - name: share_of_accounts
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'How many of the active accounts are of this kind; a share_of_fp well above it says that the rule mistakes this behaviour for laundering'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'AMLGENTEX or IBM'
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - AMLGENTEX
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_fp < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: shares_between_0_and_1
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE share_of_fp < 0 OR share_of_fp > 1 OR share_of_accounts < 0 OR share_of_accounts > 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
