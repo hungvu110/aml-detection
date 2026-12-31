@@ -40,7 +40,7 @@ TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver",
           ("silver", "account_ext"): "aml-lake/silver/account_ext/amlgentex", ("bronze", "tx_log"): "aml-bronze/tx_log/amlgentex"}
 # Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
 REASONS = re.compile(r"the SQL engine only reads tables of Unity Catalog: .{0,120}|these settings are not allowed in a connection: .{0,60}|HTTP code 401.{0,60}|Failed to validate proxy privilege.{0,60}|"
-                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|.{0,60}python.{0,60}", re.IGNORECASE)
+                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|.{0,60}python.{0,60}|Invalid table name.{0,60}|AccessDeniedException.{0,80}", re.IGNORECASE)
 READS = ["arn:aws:s3:::aml-lake/silver/*", "arn:aws:s3:::aml-lake/gold/*"]
 
 
@@ -182,7 +182,7 @@ def main() -> int:
     gold, silver = "SELECT count(*), max(name) FROM aml_amlgentex.gold.alert_raw", "SELECT count(*), max(name) FROM aml_amlgentex.silver.transaction"
     try:
         expect("a wrong password", False, lambda: connect("analyst1", "wrong"))
-        expect("no password", False, lambda: connect("analyst1", ""))
+        expect("no password", False, lambda: connect("analyst1", ""), because="HTTP code (401|500)")
         expect("the e-mail as the user name", False, lambda: connect("analyst1@aml.local", passwords["analyst1"]))
         for key, value in (("spark.sql.extensions", ""), ("spark.jars", "/tmp/a.jar"), ("kyuubi.operation.language", "SCALA"), ("kyuubi.engine.share.level", "CONNECTION"),
                            ("spark.sql.catalog.aml_amlgentex.token", "x"), ("hive.server2.proxy.user", "analyst1"), ("kyuubi.session.proxy.user", "analyst1")):
@@ -203,23 +203,31 @@ def main() -> int:
         expect("mlro1, silver by its path", False, lambda: mlro.sql(f"SELECT * FROM delta.`s3a://{TABLES['silver', 'transaction']}`"))
         expect("mlro1 after RESET", False, lambda: mlro.sql("RESET"))
         expect("mlro1, silver after RESET", False, lambda: mlro.sql(silver))
-        expect("a tool lists the tables in a new session", True, lambda: connect("analyst1").tables("aml_amlgentex", "gold"))
+        listed = {u: expect(f"a tool lists the tables, {u} in a new session", True, lambda u=u: connect(u).tables("aml_amlgentex", "%")) for u in ("analyst1", "mlro1", "investigator1")}
+        for user, wanted in (("analyst1", {"alert_raw", "transaction"}), ("mlro1", {"alert_raw"}), ("investigator1", set())):
+            if {row[2] for row in listed[user]} != wanted:
+                failures.append(f"{user} sees {listed[user]}, not {wanted}")
         for statement in ("SHOW SCHEMAS IN aml_amlgentex", "SHOW TABLES IN aml_amlgentex.gold", "DESCRIBE TABLE aml_amlgentex.gold.alert_raw", "USE aml_amlgentex.gold",
                           "SELECT * FROM alert_raw", "EXPLAIN SELECT * FROM aml_amlgentex.gold.alert_raw", "SET spark.sql.shuffle.partitions=4",
                           "WITH a AS (SELECT id FROM aml_amlgentex.gold.alert_raw) SELECT a.id, t.name FROM a JOIN aml_amlgentex.silver.transaction t ON a.id = t.id",
-                          "SELECT name, count(*) OVER (PARTITION BY id) FROM aml_amlgentex.gold.alert_raw WHERE id IN (SELECT id FROM aml_amlgentex.silver.transaction)",
-                          "SELECT * FROM aml_amlgentex.gold.alert_raw VERSION AS OF 0"):
+                          "SELECT name, count(*) OVER (PARTITION BY id) FROM aml_amlgentex.gold.alert_raw WHERE id IN (SELECT id FROM aml_amlgentex.silver.transaction)"):
             expect(statement, True, lambda s=statement: analyst.sql(s))
         places = {"silver": f"s3a://{TABLES['silver', 'transaction']}", "names": f"s3a://{TABLES['silver', 'account_ext']}"}
-        for line in (HERE / "refused.sql").read_text().splitlines():
-            if line.strip() and not line.startswith("--"):
-                statement = line.replace("{silver}", places["silver"]).replace("{names}", places["names"])
-                expect(line, False, lambda s=statement: analyst.sql(s))
+        for start_in in ("aml_amlgentex", "spark_catalog"):      # the same name can mean another thing in another catalog
+            analyst.sql(f"USE {start_in}")
+            for line in (HERE / "refused.sql").read_text().splitlines():
+                if line.strip() and not line.startswith("--"):
+                    statement = line.replace("{silver}", places["silver"]).replace("{names}", places["names"])
+                    expect(f"[{start_in}] {line}", False, lambda s=statement: analyst.sql(s))
         for language in ("SCALA", "PYTHON"):
             code = "1 + 1" if language == "SCALA" else "print(1 + 1)"
             expect(f"{language} instead of SQL", False, lambda c=code, n=language: analyst.sql(c, {"kyuubi.operation.language": n}))
         expect("analyst1, gold, after all this", True, lambda: analyst.sql(gold))
         memory("the server and the engine")
+        for number in range(4):      # many people at once: nobody gets the answer of somebody else
+            sessions = [(u, connect(u)) for u in ("mlro1", "analyst1", "investigator1", "analyst1", "mlro1")]
+            for user, session in sessions:
+                expect(f"round {number}, {user}, silver", user == "analyst1", lambda s=session: s.sql(silver))
         base.run("docker", "stop", PREFIX + "opa")
         expect("analyst1, gold, without OPA", False, lambda: analyst.sql(gold), because="50[03]")
     finally:

@@ -20,6 +20,11 @@ class SessionGate extends SessionConfAdvisor {
   override def getConfOverlay(user: String, sessionConf: JMap[String, String]): JMap[String, String] = {
     val refused = SessionGate.refused(sessionConf.asScala.keys)
     if (refused.nonEmpty) throw new SecurityException(s"these settings are not allowed in a connection: ${refused.mkString(", ")}")
-    Collections.emptyMap[String, String]()
+    // Tools ask for the list of tables before any statement, and Kyuubi then does not say who asks. So the new session opens every catalog at once, as this
+    // person; the first catalog is the one the session starts in. The name goes into SQL: TokenStore accepts only letters, digits, dot, dash and underscore.
+    TokenStore.file(user)
+    val catalogs = sys.env("AML_SQL_CATALOGS").split(',').map(_.trim).filter(_.nonEmpty)
+    val opening = s"SET aml.sql.user=$user" +: (catalogs.tail :+ catalogs.head).map(c => s"USE $c")
+    Collections.singletonMap("kyuubi.session.engine.spark.initialize.sql", opening.mkString(";"))
   }
 }
