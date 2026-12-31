@@ -18,7 +18,7 @@ def day(n):
 TXNS = {"s1": (5, "c1"), "s2": (6, "c1"), "s3": (33, "c2"), "s4": (20, "c3"), "n1": (5, None), "n2": (7, None), "n3": (34, None), "n4": (35, None)}
 # alert: (rule, version, account, day, its transactions, shadow)
 ALERTS = {"a1": ("R2", "1", "x", 6, ["s1", "n1"], False), "a2": ("R3", "1", "y", 6, ["s1", "s2"], False), "a3": ("R3", "1", "z", 7, ["n2"], False),
-          "a4": ("R3", "1", "z", 35, ["n3", "n4"], False), "a5": ("R2", "2", "w", 33, ["s3"], True)}
+          "a4": ("R3", "1", "z", 35, ["n3", "n4"], False), "a5": ("R2", "2", "w", 33, ["s1", "s3"], True)}
 CASES = {"c1": ("cycle", 5), "c2": ("cycle", 33), "c3": ("fan_in", 20)}
 
 
@@ -74,8 +74,8 @@ def test_an_account_is_right_when_it_laundered_in_the_period(performance):
 def test_the_system_as_a_whole_leaves_out_what_is_on_trial(performance):
     row = performance[M.ALL, M.ALL, "TXN", *BOTH]
     assert numbers(row) == (4, 2, 4, 4, 8, None)                 # s3 was only found by the version on trial
-    assert performance["R2", "2", "TXN", *BOTH]["tp"] == 1       # which is measured all the same
-    assert performance["R2", "2", "TXN", *BOTH]["unique_tp"] == 1
+    on_trial = performance["R2", "2", "TXN", *BOTH]              # which is measured all the same
+    assert (on_trial["tp"], on_trial["unique_tp"]) == (2, 1)     # s1 is no news: version 1 of the same rule, which is in use, finds it too
 
 
 def test_a_rule_without_an_alert_in_a_month_has_a_row_that_says_so(performance):

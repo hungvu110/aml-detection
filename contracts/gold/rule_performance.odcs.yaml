@@ -65,7 +65,7 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: 'ALERT (one alert, right when one of its transactions is laundering), TXN (one transaction, counted once) or ACCOUNT (one account, right when it laundered in the period)'
+    description: 'ALERT (one alert, right when one of its transactions is laundering), TXN (one transaction, counted once, in the period of its own day) or ACCOUNT (the account of an alert, right when it laundered in the same period; in a month, an alert of the first days can look wrong because the laundering was in the month before)'
     primaryKey: true
     primaryKeyPosition: 5
     quality:
@@ -109,7 +109,7 @@ schema:
     logicalType: number
     physicalType: double
     required: false
-    description: 'tp over (tp + fp); NULL when the rule was silent'
+    description: 'tp over (tp + fp); NULL when the rule pointed at nothing of the period'
   - name: recall
     logicalType: number
     physicalType: double
@@ -124,7 +124,7 @@ schema:
     logicalType: integer
     physicalType: bigint
     required: false
-    description: 'What was right and no other rule in use found; near 0, the rule may be retired. NULL for ALERT and for ALL'
+    description: 'What was right and no other rule version in use found; near 0, the rule may be retired. NULL for ALERT and for ALL'
   - name: source_system
     logicalType: string
     physicalType: string

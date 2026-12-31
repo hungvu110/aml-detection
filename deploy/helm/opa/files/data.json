@@ -464,18 +464,6 @@
     "service-account-svc-eval"
    ],
    "catalogs": [
-    "aml_labels"
-   ],
-   "schema": "*",
-   "privileges": [
-    "SELECT"
-   ]
-  },
-  {
-   "users": [
-    "service-account-svc-eval"
-   ],
-   "catalogs": [
     "aml_amlgentex",
     "aml_ibm"
    ],

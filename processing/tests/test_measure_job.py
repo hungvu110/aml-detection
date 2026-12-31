@@ -37,9 +37,33 @@ def test_no_account_no_transaction_and_no_case_is_in_what_is_written(spark):
     assert not text & {*"xyzwqp", "s1", "s2", "s3", "n1", "n2", "c1", "c2", "c3", "a1", "a2"}
 
 
+def across_the_month(given):
+    """A cycle that begins on 20 January (s4, of the case c3) and closes on 4 February (s3)."""
+    late = given["alert_raw"].where("alert_id = 'a4'").withColumn("alert_id", F.lit("a6")).withColumn("rule_id", F.lit("CYCLE")).withColumn("txn_ids", F.expr("array('s3', 's4')"))
+    return {"alert_raw": given["alert_raw"].unionByName(late)}
+
+
+def test_a_month_has_the_same_numbers_whatever_range_it_is_measured_in(spark):
+    def january(last):
+        code, written, _ = rules(spark, BOTH[0], last, across_the_month)
+        assert code == 0
+        return {table: sorted(str({k: v for k, v in r.asDict().items() if k != "loaded_at"}) for r in rows if r["period_end"] == day(31)) for table, rows in written.items()}
+
+    alone, with_february = january(day(31)), january(BOTH[1])
+    assert alone == with_february
+    [fan_in] = [r for r in alone["aml_amlgentex.gold.typology_coverage"] if "'fan_in'" in r]
+    assert "'n_detected': 1" in fan_in and "'CYCLE': 1" in fan_in          # found by an alert of February
+
+
+def without(name, condition="false"):
+    return lambda given: {name: given[name].where(condition)}
+
+
 @pytest.mark.parametrize("first, last, change", [
-    (dt.date(2025, 5, 1), dt.date(2025, 5, 31), None),                                                     # no alert
-    (*BOTH, lambda given: {"txn_label": given["txn_label"].where("txn_id <> 'n2'")}),                      # an alert on a transaction without a label
+    (dt.date(2025, 5, 1), dt.date(2025, 5, 31), None),                     # no alert
+    (*BOTH, without("txn_label", "txn_id <> 'n2'")),                       # an alert on a transaction without a label
+    (*BOTH, without("account_label_daily")), (*BOTH, without("account_label_daily", "business_date <> '2025-01-06'")),      # none, and one day short
+    (*BOTH, without("account_daily_agg")), (*BOTH, without("laundering_pattern")), (*BOTH, without("normal_pattern")),
 ])
 def test_what_cannot_be_measured_is_not_written(spark, first, last, change):
     code, written, recorded = rules(spark, first, last, change)

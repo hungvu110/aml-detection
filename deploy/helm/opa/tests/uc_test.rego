@@ -48,9 +48,8 @@ test_svc_detect_writes_its_alerts_and_hits if {
 	not ask("svc-detect@aml.local", "SELECT", table("aml_amlgentex", "gold", "screening_hit"))
 }
 
-# UC6: svc-eval reads the labels and writes its totals; it writes neither a label nor anything that UC5 or a detection reads
-test_svc_eval_measures_and_changes_nothing_it_measures if {
-	ask("svc-eval@aml.local", "SELECT", table("aml_labels", "amlgentex", "txn_label"))
+# UC6: svc-eval writes its totals, and neither a label nor anything that UC5 or a detection reads. That it reads the labels is a grant made in the console
+test_svc_eval_writes_its_totals_and_nothing_it_measures if {
 	ask("svc-eval@aml.local", "SELECT", table("aml_amlgentex", "features", "account_daily_agg"))
 	every name in ["rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance"] {
 		every privilege in ["SELECT", "MODIFY"] {

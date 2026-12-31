@@ -100,10 +100,14 @@ def run_jobs(spark) -> None:
         return screening_job.run(spark, source, DAY, RUN, write=day_writer(screening_job.replace_hits), read=common["read"])
 
     def measured_rules(source: str) -> int:
-        """It refuses a period without an alert, and an alert on a transaction without a label."""
+        """It refuses a period where one of its tables is empty, and an alert on a transaction without a label."""
         spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
                   f"VALUES ('1', 'R2', '1', 'a', DATE'{DAY}', array('t'), false)")
         spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.txn_label')} (txn_id, business_date, is_sar) VALUES ('t', DATE'{DAY}', true)")
+        spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.account_label_daily')} (account_key, business_date, is_sar_day) VALUES ('a', DATE'{DAY}', true)")
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_daily_agg')} (account_key, business_date) VALUES ('a', DATE'{DAY}')")
+        for cases in ("laundering_pattern", "normal_pattern"):
+            spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.{cases}')} (pattern_id, account_key, pattern_type) VALUES ('p', 'a', 'cycle')")
         return measure_job.run_rules(spark, source, DAY, DAY, RUN, write=day_writer(measure_job.replace_periods(date.fromisoformat(DAY), date.fromisoformat(DAY))), **common)
 
     def measured_screening(source: str) -> int:
