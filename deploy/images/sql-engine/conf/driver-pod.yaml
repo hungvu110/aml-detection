@@ -1,0 +1,8 @@
+# What Spark cannot say in a setting about the pod of the driver.
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext: { runAsNonRoot: true, runAsUser: 185, runAsGroup: 185, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: spark-kubernetes-driver
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

@@ -27,7 +27,8 @@ identities:
   - name: svc-history
     runs: Reading the Spark event logs (Spark History Server)
     sparkDriver: false
-  # Not a job: the SQL engine for people (deploy/helm/sql-engine, doc 15). As svc-history, it needs the ServiceAccount to use its MinIO key.
+  # Not a job: the SQL engine for people (deploy/helm/sql-engine, doc 15). Its server starts the driver of the engine, and the driver its executor, as pods; it
+  # never makes a SparkApplication (sparkSubmit: false).
   - name: svc-sql
     runs: The SQL engine for people (Kyuubi), read only
-    sparkDriver: false
+    sparkSubmit: false

@@ -1,10 +1,10 @@
 name: sql-engine-image
 # The image of the SQL engine for people (doc 15): Kyuubi on the Spark image of the jobs, and its end-to-end check with a real Keycloak, OPA, Unity Catalog and
-# MinIO. After a merge the image that passed the check is pushed to GHCR and its tag is written into deploy/values/sql-engine/values.yaml, which Argo CD then
+# MinIO, in a small Kubernetes (kind). After a merge the image that passed the check is pushed to GHCR and its tag is written into deploy/values/sql-engine/values.yaml, which Argo CD then
 # rolls out. A pull request only builds and checks.
 on:
   pull_request:
-    paths: ["deploy/images/sql-engine/**", "deploy/helm/opa/files/uc.rego", "deploy/values/minio/values.yaml", ".github/workflows/sql-engine-image.yml"]
+    paths: ["deploy/images/sql-engine/**", "deploy/helm/sql-engine/**", "deploy/helm/job-identities/**", "deploy/k8s/admission-policies/**", "deploy/helm/opa/files/uc.rego", "deploy/values/minio/values.yaml", ".github/workflows/sql-engine-image.yml"]
   push:
     branches: [main]
     paths: ["deploy/images/sql-engine/**", ".github/workflows/sql-engine-image.yml"]
@@ -18,7 +18,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
@@ -45,7 +45,7 @@ jobs:
       - name: End to end
         run: >-
           uv run --no-project --python 3.11 --with "pyhive==0.7.0" --with "thrift>=0.21" --with "deltalake==1.7.0" --with "pyarrow" --with "pyjwt" --with "cryptography"
-          --with "pyyaml" python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          --with "pyyaml" --with "kazoo" --with "pure-sasl" python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
       - if: github.event_name == 'push'
         uses: docker/login-action@v4
         with:

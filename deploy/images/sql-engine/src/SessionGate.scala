@@ -21,10 +21,11 @@ class SessionGate extends SessionConfAdvisor {
     val refused = SessionGate.refused(sessionConf.asScala.keys)
     if (refused.nonEmpty) throw new SecurityException(s"these settings are not allowed in a connection: ${refused.mkString(", ")}")
     // Tools ask for the list of tables before any statement, and Kyuubi then does not say who asks. So the new session opens every catalog at once, as this
-    // person; the first catalog is the one the session starts in. The name goes into SQL: TokenStore accepts only letters, digits, dot, dash and underscore.
-    TokenStore.file(user)
+    // person; the first catalog is the one the session starts in. The first two lines are for AmlUcToken. The name and the sealed token go into SQL: Seal accepts
+    // only letters, digits, dot, dash and underscore in a name, and makes only those.
+    val sealedToken = Seal.close(user, SignedIn.token(user))
     val catalogs = sys.env("AML_SQL_CATALOGS").split(',').map(_.trim).filter(_.nonEmpty)
-    val opening = s"SET aml.sql.user=$user" +: (catalogs.tail :+ catalogs.head).map(c => s"USE $c")
+    val opening = Seq(s"SET aml.sql.user=$user", s"SET aml.sql.token=$sealedToken") ++ (catalogs.tail :+ catalogs.head).map(c => s"USE $c")
     Collections.singletonMap("kyuubi.session.engine.spark.initialize.sql", opening.mkString(";"))
   }
 }

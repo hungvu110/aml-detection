@@ -2,11 +2,13 @@
 
   1. Keycloak imports the realm of the cluster, plus the client `kyuubi`; OPA gets uc.rego and the seed data.json, as in the cluster
   2. Unity Catalog 0.8 asks that OPA; uc-bootstrap makes the catalogs; svc-schema registers four small tables
-  3. MinIO holds the tables; the engine has the key of `svc-sql` with its policy of the cluster (deploy/values/minio), and a read-only disk
-  4. people connect at the same time and each gets their own answer: analyst1 silver and gold, mlro1 gold only, investigator1 nothing
-  5. every statement of refused.sql is refused, and so are Scala, Python, settings in the connection and a session for somebody else
-  6. OPA stops: nobody reads anything
-It prints how long the first query waits and the memory of the container. Needs docker. Run from the repo root:
+  3. MinIO holds the tables; the engine has the key of `svc-sql` with its policy of the cluster (deploy/values/minio)
+  4. a small Kubernetes (kind) runs the engine with the charts and the admission policies of the cluster: the server, then a driver and an executor
+  5. people connect at the same time and each gets their own answer: analyst1 silver and gold, mlro1 gold only, investigator1 nothing
+  6. every statement of refused.sql is refused, and so are Scala, Python, settings in the connection and a session for somebody else
+  7. another pod cannot offer itself as the engine, nor use the engine without the server; no secret and no token is in a log, a pod or a ConfigMap
+  8. OPA stops: nobody reads anything. The driver dies: the server stays, and the next person gets a new engine. Nobody is left: the engine goes away
+It prints how long the first query waits and the memory of the pods. Needs docker, kind, kubectl, helm and sudo (a route to the pods). Run from the repo root:
   python deploy/images/sql-engine/e2e/sql_engine_e2e.py <image of the engine>
 """
 from __future__ import annotations
@@ -19,6 +21,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -28,17 +31,17 @@ sys.path[:0] = [str(HERE), str(REPO / "access-console" / "e2e"), str(REPO / "dag
 
 import yaml  # noqa: E402
 
+import cluster  # noqa: E402
 import opa_e2e as base  # noqa: E402  (keypair, run, http, wait)
 from aml_common import uc_apply  # noqa: E402
 from kyuubi_client import Refused, Session  # noqa: E402
 
 LOCK = "the SQL engine only reads tables of Unity Catalog"
 NET, PREFIX = "sql-e2e", "sql-e2e-"
-KEYCLOAK, UC, MINIO, ENGINE = 18480, 18081, 19000, 18010
+KEYCLOAK, UC, MINIO = 18480, 18081, 19000
 IMAGES = {"keycloak": "quay.io/keycloak/keycloak:26.8.2", "opa": base.OPA_IMAGE, "uc": "unitycatalog/unitycatalog:v0.8.0",
           "minio": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z"}
 ISSUER = "http://keycloak:8080/realms/aml"
-CATALOGS = "aml_amlgentex,aml_ibm,aml_shared,aml_analysis"
 TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver", "transaction"): "aml-lake/silver/transaction/amlgentex",
           ("silver", "account_ext"): "aml-lake/silver/account_ext/amlgentex", ("bronze", "tx_log"): "aml-bronze/tx_log/amlgentex"}
 # Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
@@ -160,19 +163,32 @@ def main() -> int:
                         "storage_location": f"s3://{place}", "comment": "test"})
 
     # --- 4. the engine
-    start("engine", image, ports={ENGINE: 10010}, extra=("--memory", "4g", "--tmpfs", "/run/aml-tokens:uid=185,mode=0700", "--read-only", "--tmpfs", "/tmp:exec,mode=1777", "--cap-drop", "ALL"),
-          env={"AML_UC_URI": "http://uc:8080", "AML_S3_ENDPOINT": "http://minio:9000", "AML_SQL_CATALOGS": CATALOGS, "AML_TOKEN_DIR": "/run/aml-tokens",
-               "AML_TOKEN_URL": f"{ISSUER}/protocol/openid-connect/token", "AML_CLIENT_ID": "kyuubi", "AML_CLIENT_SECRET": values["CLIENT_KYUUBI"],
-               "AWS_ACCESS_KEY_ID": "svc-sql", "AWS_SECRET_ACCESS_KEY": reader, "AML_ENGINE_MEMORY": "2g", "KYUUBI_JAVA_OPTS": "-Xmx512m"})
-    url = f"http://127.0.0.1:{ENGINE}/cliservice"
-    base.wait("Kyuubi", lambda: base.http(f"http://127.0.0.1:{ENGINE}/")[0] != 0, 90)
-    memory("the server alone")
+    cluster.create(NET, image)
+    keys = {k: secrets.token_hex(16) for k in ("seal", "internal", "zookeeper")}
+    hidden = {"the key of MinIO": reader, "the secret of the client": values["CLIENT_KYUUBI"], **{f"the shared key {k}": v for k, v in keys.items()},
+              **{f"the password of {u}": passwords[u] for u in ("analyst1", "mlro1", "investigator1")}}
+    cluster.kubectl("create", "namespace", cluster.NAMESPACE)
+    cluster.secret("minio-users", {"svc-sql": reader, "svc-pipeline": secrets.token_hex(16)})
+    cluster.secret("sql-engine-oidc", {"client-secret": values["CLIENT_KYUUBI"]})
+    cluster.secret("sql-engine-internal", keys)
+    place = {name: cluster.address(PREFIX + name, NET) for name in ("keycloak", "uc", "minio")}
+    cluster.install(image, {"unityCatalogUri": f"http://{place['uc']}:8080", "minio.endpoint": f"http://{place['minio']}:9000", "engine.idle": "PT1M",
+                            "keycloak.tokenUrl": f"http://{place['keycloak']}:8080/realms/aml/protocol/openid-connect/token"})
+    gate = cluster.server()["status"]["podIP"]
+    url = f"http://{gate}:10010/cliservice"
+    base.wait("Kyuubi", lambda: base.http(f"http://{gate}:10010/")[0] != 0, 90)
+    cluster.memory("nobody is connected")
+
+    opened: list[Session] = []
 
     def connect(user: str, password: str | None = None, settings: dict | None = None) -> Session:
-        return Session(url, user, passwords[user] if password is None else password, settings)
+        opened.append(Session(url, user, passwords[user] if password is None else password, settings))
+        return opened[-1]
 
     def hide(text: str) -> str:
-        return text.replace(reader, "<hidden>").replace(values["CLIENT_KYUUBI"], "<hidden>")
+        for value in hidden.values():
+            text = text.replace(value, "<hidden>")
+        return text
 
     def expect(label: str, wanted: bool, action, because: str | None = None) -> object:
         """wanted: it must work; else it must be refused. The answer or the reason is printed: a refusal must have one of REASONS, or `because`."""
@@ -185,7 +201,7 @@ def main() -> int:
         print(f"{'ok  ' if ok else 'FAIL'} {label}: {'answer' if worked else 'refused'}: {hide((reason[0] if reason else shown)[:600 if not ok else 170])}", flush=True)
         if not ok:
             failures.append(label)
-        if any(secret in shown for secret in (reader, values["CLIENT_KYUUBI"])):
+        if any(value in shown for value in hidden.values()):
             failures.append(f"{label}: the answer holds a secret of the engine")
             print(f"FAIL {label}: the answer holds a secret of the engine", flush=True)
         return answer
@@ -240,46 +256,96 @@ def main() -> int:
         for text in ("${env:AWS_SECRET_ACCESS_KEY}", "${env:AML_CLIENT_SECRET}", "${system:user.home}", "${spark.sql.catalog.aml_ibm.uri}"):
             if expect(f"a statement with {text}", True, lambda t=text: analyst.sql(f"SELECT '{t}'")) != [(text,)]:
                 failures.append(f"{text} is replaced")
-        doors = listening()
-        print(f"      open to other pods: {sorted(doors)}", flush=True)
-        if doors != {10010}:
-            failures.append(f"other pods reach the ports {sorted(doors - {10010})}: the engine asks nobody for a password there")
+        strangers(failures, expect, analyst)
         for language in ("SCALA", "PYTHON"):
             code = "1 + 1" if language == "SCALA" else "print(1 + 1)"
             expect(f"{language} instead of SQL", False, lambda c=code, n=language: analyst.sql(c, {"kyuubi.operation.language": n}))
         expect("analyst1, gold, after all this", True, lambda: analyst.sql(gold))
-        memory("the server and the engine")
+        cluster.memory("after about 120 statements")
         for number in range(4):      # many people at once: nobody gets the answer of somebody else
             sessions = [(u, connect(u)) for u in ("mlro1", "analyst1", "investigator1", "analyst1", "mlro1")]
             for user, session in sessions:
                 expect(f"round {number}, {user}, silver", user == "analyst1", lambda s=session: s.sql(silver))
+        for what, text in cluster.everything().items():
+            for name, value in hidden.items():
+                if value in text:
+                    failures.append(f"{name} is in {what}")
+            if cluster.tokens(text):
+                failures.append(f"a token is in {what}")
+        first = cluster.driver()["metadata"]["name"]
+        cluster.kubectl("delete", "pod", "-n", cluster.NAMESPACE, first, "--grace-period=0", "--force")      # as when a query takes all of its memory
+        expect("mlro1, gold, with a new engine after the driver died", True, lambda: connect("mlro1").sql(gold))
+        if cluster.driver()["metadata"]["name"] == first or cluster.server()["status"]["containerStatuses"][0]["restartCount"]:
+            failures.append("the server did not outlive the driver")
         base.run("docker", "stop", PREFIX + "opa")
-        expect("analyst1, gold, without OPA", False, lambda: analyst.sql(gold), because="50[03]")
+        expect("analyst1, gold, without OPA", False, lambda: connect("analyst1").sql(gold), because="50[03]")
+        for session in opened:
+            session.close()
+        if not cluster.wait_for("the pods of the engine to go away", lambda: not cluster.pods("spark-role in (driver,executor)"), 240):
+            failures.append("the engine stays when nobody is connected")
+        cluster.memory("nobody is connected any more")
     finally:
-        logs = subprocess.run(["docker", "logs", PREFIX + "engine"], capture_output=True, text=True)
-        engine = subprocess.run(["docker", "exec", PREFIX + "engine", "sh", "-c", "cat /tmp/kyuubi-work/*/*.log* 2>/dev/null"], capture_output=True, text=True)
-        everything = logs.stdout + logs.stderr + engine.stdout
-        for what, secret in (("a password", passwords["analyst1"]), ("the key of MinIO", reader), ("the secret of the client", values["CLIENT_KYUUBI"])):
-            if secret in everything:
-                failures.append(f"{what} is in the logs")
-                print(f"--- {what} is in:\n" + "\n".join(line.replace(secret, "<hidden>")[:400] for line in everything.splitlines() if secret in line))
         if failures:
-            print("--- the last lines of the server\n" + "\n".join((logs.stdout + logs.stderr).splitlines()[-60:]))
-            print("--- the last lines of the engine\n" + "\n".join(engine.stdout.splitlines()[-60:]))
+            for what, text in cluster.everything().items():
+                if what.startswith("the log") or "start" in what:
+                    print(f"--- {what}, its last lines\n" + hide("\n".join(text.splitlines()[-50:])))
+            print(cluster.kubectl("get", "pods,services,configmaps", "-n", cluster.NAMESPACE, check=False))
+            print(cluster.kubectl("get", "events", "-n", cluster.NAMESPACE, "--sort-by=.lastTimestamp", check=False)[-3000:])
     print(f"\n{len(failures)} failed" + "".join(f"\n  - {f}" for f in failures))
     return 1 if failures else 0
 
 
-def listening() -> set[int]:
-    """The TCP ports of the container that are not only for itself."""
-    found = set()
-    table = base.run("docker", "exec", PREFIX + "engine", "sh", "-c", "cat /proc/net/tcp /proc/net/tcp6").stdout
-    for fields in (line.split() for line in table.splitlines()):
-        if len(fields) > 3 and fields[3] == "0A":
-            address, port = fields[1].split(":")
-            own = address.endswith("7F") and (len(address) == 8 or address[16:24] == "FFFF0000") or address == "0" * 24 + "01000000"
-            if not own:
-                found.add(int(port, 16))
+def strangers(failures: list[str], expect, analyst: Session) -> None:
+    """What a pod that is neither the server nor the engine can do on their ports."""
+    from kazoo.client import KazooClient
+    from kazoo.exceptions import NoAuthError
+    from pyhive import hive
+
+    server, driver = cluster.server(), cluster.driver()
+    print(f"      open to other pods: server {sorted(cluster.listening(server))}, driver {sorted(cluster.listening(driver))}", flush=True)
+    if cluster.listening(server) != {10010, 2181}:
+        failures.append("the server listens on other ports than those of people and of the list of the engines")
+    zookeeper = KazooClient(f"{server['status']['podIP']}:2181")
+    zookeeper.start(timeout=20)
+    spaces = [f"/{top}" for top in zookeeper.get_children("/") if top != "zookeeper"]
+    engines = [f"{path}/{node}" for path in walk(zookeeper, spaces) for node in zookeeper.get_children(path) if "serverUri" in node or "serviceUri" in node]
+    print(f"      the list of the engines: {engines}", flush=True)
+    if not engines:
+        failures.append("the test found no engine in the list")
+    for path in walk(zookeeper, spaces):
+        for what, action in (("add to", lambda p=path: zookeeper.create(f"{p}/stranger", b"x")), ("change", lambda p=path: zookeeper.set(p, b"x"))):
+            try:
+                action()
+                failures.append(f"a stranger can {what} {path}")
+            except NoAuthError:
+                print(f"ok   a stranger cannot {what} {path}", flush=True)
+    zookeeper.stop()
+    # the driver has three ports: that of the engine, and two of Spark. A port that never answers a stranger has refused too
+    for port in sorted(cluster.listening(driver)):
+        for user, password in (("mlro1", "anything"), ("analyst1", ""), ("kyuubi", "kyuubi")):
+            outcome: list[str] = []
+
+            def attempt(user: str = user, password: str = password, port: int = port, outcome: list[str] = outcome) -> None:
+                try:
+                    hive.Connection(host=driver["status"]["podIP"], port=port, username=user, password=password or None, auth="CUSTOM" if password else None)
+                    outcome.append("open")
+                except Exception as error:  # noqa: BLE001  (each port refuses in its own way)
+                    outcome.append(type(error).__name__)
+
+            thread = threading.Thread(target=attempt, daemon=True)
+            thread.start()
+            thread.join(15)
+            if outcome == ["open"]:
+                failures.append(f"a stranger opens a session of {user} on the port {port} of the driver")
+            else:
+                print(f"ok   a stranger as {user} on the port {port} of the driver: {outcome[0] if outcome else 'no answer'}", flush=True)
+
+
+def walk(zookeeper, paths: list[str]) -> list[str]:
+    found = []
+    for path in paths:
+        found.append(path)
+        found += walk(zookeeper, [f"{path}/{child}" for child in zookeeper.get_children(path)])
     return found
 
 
@@ -288,10 +354,6 @@ def _status(method: str, url: str, token: str, body: dict | None = None) -> int:
         return uc_apply._request(method, url, token, body=body)[0]
     except OSError:
         return 0
-
-
-def memory(what: str) -> None:
-    print(f"      memory, {what}: " + base.run("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", PREFIX + "engine").stdout.strip(), flush=True)
 
 
 if __name__ == "__main__":

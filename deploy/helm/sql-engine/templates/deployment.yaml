@@ -14,12 +14,12 @@ spec:
       labels: { app.kubernetes.io/name: sql-engine, app.kubernetes.io/part-of: aml }
     spec:
       serviceAccountName: {{ .Values.serviceAccountName }}
-      automountServiceAccountToken: false      # it never talks to Kubernetes: the engine runs in this pod
+      # it starts the pods of the engine, with the role spark-driver (chart job-identities)
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 185
         runAsGroup: 185
-        fsGroup: 185                            # the folder of the tokens is written by this user only
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: kyuubi
@@ -31,16 +31,28 @@ spec:
             - { name: AML_SQL_CATALOGS, value: {{ join "," .Values.catalogs | quote }} }
             - { name: AML_UC_URI, value: {{ .Values.unityCatalogUri | quote }} }
             - { name: AML_S3_ENDPOINT, value: {{ .Values.minio.endpoint | quote }} }
-            - { name: AML_ENGINE_MEMORY, value: {{ .Values.engineMemory | quote }} }
             - { name: KYUUBI_JAVA_OPTS, value: {{ printf "-Xmx%s" .Values.serverMemory | quote }} }
-            - { name: AML_TOKEN_DIR, value: /run/aml-tokens }
+            # the pods of the engine: this same image, under this same account
+            - { name: AML_ENGINE_IMAGE, value: "{{ .Values.image.repository }}:{{ .Values.image.tag }}" }
+            - { name: AML_ENGINE_PULL, value: {{ .Values.image.pullPolicy }} }
+            - { name: AML_NAMESPACE, value: {{ .Release.Namespace }} }
+            - { name: AML_SERVICE_ACCOUNT, value: {{ .Values.serviceAccountName }} }
+            - { name: AML_ENGINE_IDLE, value: {{ .Values.engine.idle | quote }} }
+            - { name: AML_DRIVER_MEMORY, value: {{ .Values.engine.driverMemory | quote }} }
+            - { name: AML_EXECUTOR_MEMORY, value: {{ .Values.engine.executorMemory | quote }} }
+            - { name: AML_EXECUTOR_CORES, value: {{ .Values.engine.executorCores | quote }} }
+            # only names: the server never holds the MinIO key, Kubernetes gives it to the pods of the engine
+            - { name: AML_MINIO_SECRET, value: {{ .Values.minio.secretName | quote }} }
+            - { name: AML_MINIO_KEY, value: {{ .Values.minio.secretKey | quote }} }
+            - { name: AML_INTERNAL_SECRET, value: {{ .Values.internalSecretName | quote }} }
+            {{- range $name, $key := dict "AML_SEAL_KEY" "seal" "AML_INTERNAL_KEY" "internal" "AML_ZK_PASSWORD" "zookeeper" }}
+            - name: {{ $name }}
+              valueFrom: { secretKeyRef: { name: {{ $.Values.internalSecretName }}, key: {{ $key }} } }
+            {{- end }}
             - { name: AML_TOKEN_URL, value: {{ .Values.keycloak.tokenUrl | quote }} }
             - { name: AML_CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }} }
             - name: AML_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.keycloak.secretName }}, key: {{ .Values.keycloak.secretKey }} } }
-            - { name: AWS_ACCESS_KEY_ID, value: {{ .Values.minio.accessKey | quote }} }
-            - name: AWS_SECRET_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: {{ .Values.minio.secretName }}, key: {{ .Values.minio.secretKey }} } }
           readinessProbe:
             tcpSocket: { port: http }
             initialDelaySeconds: 10
@@ -56,10 +68,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: tokens, mountPath: /run/aml-tokens }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - name: tokens
-          emptyDir: { medium: Memory, sizeLimit: 1Mi }      # one small file for each person, gone with the pod
         - name: tmp
-          emptyDir: { sizeLimit: 4Gi }                      # settings, logs and what a large query spills
+          emptyDir: { sizeLimit: 1Gi }      # settings and logs
