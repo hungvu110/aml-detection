@@ -33,3 +33,9 @@ provisionClients:
       - name: groups
         protocolMapper: oidc-group-membership-mapper
         config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
+  # The SQL engine (doc 15): a JDBC client such as DBeaver sends a user name and a password, so this client asks Keycloak with them (passwordSignIn). It has
+  # no page to come back to and no account of its own.
+  - realm: aml
+    clientId: kyuubi
+    secret: { namespace: aml, secret: sql-engine-oidc, key: client-secret }
+    passwordSignIn: true
