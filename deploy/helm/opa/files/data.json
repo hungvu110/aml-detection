@@ -467,8 +467,26 @@
     "aml_amlgentex",
     "aml_ibm"
    ],
+   "schema": "silver",
+   "tables": [
+    "account_edge_daily",
+    "transaction"
+   ],
+   "privileges": [
+    "SELECT"
+   ]
+  },
+  {
+   "users": [
+    "service-account-svc-eval"
+   ],
+   "catalogs": [
+    "aml_amlgentex",
+    "aml_ibm"
+   ],
    "schema": "features",
    "tables": [
+    "account_counterparty",
     "account_daily_agg"
    ],
    "privileges": [
@@ -488,6 +506,7 @@
     "fp_by_normal_pattern",
     "rule_performance",
     "screening_performance",
+    "threshold_experiment",
     "typology_coverage"
    ],
    "privileges": [

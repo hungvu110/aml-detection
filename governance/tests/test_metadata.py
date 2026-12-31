@@ -15,7 +15,7 @@ EXPECTED = {"bronze": ("grp_admin", "C5", "svc-pipeline"), "silver": ("grp_admin
             "reference": ("grp_admin", "C0", "svc-pipeline")}
 PRODUCERS = {"screening_hit.odcs.yaml": "svc-screen"}          # where it is not that of the folder
 # the totals of UC6 (doc 06 s3: aggregate measures), beside the alerts they measure
-MEASURES = {f"{name}.odcs.yaml" for name in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance")}
+MEASURES = {f"{name}.odcs.yaml" for name in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance", "threshold_experiment")}
 PRODUCERS |= dict.fromkeys(MEASURES, "svc-eval")
 
 

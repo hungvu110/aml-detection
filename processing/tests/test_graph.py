@@ -56,6 +56,12 @@ def test_what_is_not_a_cycle(spark, why, tx):
     assert found(spark, [CYCLE], tx) == [], why
 
 
+def test_a_version_can_ask_that_the_money_comes_back_a_little_less(spark):
+    falling = Rule("CYCLE", "2", {"window_days": 14, "max_accounts": 5, "min_returned_share": 0.8})
+    for back, hits in ((800, 1), (1000, 1), (799, 0), (1001, 0)):
+        assert len(found(spark, [falling], [("t1", 3, "x", "m", 1000), ("t2", 5, "m", "y", 900), ("t3", 8, "y", "x", back)])) == hits, back
+
+
 def test_the_window_and_the_length_themselves_are_a_cycle(spark):
     [hit] = found(spark, [CYCLE], [(f"t{n}", day, "abcde"[n], "bcdea"[n], 9) for n, day in enumerate((1, 2, 3, 4, 14))])
     assert hit["account_keys"] == list("abcde")
@@ -148,12 +154,13 @@ def test_the_patterns_of_the_repository_and_a_file_that_is_wrong(tmp_path):
         path.write_text(yaml.safe_dump({"rules": [{"rule_id": "CYCLE", "source": "AMLGENTEX", "version": "1", "status": "ACTIVE", "params": params}]}))
         return G.load_patterns("AMLGENTEX", str(path))
 
-    assert loaded(window_days=7, max_accounts=3)
+    assert loaded(window_days=7, max_accounts=3) and loaded(window_days=7, max_accounts=3, min_returned_share=0.5)
     path = tmp_path / "scatter.yaml"
     path.write_text(yaml.safe_dump({"rules": [{"rule_id": "SCATTER_GATHER", "source": "AMLGENTEX", "version": "1", "status": "ACTIVE",
                                               "params": {"window_days": 7, "min_middlemen": 1}}]}))
     with pytest.raises(RuleError):
         G.load_patterns("AMLGENTEX", str(path))
-    for wrong in ({"window_days": 7}, {"window_days": 7, "max_accounts": 3.5}, {"window_days": 7, "max_accounts": 2}, {"window_days": 7, "max_accounts": 9}):
+    for wrong in ({"window_days": 7}, {"window_days": 7, "max_accounts": 3.5}, {"window_days": 7, "max_accounts": 2}, {"window_days": 7, "max_accounts": 9},
+                  {"window_days": 7, "max_accounts": 3, "min_returned_share": 1.1}, {"window_days": 7, "max_accounts": 3, "min_middlemen": 2}):
         with pytest.raises(RuleError):
             loaded(**wrong)

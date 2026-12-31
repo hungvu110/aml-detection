@@ -1,8 +1,9 @@
 """No label and no customer name reaches silver, features or gold: test T13 of doc 06, on every column (governance/column_lineage.json, which the
 workflow `lineage` keeps equal to what the code of the jobs does). Standard library and PyYAML only: the workflow `contracts` runs it.
 
-What it cannot see: a value that a job collects in its driver and puts back, and which kind of join was used. One job does the first: the screening of UC2 sends the
-names of the customers to its workers to compare them. processing/tests/test_screening.py checks that none of them is in its table or its log.
+What it cannot see: a value that a job collects in its driver and puts back, and which kind of join was used. Two jobs do the first. The screening of UC2 sends the
+names of the customers to its workers to compare them; processing/tests/test_screening.py checks that none of them is in its table or its log. The threshold test of
+UC6 adds up the totals of each set in its driver (THROUGH_THE_DRIVER); processing/tests/test_experiment_job.py checks that they hold no id.
 
 The totals of UC6 (class C6 of doc 06 s3) are made from labels, that is what they are for. In those tables a label may be counted in a number, and may decide which
 rows there are; a column of text that takes something from a label is still a leak, unless ALLOWED names it."""
@@ -20,6 +21,8 @@ ROWS = "(rows)"                  # what decides which rows a table has: joins, f
 LABEL_BRONZE = ("alert_models", "normal_models", "patterns")      # doc 06 s2.3: a label as a whole, so every column of them counts as one
 NOT_MADE_FROM_TABLES = {"aml_analysis.dq.dq_result",              # the gate of every job writes it
                         "aml_shared.reference.watchlist_entity"}  # from a file of landing
+
+THROUGH_THE_DRIVER = {"aml_amlgentex.gold.threshold_experiment"}
 
 # (table without its catalog, column) -> ({sealed source: the ways it may be used}, why that tells nothing). Another source, or another way, fails.
 # A new line here is a decision: say why.
@@ -163,7 +166,7 @@ class ColumnLineageTest(unittest.TestCase):
         self.assertEqual(len(self.broken("aml_amlgentex.gold.alert_raw", ROWS, f"{label}.is_sar", "FILTER")), 1)            # an alert is no total
 
     def test_the_tables_of_totals_are_those_of_uc6(self):
-        self.assertEqual({t.split(".", 1)[1] for t in TOTALS}, {f"gold.{t}" for t in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance")})
+        self.assertEqual({t.split(".", 1)[1] for t in TOTALS}, {f"gold.{t}" for t in ("rule_performance", "typology_coverage", "fp_by_normal_pattern", "screening_performance", "threshold_experiment")})
 
     def test_every_exception_is_still_needed(self):
         for (short, column), (sources, _) in ALLOWED.items():
@@ -177,8 +180,8 @@ class ColumnLineageTest(unittest.TestCase):
 
     def test_it_agrees_with_the_declared_table_lineage_and_no_table_is_missing(self):
         """Each declared table reads all its declared inputs. A table of the contracts outside bronze that no job here makes would go unchecked."""
-        self.assertEqual(set(LINEAGE), set(DECLARED))
-        self.assertEqual({name for name, *_ in contract_tables() if ".bronze." not in name} - NOT_MADE_FROM_TABLES, set(LINEAGE))
+        self.assertEqual(set(LINEAGE), set(DECLARED) - THROUGH_THE_DRIVER)
+        self.assertEqual({name for name, *_ in contract_tables() if ".bronze." not in name} - NOT_MADE_FROM_TABLES - THROUGH_THE_DRIVER, set(LINEAGE))
         for table, said in LINEAGE.items():
             with self.subTest(table):
                 self.assertLessEqual(DECLARED[table], set(said["inputs"]))

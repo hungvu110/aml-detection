@@ -319,7 +319,14 @@ R3 generates the most alerts while catching almost nothing on its own, so droppi
 - **A case is caught** when a rule in use pointed at one of its transactions, whenever that was. `detected_by` gives for each rule how many cases it caught: the typology × rule matrix.
 - **An alert of UC4 counts for one account,** the one the money started from, so at ACCOUNT level a cycle of four accounts finds at most one. TXN and the cases show the rest. An account is right when it laundered in the same period: in the first days of a month an alert can look wrong because the laundering was in the month before, so read this level on the whole year.
 - **UC2:** a planted name is found when the hit is on the entity that was planted. Precision on AMLGentex says little: its other names were made so that they are not close to the list.
-- **Not yet:** the backtest of thresholds (step 3) and the ranking model (step 4). Whoever chooses a threshold after reading these numbers has used the labels, so the backtest needs days that were never looked at (the 8-week holdout of document 07).
+- **Not yet:** the ranking model (step 4).
+
+**The threshold test (step 3)** is the DAG `try_thresholds`, by hand, as `svc-eval`. `reference/threshold_grid.yaml` says which sets of parameters are tried, on which days, and how one is chosen; it is merged before anybody looks. Each set is run by the code of the detection itself, and its totals go to `gold.threshold_experiment`.
+
+- **Two parts of the year.** All sets are tried on 1 January to 5 November. The last 8 weeks are measured once, for the version in use and the suggested set of each rule; the job refuses a second time.
+- **The choice:** at least as many laundering cases as the version in use, then the highest share of right alerts. The job suggests; a person approves, with a pull request on `reference/`.
+- **`min_returned_share` is new for CYCLE,** and no version uses it yet: what comes back is at least that share of what was sent, and not more than it.
+- **Two limits.** The totals of the whole year were read before this test was written, so the last 8 weeks are a weaker proof than in document 07. And with 10 cases of each kind in a year, one case more or less is chance.
 
 ## Dataset catalogue
 

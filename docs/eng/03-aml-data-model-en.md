@@ -198,7 +198,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | `case_decision` | One investigation outcome for one case | case_id | (none) | AMLGentex | UC5, UC6 |
 | `rule_performance` | One rule version in one period (a month, or the whole range), at one level: ALERT, TXN or ACCOUNT | rule_id, rule_version, period_start, period_end, level | (none) | AMLGentex (IBM with its rules) | UC6 |
 | `typology_coverage` | One laundering typology in one period; `detected_by` is a map from each rule to its number of cases | period_start, period_end, typology | (none) | AMLGentex (IBM with its rules) | UC6 |
-| `threshold_experiment` | One parameter set inside one experiment | experiment_id, param_set_id | (none) | Both | UC6 |
+| `threshold_experiment` | One parameter set of one rule, in one part of the experiment: DEV or HOLDOUT | experiment_id, split, rule_id, param_set_id | (none) | AMLGentex (IBM with its rules) | UC6 |
 | `fp_by_normal_pattern` | One rule version and one legitimate behaviour type in one period | rule_id, rule_version, period_start, period_end, normal_pattern_type | (none) | AMLGentex | UC6 |
 | `screening_performance` | One way a planted name was altered, on one day of screening | business_date, perturbation_type | (none) | Both | UC6 |
 | `model_monitoring` | One model version on one day | model_name, model_version, business_date | business_date | Both | UC6 |

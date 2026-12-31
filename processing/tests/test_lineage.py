@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
+from aml_processing import daily_job, experiment_job, features_job, graph_job, labels_job, measure_job, rules_job, screening_job, static_job, transaction_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -15,7 +15,7 @@ DAILY_INPUTS = {
     "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
                                 "account_counterparty": {"account_edge_daily"}},
 }
-TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", *DAILY_INPUTS}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", "try_thresholds", *DAILY_INPUTS}
 
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
@@ -78,6 +78,11 @@ def test_the_jobs_of_the_measurement(source):
     assert declared(source, "measure") == expected
 
 
+def test_the_job_of_the_threshold_test():
+    names = experiment_job.tables("amlgentex")
+    assert declared("amlgentex", "try_thresholds") == {names["threshold_experiment"]: {table for name, table in names.items() if name != "threshold_experiment"}}
+
+
 def test_each_table_is_made_once_and_by_a_job_that_is_tested_here():
     made = [(table, source) for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
             for table in job["tables"]]
@@ -91,9 +96,9 @@ def test_no_label_feeds_silver_features_or_an_alert():
     labels = {"aml_ibm.bronze.patterns", "aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models"}
     made = {(job["dag"], table): inputs for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
             for table, inputs in declared(source, job["dag"]).items()}
-    totals = {table for dag, table in made if dag == "measure"}
-    assert len(totals) == 5
+    totals = {table for dag, table in made if dag in ("measure", "try_thresholds")}
+    assert len(totals) == 6
     for (dag, table), inputs in made.items():
         assert not inputs & totals, table
-        if not table.startswith("aml_labels.") and dag != "measure":
+        if not table.startswith("aml_labels.") and table not in totals:
             assert not {i for i in inputs if i.startswith("aml_labels.") or i in labels}, table
