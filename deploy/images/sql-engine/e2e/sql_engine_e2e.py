@@ -120,11 +120,15 @@ def main() -> int:
     mc("admin", "policy", "attach", "m", "svc-sql", "--user", "svc-sql")
 
     import pyarrow as pa
-    from deltalake import write_deltalake
+    from deltalake import DeltaTable, write_deltalake
     options = {"AWS_ENDPOINT_URL": f"http://127.0.0.1:{MINIO}", "AWS_ACCESS_KEY_ID": "root", "AWS_SECRET_ACCESS_KEY": root, "AWS_REGION": "us-east-1", "AWS_ALLOW_HTTP": "true",
                "conditional_put": "etag"}
     for (_, name), place in TABLES.items():
-        write_deltalake(f"s3://{place}", pa.table({"id": pa.array([1, 2], pa.int32()), "name": [name, name]}), storage_options=options)
+        rows = pa.table({"id": pa.array([1, 2], pa.int32()), "name": [name, name]})
+        for mode in ("error", "overwrite", "overwrite"):
+            write_deltalake(f"s3://{place}", rows, storage_options=options, mode=mode)
+        DeltaTable(f"s3://{place}", storage_options=options).create_checkpoint()      # as every table of the lake after ten commits
+        write_deltalake(f"s3://{place}", rows, storage_options=options, mode="overwrite")
 
     # --- 3. the catalog
     private, _ = base.keypair()
@@ -210,6 +214,9 @@ def main() -> int:
         for statement in ("SHOW SCHEMAS IN aml_amlgentex", "SHOW TABLES IN aml_amlgentex.gold", "DESCRIBE TABLE aml_amlgentex.gold.alert_raw", "USE aml_amlgentex.gold",
                           "SELECT * FROM alert_raw", "EXPLAIN SELECT * FROM aml_amlgentex.gold.alert_raw", "SET spark.sql.shuffle.partitions=4",
                           "WITH a AS (SELECT id FROM aml_amlgentex.gold.alert_raw) SELECT a.id, t.name FROM a JOIN aml_amlgentex.silver.transaction t ON a.id = t.id",
+                          "SELECT id, sum(n) FROM (SELECT id, 1 AS n FROM aml_amlgentex.gold.alert_raw UNION ALL SELECT id, 2 FROM aml_amlgentex.silver.transaction) GROUP BY id "
+                          "HAVING sum(n) > 1 ORDER BY id LIMIT 5", "SELECT DISTINCT explode(split(name, '_')) FROM aml_amlgentex.gold.alert_raw",
+                          "SELECT * FROM (SELECT id, name FROM aml_amlgentex.gold.alert_raw) PIVOT (count(*) FOR id IN (1, 2))",
                           "SELECT name, count(*) OVER (PARTITION BY id) FROM aml_amlgentex.gold.alert_raw WHERE id IN (SELECT id FROM aml_amlgentex.silver.transaction)"):
             expect(statement, True, lambda s=statement: analyst.sql(s))
         places = {"silver": f"s3a://{TABLES['silver', 'transaction']}", "names": f"s3a://{TABLES['silver', 'account_ext']}"}
@@ -237,6 +244,7 @@ def main() -> int:
         for what, secret in (("a password", passwords["analyst1"]), ("the key of MinIO", reader), ("the secret of the client", values["CLIENT_KYUUBI"])):
             if secret in everything:
                 failures.append(f"{what} is in the logs")
+                print(f"--- {what} is in:\n" + "\n".join(line.replace(secret, "<hidden>")[:400] for line in everything.splitlines() if secret in line))
         if failures:
             print("--- the last lines of the server\n" + "\n".join((logs.stdout + logs.stderr).splitlines()[-60:]))
             print("--- the last lines of the engine\n" + "\n".join(engine.stdout.splitlines()[-60:]))

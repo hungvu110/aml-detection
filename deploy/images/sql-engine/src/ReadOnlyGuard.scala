@@ -27,7 +27,12 @@ object ReadOnlyGuard {
   private val Leaves = Set("OneRowRelation", "LocalRelation", "Range", "CTERelationRef", "CommandResult", "LogicalRDD", "ExternalRDD")
   /** Functions that call Java. */
   private val Functions = Set("CallMethodViaReflection", "TryReflect")
-  private val Refused = Set("ScriptTransformation", "ScriptInputOutputSchema")
+  /** What a query is made of. The last two lines are the queries with which Delta reads its log. */
+  private val Operators = Set("Project", "Filter", "Aggregate", "Join", "LateralJoin", "Sort", "GlobalLimit", "LocalLimit", "Offset", "Tail", "Distinct", "Deduplicate", "Union",
+    "Intersect", "Except", "SubqueryAlias", "Window", "Generate", "Expand", "Pivot", "Unpivot", "Sample", "WithCTE", "CTERelationDef", "Repartition",
+    "RepartitionByExpression", "RebalancePartitions", "ResolvedHint", "ReturnAnswer",
+    "SerializeFromObject", "DeserializeToObject", "MapElements", "MapPartitions", "TypedFilter", "AppendColumns", "AppendColumnsWithObject", "MapGroups", "CoGroup",
+    "CollectMetrics")
 
   private def refuse(what: String): Nothing = throw new SecurityException(s"the SQL engine only reads tables of Unity Catalog: $what is not allowed")
 
@@ -57,7 +62,7 @@ object ReadOnlyGuard {
       case scan: DataSourceV2ScanRelation => fromCatalog(scan.relation.catalog.map(_.name), scan.relation.identifier.map(_.name).toSeq)
       case command: Command => if (!Commands(name(command))) refuse(name(command))
       case leaf: LeafNode => if (!Leaves(name(leaf))) refuse(name(leaf))
-      case other => if (Refused(name(other)) || name(other).startsWith("Delta")) refuse(name(other))
+      case operator => if (!Operators(name(operator))) refuse(name(operator))
     }
     node.expressions.foreach(_.foreach {
       case query: SubqueryExpression => check(query.plan)
