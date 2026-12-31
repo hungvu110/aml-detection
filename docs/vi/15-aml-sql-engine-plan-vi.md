@@ -1,6 +1,6 @@
 # Engine truy vấn SQL cho người dùng: Spark qua Kyuubi
 
-Trạng thái: **đề xuất** (31/12/2026, bản thứ hai). Chưa triển khai gì. Bản đầu khuyên dùng Trino; mục 3.3 ghi bản đó sai ở đâu.
+Trạng thái: **chủ dự án đã duyệt ngày 31/12/2026** (bản thứ hai, các quyết định D1 đến D4 theo đúng khuyến nghị). Chưa triển khai gì. Bản đầu khuyên dùng Trino; mục 3.3 ghi bản đó sai ở đâu.
 
 ## 1. Khuyến nghị
 
@@ -145,7 +145,7 @@ Sau khi #139, #142 và #143 được merge và đã chạy: trước lúc đó t
 
 ## 9. Quyết định của chủ dự án
 
-| # | Câu hỏi | Khuyến nghị |
+| # | Câu hỏi | Đã chốt ngày 31/12/2026 |
 |---|---|---|
 | D1 | Chọn engine nào | **Spark với Kyuubi** |
 | D2 | Bắt đầu khi nào | **Bước 0 ngay sau khi ba PR đã chạy**, trước UC6 |
