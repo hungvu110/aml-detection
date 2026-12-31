@@ -6,6 +6,7 @@ package io.github.aml.sql
 
 import org.apache.spark.sql.SparkSessionExtensions
 import org.apache.spark.sql.catalyst.analysis.{ResolvedNamespace, ResolvedTable}
+import org.apache.spark.sql.catalyst.expressions.SubqueryExpression
 import org.apache.spark.sql.catalyst.plans.logical._
 import org.apache.spark.sql.execution.command.SetCommand
 import org.apache.spark.sql.execution.datasources.LogicalRelation
@@ -31,7 +32,8 @@ object ReadOnlyGuard {
   private def fromCatalog(catalog: Option[String], parts: Seq[String]): Unit =
     if (!catalog.exists(catalogs) || parts.exists(_.contains("/"))) refuse(s"reading ${(catalog.toSeq ++ parts).mkString(".")}")
 
-  def check(plan: LogicalPlan): Unit = plan.foreachWithSubqueries { node =>
+  /** Every node of the statement, with the queries inside its expressions (a subquery is not a child of the plan). */
+  def check(plan: LogicalPlan): Unit = plan.foreach { node =>
     node match {
       case SetCommand(None) | SetCommand(Some((_, None))) =>
       case SetCommand(Some((key, _))) => if (!Settings(key)) refuse(s"SET $key")
@@ -46,7 +48,10 @@ object ReadOnlyGuard {
       case leaf: LeafNode => if (!Leaves(name(leaf))) refuse(name(leaf))
       case other => if (Refused(name(other)) || name(other).startsWith("Delta")) refuse(name(other))
     }
-    node.expressions.foreach(_.foreach(e => if (Functions(name(e))) refuse("calling Java")))
+    node.expressions.foreach(_.foreach {
+      case query: SubqueryExpression => check(query.plan)
+      case function => if (Functions(name(function))) refuse("calling Java")
+    })
   }
 }
 
