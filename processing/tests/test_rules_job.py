@@ -41,6 +41,13 @@ def test_a_month_writes_its_alerts_with_the_control_columns(spark):
     assert all(row[-2] is True for row in results)
 
 
+def test_the_first_day_of_a_month_sees_all_the_days_that_the_longest_window_needs(spark):
+    rows = [("t1", dt.date(2025, 1, 28), "x", "a", Decimal(2500)), ("t2", FEB, "a", "b", Decimal(2500))]             # 5 days, with both ends
+    code, written, _, _ = run_job(spark, "2025-02", {**tables(spark), J.tables("amlgentex")["transaction"]: spark.createDataFrame(rows, TRANSACTION)})
+    assert code == 0
+    assert [(a["rule_id"], a["rule_version"], a["is_shadow"], a["txn_ids"]) for a in written[ALERTS]] == [("R2", "2", False, ["t1", "t2"])]
+
+
 def test_a_month_without_an_alert_writes_an_empty_answer_and_passes(spark):
     code, written, _, _ = run_job(spark, "2025-01", tables(spark))
     assert code == 0 and written == {ALERTS: []}

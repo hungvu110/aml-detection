@@ -1,7 +1,7 @@
 # The rules of UC3 (doc 02) and their thresholds, one entry for each version on each source. The job detect_rules reads this file from the image.
 #
 # A version that has raised alerts is never edited: add a new one, so that an alert always says which thresholds raised it. The approval of a
-# threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow and never reach UC5): a
+# threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow, and UC5 leaves them out): a
 # version on trial, or one that was replaced and is still measured beside the new one. A rule has one ACTIVE version on each source.
 #
 # How the first thresholds were chosen (30 Dec 2026): from the amounts and the number of alerts of the 365 days of AMLGentex, never from the
@@ -19,8 +19,10 @@
 #   version 2   12 of 37, 10 cases               3 of 5, 4 cases
 #
 # The price: fewer of its cases are caught by no other rule in use (5 instead of 8, then 1 instead of 2), so all rules together lose 3 and 1. Version 1
-# stays as SHADOW to keep that in sight. CYCLE with 21 days was suggested too and did not hold (1 of 27 instead of 1 of 13), so graph_patterns.yaml is
-# unchanged; R3 and SCATTER_GATHER were already the best of their sets.
+# stays as SHADOW: its unique_tp in gold.rule_performance is the laundering that only it still finds, in transactions and accounts.
+#
+# CYCLE with 21 days was suggested too and did not hold (1 of 27 instead of 1 of 13), so graph_patterns.yaml is unchanged; R3 and SCATTER_GATHER were
+# already the best of their sets.
 #
 # Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
 # 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only, and R5 needs the risk tier of UC1.
