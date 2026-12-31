@@ -3,6 +3,9 @@ apiVersion: v1
 kind: Pod
 spec:
   securityContext: { runAsNonRoot: true, runAsUser: 185, runAsGroup: 185, seccompProfile: { type: RuntimeDefault } }
+  volumes:
+    - { name: aml-keys, secret: { secretName: sql-engine-internal, items: [{ key: spark, path: spark }] } }      # only the key between Spark's own pods
   containers:
     - name: spark-kubernetes-driver
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts: [{ name: aml-keys, mountPath: /opt/aml-keys, readOnly: true }]

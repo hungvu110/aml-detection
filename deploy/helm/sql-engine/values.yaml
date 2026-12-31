@@ -23,7 +23,8 @@ minio:
   secretName: minio-users
   secretKey: svc-sql        # also the name of the MinIO user, read only (deploy/values/minio/values.yaml)
 
-# The Secret with the keys that the server shares with the driver: seal, internal, zookeeper.
+# The Secret with the keys that the server shares with the driver: seal, internal, zookeeper; and the key `spark` between the driver and the executor, for which the
+# image names this Secret too (conf/driver-pod.yaml, conf/executor-pod.yaml).
 internalSecretName: sql-engine-internal
 
 # The server is always there. The engine is two pods, a driver and an executor, that the server starts with the first connection and that go away when nobody has

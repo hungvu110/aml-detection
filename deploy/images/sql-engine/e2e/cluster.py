@@ -64,6 +64,12 @@ def pods(selector: str) -> list[dict]:
     return [p for p in found if not p["metadata"].get("deletionTimestamp") and p["status"].get("phase") not in ("Succeeded", "Failed")]
 
 
+def left_over() -> list[str]:
+    """What the engine leaves in Kubernetes, the pods that ended included."""
+    names = kubectl("get", "pods,configmaps", "-n", NAMESPACE, "-o", "name").split()
+    return [n for n in names if "kyuubi-" in n or "spark-" in n or "podspec" in n]
+
+
 def server() -> dict:
     return pods(SERVER)[0]
 
