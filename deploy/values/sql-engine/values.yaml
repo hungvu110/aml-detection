@@ -5,4 +5,4 @@ ingress:
 image:
   # Written by .github/workflows/sql-engine-image.yml after each image build (sha-<7 chars of the commit>).
   # Do not edit by hand unless you are rolling back: put an older tag here and merge.
-  tag: sha-14cf05b
+  tag: sha-0e3590e
