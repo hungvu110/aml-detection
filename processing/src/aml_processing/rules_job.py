@@ -51,12 +51,13 @@ def replace_alerts(first: date, last: date, detector: str = "RULE"):
     return write
 
 
-def days_without_tiers(risk, first: date, last: date) -> list[date]:
-    """The days whose tiers R5 needs and that have none: from the day before the period to the day before its end. The history may begin with the period."""
+def days_without_tiers(risk, transaction, first: date, last: date) -> list[date]:
+    """The days whose tiers R5 needs and that have none: from the day before the period to the day before its end. Silver may begin with the period: then no
+    day before it can have a tier. That the tiers begin with it is no reason, for the month before may just have failed."""
     needed = {first + timedelta(days=n) for n in range(-1, (last - first).days)}
     found = {row[0] for row in risk.where(F.col("business_date").between(F.lit(min(needed)), F.lit(max(needed)))).select("business_date").distinct().collect()}
     missing = needed - found
-    if missing == {first - timedelta(days=1)} and risk.where(F.col("business_date") < F.lit(first)).isEmpty():
+    if missing == {first - timedelta(days=1)} and transaction.where(F.col("business_date") < F.lit(first)).isEmpty():
         return []
     return sorted(missing)
 
@@ -87,7 +88,7 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
             log.error("no transaction in the period: silver is not loaded, and an empty answer would look like a quiet month")
             return 1
         risk = read(names["customer_risk_daily"])
-        without = days_without_tiers(risk, first, last)
+        without = days_without_tiers(risk, read(names["transaction"]), first, last)
         if without:
             log.section("result: failed, nothing written")
             log.error("days without the risk tiers of UC1: R5 would find nobody of high risk", days=len(without), first_missing=without[0])

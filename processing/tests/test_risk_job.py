@@ -8,16 +8,19 @@ from aml_processing import risk_job as J
 
 PROFILE = "account_key string, age int, salary decimal(18,4), init_balance decimal(18,4)"
 EDGE = "src_account_key string, dst_account_key string, business_date date, amount_base_sum decimal(18,4)"
+TRANSACTION = "business_date date, from_account_key string, to_account_key string"
 SCORES = "aml_amlgentex.gold.customer_risk_daily"
 JAN, FEB = dt.date(2025, 1, 31), dt.date(2025, 2, 1)
 
 
-def tables(spark, accounts="ab", last_transfer=dt.date(2025, 2, 3)):
+def tables(spark, accounts="ab", without=(), no_transaction=(), only_salaries=()):
     names = J.tables("amlgentex")
     people = [("a", 20, Decimal(5000), Decimal(90000)), ("b", 40, Decimal(30000), Decimal(30000))]
-    edges = [("a", f"p{n}", JAN, Decimal(100)) for n in range(8)] + [("b", "a", last_transfer, Decimal(1))]
+    days = [dt.date(2025, 1, 20) + dt.timedelta(days=n) for n in range(40)]                                    # silver begins on 20 January
+    edges = [("a", f"p{n}", JAN, Decimal(100)) for n in range(8)] + [("x", "y", day, Decimal(1)) for day in days if day not in without]
+    transactions = [(day, None if day in only_salaries else "x", "y") for day in days if day not in no_transaction]
     return {names["account_profile"]: spark.createDataFrame(people, PROFILE), names["account_edge_daily"]: spark.createDataFrame(edges, EDGE),
-            names["account"]: spark.createDataFrame([(a,) for a in accounts], "account_key string")}
+            names["account"]: spark.createDataFrame([(a,) for a in accounts], "account_key string"), names["transaction"]: spark.createDataFrame(transactions, TRANSACTION)}
 
 
 def run_job(spark, when, tables_):
@@ -42,9 +45,18 @@ def test_a_month_has_every_customer_on_every_day_and_its_window_reaches_back(spa
     assert not [name for name in asked if name.startswith("aml_labels.") or name.endswith("account_ext")]
 
 
-def test_a_period_without_a_transfer_fails_instead_of_calling_everybody_harmless(spark):
-    code, written, recorded, _ = run_job(spark, "2025-02", tables(spark, last_transfer=JAN))
-    assert code == 1 and written == {} and recorded == []
+def test_a_day_that_is_not_loaded_fails_instead_of_making_everybody_look_harmless(spark):
+    inside, before, end = (dt.date(2025, 2, 14),), (dt.date(2025, 1, 25),), (dt.date(2025, 2, 28),)
+    for given in ({"without": inside}, {"without": before}, {"without": end, "no_transaction": end}):
+        code, written, recorded, _ = run_job(spark, "2025-02", tables(spark, **given))
+        assert code == 1 and written == {} and recorded == [], given
+
+
+def test_a_day_when_no_account_paid_another_is_a_day_like_any_other(spark):
+    """31 December 2025 in AMLGentex: salaries and shopping only."""
+    end = (dt.date(2025, 2, 28),)
+    code, written, _, _ = run_job(spark, "2025-02", tables(spark, without=end, only_salaries=end))
+    assert code == 0 and len(written[SCORES]) == 2 * 28
 
 
 def test_a_customer_that_silver_does_not_know_closes_the_gate(spark):
