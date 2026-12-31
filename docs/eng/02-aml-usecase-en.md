@@ -229,7 +229,7 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **R1 cannot fire on AMLGentex.** Nobody pays cash in: its 871 cash transactions all go out, and none is above 1,118. R1 comes with IBM, where 10 percent of the transactions are cash.
 - **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 2,430 alerts instead of 177.
 - **R2 has no balance variant.** In AMLGentex a balance changes by exactly the amount of each transaction, so the balance says what the flow says. `features.account_daily_agg_ext` is not built.
-- **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**; UC6 measures them and tries others.
+- **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**. R2 has a second version since 1 January 2027, chosen by the threshold test of UC6 (below): 2,000 in and 90 percent out within 5 days. The first one still runs as `SHADOW`: its alerts are marked `is_shadow`, are measured, and never reach an investigator.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
 
 R4 comes back into scope now that the real files have been measured, but it is **no longer a pure geography rule**. The reason: IBM's `silver.bank` can assign a country to 97.7 percent of accounts (59.9 percent from names that carry a country, 37.8 percent inferred from a US naming style, recorded in `bank_country_source`) — coverage is more than sufficient. But the 31 countries present are almost all major economies and **none sits on the FATF black list**, so the geography branch will fire almost never.
@@ -327,6 +327,20 @@ R3 generates the most alerts while catching almost nothing on its own, so droppi
 - **The choice:** at least as many laundering cases as the version in use, then the highest share of right alerts. The job suggests; a person approves, with a pull request on `reference/`.
 - **`min_returned_share` is new for CYCLE,** and no version uses it yet: what comes back is at least that share of what was sent, and not more than it.
 - **Three limits.** The totals of the whole year were read before this test was written, so the last 8 weeks are a weaker proof than in document 07. With 10 cases of each kind in a year, one case more or less is chance. And an alert of the first weeks of the holdout can rest on transactions before it, the more so the longer the window of the set.
+
+**What the test said (1 January 2027),** experiment `d0683f16c129`, right alerts of all alerts and laundering cases caught:
+
+| Rule | Set | 1 Jan – 5 Nov (60 cases) | 6 Nov – 31 Dec (10 cases) | Decision |
+| --- | --- | --- | --- | --- |
+| R2 | 1,000 in, 2 days (version 1) | 12 of 166, 10 cases | 2 of 11, 3 cases | `SHADOW` |
+| R2 | 2,000 in, 5 days (version 2) | 12 of 37, 10 cases | 3 of 5, 4 cases | In use |
+| CYCLE | 14 days | 1 of 86, 1 case | 1 of 13, 1 case | Stays |
+| CYCLE | 21 days | 5 of 156, 5 cases | 1 of 27, 1 case | Did not hold |
+| R3 | 3 new counterparties in 1 day | 42 of 141, 8 cases | 26 of 27, 4 cases | Stays, the best of its sets |
+| SCATTER_GATHER | 2 middlemen, 14 days | 33 of 52, 16 cases | 11 of 14, 4 cases | Stays, the best of its sets |
+
+- **The new R2 has a price.** It catches at least as many cases, but more of them are cases that another rule catches too. All rules together lose 3 cases in the first part and 1 in the last 8 weeks, for 135 fewer alerts to open. The choice looks at each rule alone, so it does not see this; version 1 stays as `SHADOW` to keep it in sight.
+- **The last 8 weeks are used up.** Another test of thresholds needs days that nobody has looked at, from a new run of the generator.
 
 ## Dataset catalogue
 

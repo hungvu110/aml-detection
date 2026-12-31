@@ -231,7 +231,7 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R1 không thể kích hoạt trên AMLGentex.** Không ai nộp tiền mặt vào: cả 871 giao dịch tiền mặt đều là tiền đi ra, và không giao dịch nào quá 1.118. R1 sẽ làm cùng IBM, nơi 10% giao dịch là tiền mặt.
 - **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 2.430 cảnh báo thay vì 177.
 - **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
-- **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**; UC6 sẽ đo và thử các ngưỡng khác.
+- **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**. Từ 01/01/2027, R2 có phiên bản thứ hai, do phép thử ngưỡng của UC6 chọn (ở dưới): 2.000 tiền vào và 90% ra trong 5 ngày. Phiên bản đầu vẫn chạy ở trạng thái `SHADOW`: cảnh báo của nó được đánh dấu `is_shadow`, vẫn được đo, và không bao giờ tới điều tra viên.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
 
 R4 quay lại phạm vi sau khi đo file thật, nhưng **không còn là rule địa lý thuần**. Lý do: `silver.bank` của IBM gán được quốc gia cho 97,7% số tài khoản (59,9% từ tên mang tên nước, 37,8% suy luận từ cách đặt tên kiểu Mỹ, ghi rõ ở cột `bank_country_source`) — độ phủ thừa sức dùng. Nhưng 31 quốc gia xuất hiện trong dữ liệu gần như toàn nền kinh tế lớn, **không có nước nào thuộc danh sách đen FATF**, nên nhánh địa lý sẽ gần như không bắn alert nào.
@@ -329,6 +329,20 @@ R3 sinh nhiều alert nhất mà gần như không bắt thêm được gì riê
 - **Cách chọn:** bắt được ít nhất bằng số vụ của phiên bản đang dùng, rồi lấy tỷ lệ alert đúng cao nhất. Job chỉ đề xuất; con người duyệt bằng một pull request trên `reference/`.
 - **`min_returned_share` là tham số mới của CYCLE,** chưa phiên bản nào dùng: số tiền quay về ít nhất bằng tỷ lệ đó so với số đã gửi, và không nhiều hơn.
 - **Ba giới hạn.** Số tổng của cả năm đã được đọc trước khi viết phép thử này, nên tám tuần cuối là bằng chứng yếu hơn so với tài liệu 07. Mỗi kiểu chỉ có 10 vụ một năm, nên hơn kém một vụ là do ngẫu nhiên. Và alert ở những tuần đầu của phần holdout có thể dựa vào giao dịch trước đó, cửa sổ của bộ càng dài thì càng nhiều.
+
+**Kết quả thử (01/01/2027),** thí nghiệm `d0683f16c129`, số alert đúng trên tổng số alert và số vụ rửa tiền bắt được:
+
+| Rule | Bộ ngưỡng | 01/01 – 05/11 (60 vụ) | 06/11 – 31/12 (10 vụ) | Quyết định |
+| --- | --- | --- | --- | --- |
+| R2 | 1.000 tiền vào, 2 ngày (phiên bản 1) | 12 trên 166, 10 vụ | 2 trên 11, 3 vụ | `SHADOW` |
+| R2 | 2.000 tiền vào, 5 ngày (phiên bản 2) | 12 trên 37, 10 vụ | 3 trên 5, 4 vụ | Đang dùng |
+| CYCLE | 14 ngày | 1 trên 86, 1 vụ | 1 trên 13, 1 vụ | Giữ |
+| CYCLE | 21 ngày | 5 trên 156, 5 vụ | 1 trên 27, 1 vụ | Không giữ được lợi thế |
+| R3 | 3 đối tác mới trong 1 ngày | 42 trên 141, 8 vụ | 26 trên 27, 4 vụ | Giữ, tốt nhất trong các bộ của nó |
+| SCATTER_GATHER | 2 trung gian, 14 ngày | 33 trên 52, 16 vụ | 11 trên 14, 4 vụ | Giữ, tốt nhất trong các bộ của nó |
+
+- **R2 mới có cái giá của nó.** Nó bắt được ít nhất bằng số vụ cũ, nhưng nhiều vụ hơn trong đó đã được rule khác bắt. Tính chung mọi rule thì mất 3 vụ ở phần đầu và 1 vụ ở tám tuần cuối, đổi lại bớt 135 alert phải mở. Cách chọn xét từng rule riêng lẻ nên không thấy điều này; phiên bản 1 được giữ ở `SHADOW` để tiếp tục theo dõi.
+- **Tám tuần cuối đã dùng hết.** Lần thử ngưỡng sau cần những ngày chưa ai xem, từ một lần sinh dữ liệu mới.
 
 ## Danh mục dataset miễn phí
 

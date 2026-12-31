@@ -1,14 +1,26 @@
 # The rules of UC3 (doc 02) and their thresholds, one entry for each version on each source. The job detect_rules reads this file from the image.
 #
 # A version that has raised alerts is never edited: add a new one, so that an alert always says which thresholds raised it. The approval of a
-# threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow and never reach UC5).
+# threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow and never reach UC5): a
+# version on trial, or one that was replaced and is still measured beside the new one. A rule has one ACTIVE version on each source.
 #
 # How the first thresholds were chosen (30 Dec 2026): from the amounts and the number of alerts of the 365 days of AMLGentex, never from the
-# labels, so that what UC6 measures is not biased. Together about one alert a day for 10 000 accounts. UC6 tries other values.
+# labels, so that what UC6 measures is not biased. Together about one alert a day for 10 000 accounts.
 #
-#   R2  177 alerts, 144 accounts (min_amount_in 800: 571 alerts, 1200: 63). A transfer between two accounts has a median of 594.
+#   R2  version 1: 177 alerts, 144 accounts (min_amount_in 800: 571 alerts, 1200: 63). A transfer between two accounts has a median of 594.
 #   R3  168 alerts, 134 accounts (min_new_counterparties 2: 2302 alerts, 4: 53). The first 30 days, when no account has a history, have 21 of them
 #       and the next 30 have 15, so there is no warm-up.
+#
+# R2 version 2 (1 Jan 2027) was chosen with the labels, by the threshold test of UC6 (threshold_grid.yaml, experiment d0683f16c129). Right alerts of all
+# alerts, and laundering cases caught:
+#
+#               1 Jan - 5 Nov 2025 (60 cases)    6 Nov - 31 Dec 2025 (10 cases, looked at once)
+#   version 1   12 of 166, 10 cases              2 of 11, 3 cases
+#   version 2   12 of 37, 10 cases               3 of 5, 4 cases
+#
+# The price: fewer of its cases are caught by no other rule in use (5 instead of 8, then 1 instead of 2), so all rules together lose 3 and 1. Version 1
+# stays as SHADOW to keep that in sight. CYCLE with 21 days was suggested too and did not hold (1 of 27 instead of 1 of 13), so graph_patterns.yaml is
+# unchanged; R3 and SCATTER_GATHER were already the best of their sets.
 #
 # Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
 # 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only, and R5 needs the risk tier of UC1.
@@ -17,11 +29,21 @@ rules:
   name: Money in then straight out
   source: AMLGENTEX
   version: "1"
-  status: ACTIVE
+  status: SHADOW
   variant: flow
   params:
     window_days: 2
     min_amount_in: 1000
+    min_out_share: 0.9
+- rule_id: R2
+  name: Money in then straight out
+  source: AMLGENTEX
+  version: "2"
+  status: ACTIVE
+  variant: flow
+  params:
+    window_days: 5
+    min_amount_in: 2000
     min_out_share: 0.9
 - rule_id: R3
   name: Many new counterparties
