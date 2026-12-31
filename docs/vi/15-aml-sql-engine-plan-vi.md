@@ -1,159 +1,166 @@
-# Engine truy vấn SQL: Trino hay Spark Thrift Server
+# Engine truy vấn SQL cho người dùng: Spark qua Kyuubi
 
-Trạng thái: **đề xuất** (31/12/2026). Chưa triển khai gì. Mục 1 là khuyến nghị, mục 2 đến 4 là lý do, mục 5 đến 8 là kế hoạch, mục 9 là các quyết định của chủ dự án.
+Trạng thái: **đề xuất** (31/12/2026, bản thứ hai). Chưa triển khai gì. Bản đầu khuyên dùng Trino; mục 3.3 ghi bản đó sai ở đâu.
 
 ## 1. Khuyến nghị
 
-Chọn **Trino**: một pod, chỉ đọc, phục vụ người dùng truy vấn lakehouse bằng SQL. Spark vẫn là engine duy nhất được ghi.
+Chủ dự án muốn một engine làm việc **trực tiếp với Unity Catalog (UC) và các bảng Delta của ta**. Đó là **Spark**, được **Kyuubi** đưa ra cho người dùng qua JDBC.
 
-- Mỗi người đăng nhập bằng Keycloak và có đúng các quyền đã cấp trong Access Console. Spark Thrift Server thì đọc mọi thứ bằng một tài khoản chung.
-- Dự kiến vừa phần RAM còn lại khi có một job Spark đang chạy (mục 4).
-- Cái giá phải trả: Trino không dùng được Unity Catalog cho các bảng Delta của ta, nên cần một danh sách bảng riêng. Danh sách này được điền từ data contract (mục 5.2). Đây là rủi ro chính, và bước 0 sẽ thử nó trước khi xây bất cứ thứ gì.
+- Spark đọc Delta qua UC bằng chính connector mà các job đang dùng. Không cần danh sách bảng thứ hai, không sao chép, không chuyển đổi.
+- Mỗi kết nối mang token UC của đúng người đó, nên UC hỏi OPA cho đúng người đó. Quyền trong Access Console được áp dụng nguyên vẹn.
+- Kyuubi dùng cùng giao thức với Spark Thrift Server (JDBC `hive2`), và tự tắt engine khi không ai dùng.
 
-Nếu bước 0 thất bại, mục 7 ghi phương án thay thế.
+Điều này mới được đọc từ mã nguồn, chưa chạy thử. Bước 0 sẽ thử trước khi xây bất cứ thứ gì.
 
 ## 2. Engine phải làm được gì
 
-| # | Yêu cầu | Lý do |
-|---|---|---|
-| N1 | Đọc các bảng Delta trên MinIO: silver, features, gold | Analyst xem cảnh báo, kết quả khớp và giao dịch |
-| N2 | Biết ai đang hỏi, và áp đúng quyền của Access Console | Tài liệu 06: MLRO đọc gold nhưng không đọc silver, không ai đọc tên khách hàng, investigator không được vào |
-| N3 | Chạy được cùng lúc với một job Spark trên laptop này | Khi có job chạy, còn khoảng 3,7 GiB có thể đặt trước |
-| N4 | Trả lời trong vài giây, dùng được từ DBeaver, Python và sau này là dashboard | Dùng tương tác |
-| N5 | Triển khai qua Helm, CI và Argo CD | Quy tắc của dự án |
+| # | Yêu cầu |
+|---|---|
+| N1 | Tìm bảng trong Unity Catalog và đọc dưới dạng Delta, không qua lớp trung gian nào |
+| N2 | Biết ai đang hỏi, và áp đúng quyền của Access Console |
+| N3 | Chạy được trên laptop này, tốt nhất là cùng lúc với một job Spark (khi đó còn khoảng 3,7 GiB có thể đặt trước) |
+| N4 | Dùng được từ DBeaver và Python |
+| N5 | Triển khai qua Helm, CI và Argo CD |
 
 ## 3. So sánh
 
-Kyuubi có trong bảng vì tài liệu 06 và 08 đã chọn nó cho vị trí này trong thiết kế. Nó chưa từng được dựng.
+### 3.1 Trino có làm được không?
 
-| | Spark Thrift Server | Kyuubi | Trino 484 |
-|---|---|---|---|
-| Ai đọc dữ liệu | **Một tài khoản cho tất cả**: server là một ứng dụng Spark duy nhất [1] | Từng người, khi mỗi người có một engine riêng [2] | Từng người |
-| Đăng nhập bằng Keycloak | Không có sẵn: LDAP, PAM hoặc tự viết [3] | Không có sẵn: Kerberos, LDAP, JDBC hoặc tự viết [4] | Có sẵn (OAuth 2.0) [5] |
-| Quyền lấy từ OPA | Phải viết: phần mở rộng Spark ở tài liệu 06, mục 6.6 | Phải viết: cùng phần mở rộng đó | Có plugin chính thức, kể cả lọc dòng và che cột [6] |
-| Unity Catalog với Delta | Được, dùng connector ta đang có | Có thể được, cùng connector (chưa thử) | **Không.** Connector Delta của nó cần Hive metastore hoặc Glue [7]; hướng dẫn của Unity Catalog chỉ nói về Iceberg [8] |
-| RAM | 7,0 GiB với một driver và một executor như job của ta; 3 đến 4 GiB nếu gộp thành một pod nhỏ (ước tính) | Như vậy cho **mỗi** người đang kết nối, cộng thêm server | Một pod 3 GiB cho tất cả (sẽ đo) |
-| SQL | Giống trong các job | Giống trong các job | ANSI SQL; một số hàm có tên khác |
-| Công sức để đạt N2 | Lớn: đăng nhập, danh tính từng người, phần mở rộng | Lớn: đăng nhập, phần mở rộng | Nhỏ: một file Rego |
+Trino đọc **bảng Delta** tốt, và làm việc được với **các Iceberg REST catalog**, kể cả của UC. Điều nó không làm được là cả hai cùng lúc: đọc một bảng *Delta* *thông qua UC*.
 
-**Vì sao không chọn Spark Thrift Server.** Nó dựng nhanh nhất vì đã có image và connector. Nhưng mọi người đều đọc bằng cùng một tài khoản: hoặc MLRO xem được silver, hoặc analyst không xem được. Nó hợp khi chỉ có một người dùng và muốn SQL giống hệt trong job.
+| Cách | Kết quả |
+|---|---|
+| Connector Delta của Trino với UC | Không được. Connector này có ba loại metastore: Thrift (Hive), Glue và dạng file [1]. Phần nối với Unity Catalog của Databricks đã bị gỡ tháng 3/2025 [2] |
+| Connector Iceberg của Trino với địa chỉ Iceberg REST của UC | Được với bảng Iceberg và bảng Delta có bật **UniForm** (Delta ghi kèm metadata Iceberg) [3]. Bảng của ta không có UniForm |
+| Bật UniForm cho các bảng của ta | Với Delta 3.2 của ta, cần Hive metastore làm catalog và cần column mapping, thứ đã bật thì không tắt được [4]. Mọi bảng và job đều phải đổi |
+| Connector Delta của Trino với danh sách bảng riêng | Được, nhưng không qua UC. Đây là bản đầu của kế hoạch này, và nó không đạt N1 |
 
-**Vì sao không chọn Kyuubi.** Nó tách người dùng bằng cách cho mỗi người một engine Spark, laptop này không chứa nổi. Phần quyền vẫn cần phần mở rộng chưa được viết.
+Nếu bảng của ta là Iceberg thì Trino sẽ là lựa chọn tự nhiên.
 
-**Điều gì đã khác so với lúc tài liệu 06 loại Trino.** Một trong các lý do khi đó là "chưa kiểm chứng việc đọc Delta qua UC OSS". Tài liệu và mã nguồn của Trino nay đã trả lời: không hỗ trợ. Nhưng ta cũng không cần đến nó. Trino tự đọc Delta log trên MinIO, và có thể hỏi OPA đúng câu hỏi mà Unity Catalog vẫn hỏi.
+### 3.2 Các engine đọc được Delta qua UC
 
-## 4. Đã kiểm tra những gì
+| | Spark + Kyuubi | Spark Thrift Server | ClickHouse | DuckDB | Trino |
+|---|---|---|---|---|---|
+| Đọc Delta qua UC (N1) | **Có**, đang dùng hằng ngày ở đây | **Có**, như bên trái | Có [5] | Có [6] | Không |
+| Chạy được với UC như ta đang cấu hình | **Có** | **Có** | Không: cần UC cấp khóa lưu trữ [5], mà UC của ta cố ý không cấp | Chưa kiểm tra; hướng dẫn của nó cũng dựa vào khóa do UC cấp | – |
+| Quyền của từng người (N2) | Mỗi kết nối một token | Mỗi kết nối một token, nhưng người dùng phải tự ghi nó vào địa chỉ kết nối | Một token cho cả database | Mỗi người tự chạy một bản riêng | – |
+| Thấy bảng trong cây của DBeaver | Có, với các catalog đang dùng | Không, chỉ thấy catalog có sẵn của Spark | Có | Có | – |
+| RAM khi không ai truy vấn | Chỉ có server; engine tự tắt | Luôn giữ cả engine | Luôn bật | Không tốn, chạy ở máy người dùng | – |
+| SQL | Giống trong các job | Giống trong các job | Cú pháp riêng | Cú pháp riêng | – |
+
+StarRocks không có trong bảng: tài liệu bản mã nguồn mở của nó chỉ có metastore Hive, Glue và dạng file cho Delta, không có UC.
+
+**Vì sao chọn Kyuubi mà không dùng Spark Thrift Server.** Cả hai đều đạt N1. Kyuubi có sẵn chỗ để gắn phần đăng nhập và token của từng người [7], cho DBeaver thấy các catalog, và trả lại RAM của engine. Tài liệu 06 và 08 vốn đã chọn nó cho vị trí này.
+
+### 3.3 Hai điểm sai của bản đầu
+
+- "Spark Thrift Server đọc mọi thứ bằng một tài khoản chung." Đúng với tầng lưu trữ, không đúng với UC: mỗi kết nối có một phiên Spark riêng, và connector của ta lấy token từ cấu hình của phiên [8].
+- "Kyuubi cần mỗi người một engine Spark." Đó chỉ là mặc định. Với mức chia sẻ `SERVER`, một engine phục vụ tất cả, và mỗi kết nối vẫn có phiên riêng [7].
+
+Vì vậy phần mở rộng ở tài liệu 06, mục 6.6, **không** cần cho quyền trên bảng. Nó chỉ cần cho che cột và lọc dòng, mà hiện chưa ai cần: các bảng có tên khách hàng đã đóng với mọi người dùng.
+
+## 4. Điều đã biết và chưa biết
 
 | Sự thật | Kiểm tra bằng cách nào |
 |---|---|
-| Dùng lại được quyền của console, không phải nhập lần thứ hai | Đã thử ngày 31/12/2026: một file Rego khoảng 20 dòng đổi câu hỏi của Trino thành câu hỏi của Unity Catalog rồi hỏi bộ luật đang có. Đúng 9/9 trường hợp trên dữ liệu gốc `data.json`: analyst đọc gold và silver, MLRO chỉ đọc gold, không ai đọc bronze hay tên khách hàng, investigator không đọc gì, không ai ghi được |
-| Chỗ trống trên node | Tổng 21,4 GiB. Đã đặt trước: 10,4 GiB khi không có job, 7,0 GiB cho một job Spark và 0,25 cho Airflow worker của nó. Còn khoảng 3,7 GiB |
-| Chỗ trống trên laptop | **Chật.** Trong lúc nạp dữ liệu ngày 31/12: còn 4,3 GiB, máy ảo đang dùng 19 trên 22 GiB |
-| Các bảng của ta chỉ dùng tính năng Delta cơ bản | Contract không yêu cầu column mapping, deletion vector hay UniForm |
-| Trino có loại metastore dạng file | Có trong mã nguồn, và chính các test Delta của nó dùng loại này. **Tài liệu của Trino không nhắc tới**: chỉ ghi Thrift và Glue |
+| UC từ chối một job Spark không có quyền trên bảng | Đang chạy thật: `svc-detect` bị từ chối ở bronze (tài liệu 08, mục 3.5) |
+| Mỗi phiên có token riêng | Đọc mã nguồn Spark 3.5.2 và connector 0.2.0. **Chưa chạy thử** |
+| Kyuubi 1.13 chạy với Spark 3.5 | Có cấu hình build cho Spark 3.5. **Chưa chạy với image của ta** |
+| RAM của laptop | **Chật**: trong lúc nạp dữ liệu ngày 31/12 còn khoảng 4 GiB |
 
-**Chưa kiểm tra:** Trino với MinIO và các bảng của ta, RAM thực tế, và tốc độ trên các bảng IBM. Đó là việc của bước 0.
+**Điểm yếu.** Engine giữ một khóa MinIO. UC canh các bảng theo tên, nhưng Spark cũng đọc được file theo đường dẫn, tức là đi vòng qua UC. Hai lớp khóa chặn việc này:
+
+1. Khóa của engine không đọc được bronze, `account_ext` (tên khách hàng) và nhãn. MinIO từ chối, dù câu SQL viết thế nào.
+2. Một phần mở rộng Spark nhỏ chỉ chấp nhận đọc bảng của UC. Nó từ chối đường dẫn, lệnh ghi, `ADD JAR` và các hàm gọi Java.
+
+Nếu thiếu lớp thứ hai, MLRO có thể đọc silver bằng đường dẫn.
 
 ## 5. Thiết kế
 
 ```
-DBeaver / Python / trino CLI
-        |  https://trino.aml.localhost  (Traefik; đăng nhập ở Keycloak)
-        v
-   Trino, 1 pod, namespace aml  ---- "analyst1 được đọc gold.alert_raw không?" ---->  OPA
-        |                                              (luật trong Git + quyền của console)
-        +-- danh sách bảng:  s3://aml-config/trino-metastore/   chỉ ghi qua DAG schema_apply
-        +-- dữ liệu:         s3://aml-lake/ ...                 chỉ đọc, tài khoản MinIO svc-trino
+DBeaver / Python
+     |  tài khoản và mật khẩu Keycloak
+     v
+Kyuubi server  -- kiểm tra người dùng ở Keycloak, lấy token UC của họ
+     |  mở phiên với token đó
+     v
+Engine Spark (cùng pod, tự tắt sau 15 phút không dùng)
+     |-- "bảng gold.alert_raw?" --> Unity Catalog --> OPA (luật trong Git + quyền của console)
+     +-- đọc các file Delta ------> MinIO, tài khoản chỉ đọc svc-sql
 ```
 
-### 5.1 Pod
-
-- Chart chính thức `trino/trino` 1.45.0 (Trino 484), cố định phiên bản. Không có worker: coordinator chạy luôn truy vấn.
-- RAM: đặt trước 2,5 GiB, giới hạn 3 GiB, heap bằng 70% giới hạn. CPU: giới hạn 4.
-- Tối đa 2 truy vấn cùng lúc, mỗi truy vấn 10 phút. Truy vấn vượt giới hạn RAM sẽ bị dừng để không kéo sập pod.
-
-### 5.2 Catalog và bảng
-
-- Tên giống Unity Catalog: `aml_amlgentex`, `aml_ibm`, `aml_shared`, `aml_analysis`. Ví dụ truy vấn: `SELECT ... FROM aml_amlgentex.gold.alert_raw`.
-- Trino chỉ giữ tên và vị trí của bảng. Cột và dữ liệu luôn lấy từ Delta log, nên ngày mới nạp xong là xem được ngay.
-- DAG `schema_apply` vốn đã tạo các bảng của contract trong Unity Catalog. Nó có thêm một task đăng ký vào Trino những bảng còn thiếu. Không đăng ký bảng nào bằng tay.
-- Không đăng ký: bronze và `account_ext` (tên khách hàng). Không người dùng nào được đọc các bảng này, nên Trino không cần biết đến chúng.
-- `aml_labels`: xem quyết định D3.
-
-### 5.3 Quyền
-
-- Thêm file `trino.rego` cạnh `uc.rego`. Khi có người đọc bảng, nó hỏi luật của `aml.uc`, nên thay đổi trong Access Console có hiệu lực với Trino sau vài giây.
-- Mọi thao tác khác đều bị từ chối, trừ liệt kê những gì mình được đọc, và xem hoặc dừng truy vấn của chính mình. Chỉ `svc-schema` được đăng ký bảng.
-- Tài khoản MinIO `svc-trino` đọc được silver (trừ `account_ext`), features, gold, `dq` và các bảng tham chiếu dùng chung. Nó chỉ ghi được vào `aml-config/trino-metastore/`, nên Trino không thể làm hỏng bảng dữ liệu.
-- Trang Decision audit của console chỉ giữ câu hỏi của Unity Catalog. Quyết định cho Trino nằm trong log của OPA; đưa chúng lên trang là một thay đổi nhỏ, có thể làm sau.
+- **Image:** image Spark của ta (Spark 3.5.2, Delta 3.2.1, connector đã vá) cộng Kyuubi 1.13.0 và ba lớp nhỏ: đăng nhập, token của phiên, và khóa đường đọc.
+- **Pod:** một pod trong namespace `aml`, dùng một chart nhỏ của ta. RAM: đặt trước 2 GiB, giới hạn 4 GiB. Engine dùng 2 core.
+- **Giới hạn:** 2 truy vấn cùng lúc, mỗi truy vấn 10 phút, kết quả tối đa 100.000 dòng.
+- **Catalog:** `aml_amlgentex`, `aml_ibm`, `aml_shared`, `aml_analysis`, trùng tên trong UC. Bảng mới thấy được ngay khi `schema_apply` tạo xong.
+- **Kiểm toán:** các câu hỏi của UC vốn đã vào trang Decision audit của console, kèm tên người hỏi.
 
 ## 6. Các bước
 
 | Bước | Làm gì | Xong khi |
 |---|---|---|
-| 0 | **Thử nghiệm** bằng container tạm trên laptop, không đổi gì trên cụm: Trino 484, một MinIO, và vài bảng Delta nhỏ do image Spark của ta ghi | Trả lời được sáu câu hỏi bên dưới |
-| 1 | PR 1, quyền: `trino.rego` kèm test, tài khoản MinIO `svc-trino`, client Keycloak `trino` | CI xanh; chưa có gì dùng đến |
-| 2 | PR 2, engine: values của chart, Application của Argo CD, địa chỉ `trino.aml.localhost` | Đăng nhập được; chưa có bảng nào |
-| 3 | PR 3, bảng: task mới của `schema_apply` | Các test T1 đến T9 đạt |
-| 4 | PR 4, tài liệu: cách kết nối bằng DBeaver và Python; tài liệu 06 và 08 ghi Trino thay cho Kyuubi ở phần dành cho người dùng | Tài liệu khớp với cụm |
+| 0 | **Thử nghiệm** bằng container tạm, không đổi gì trên cụm: Kyuubi với image Spark của ta, một UC server kèm OPA, một MinIO, hai người dùng có quyền khác nhau | Trả lời được năm câu hỏi bên dưới |
+| 1 | PR 1, ba lớp nhỏ và image, kèm test trong CI | CI xanh |
+| 2 | PR 2, danh tính: tài khoản MinIO `svc-sql`, client Keycloak `kyuubi` | Chưa có gì dùng đến |
+| 3 | PR 3, chart và Application của Argo CD | Các test T1 đến T9 đạt |
+| 4 | PR 4, tài liệu: cách kết nối bằng DBeaver và Python; cập nhật tài liệu 06 và 08 | Tài liệu khớp với cụm |
 
 **Câu hỏi của bước 0**
 
-1. Metastore dạng file có chạy được khi thư mục của nó nằm trên MinIO không, và khởi động lại thì các bảng còn không?
-2. `register_table` có nhận các bảng của ta không, kể cả cột kiểu array và map của `alert_raw`?
-3. Đăng nhập có được không khi pod không gọi được địa chỉ công khai của Keycloak? Spark History Server từng gặp đúng vấn đề này.
-4. `schema_apply` đăng nhập vào Trino thế nào bên trong cụm, nơi không có HTTPS?
-5. Tốn bao nhiêu RAM khi rảnh, và khi truy vấn một ngày giao dịch của IBM?
-6. DBeaver có chấp nhận chứng chỉ của laptop không?
+1. Hai người kết nối cùng lúc có nhận được câu trả lời khác nhau từ UC không? **Câu này quyết định cả kế hoạch.**
+2. Khóa đường đọc có chặn được mọi cách đi vòng qua UC mà ta nghĩ ra không?
+3. Token UC sống bao lâu, và khi hết hạn thì người dùng thấy gì?
+4. Truy vấn đầu tiên phải đợi engine khởi động bao lâu?
+5. Server và engine tốn bao nhiêu RAM, khi rảnh và khi truy vấn một ngày giao dịch của IBM?
 
 **Kiểm thử nghiệm thu**
 
 | Test | Kết quả mong đợi |
 |---|---|
 | T1 `analyst1` đọc `gold.alert_raw` và `silver.transaction` | Có dữ liệu |
-| T2 `mlro1` đọc gold, rồi silver | Có dữ liệu, rồi bị từ chối |
-| T3 `investigator1` | Không thấy bảng nào |
-| T4 Bất kỳ ai hỏi bronze hoặc `account_ext` | Bị từ chối hoặc không tìm thấy |
-| T5 Mọi câu lệnh ghi, tạo hoặc xóa bảng | OPA từ chối; MinIO cũng từ chối khóa của `svc-trino` |
-| T6 Thu hồi một quyền trong console | Bị từ chối trong vòng 15 giây |
-| T7 Dừng OPA | Mọi truy vấn bị từ chối |
-| T8 Số dòng của từng bảng, so với Spark | Bằng nhau |
-| T9 Truy vấn một tháng giao dịch IBM trong lúc có job Spark chạy | Job chạy xong, pod không khởi động lại, laptop còn ít nhất 1,5 GiB |
+| T2 `mlro1` đọc gold, rồi silver, trong lúc `analyst1` cũng đang kết nối | Có dữ liệu, rồi bị từ chối |
+| T3 `investigator1` | Không đọc được gì |
+| T4 Bất kỳ ai đọc bronze hoặc `account_ext`, theo tên hoặc theo đường dẫn | Bị từ chối |
+| T5 `mlro1` đọc một bảng silver bằng đường dẫn | Bị từ chối |
+| T6 Mọi câu lệnh ghi, tạo hoặc xóa | Bị từ chối |
+| T7 Thu hồi một quyền trong console | Truy vấn tiếp theo bị từ chối trong vòng 15 giây |
+| T8 Số dòng của từng bảng, so với một job Spark | Bằng nhau |
+| T9 Một tháng giao dịch IBM trong lúc có job Spark chạy | Job chạy xong, pod không khởi động lại, laptop còn ít nhất 1,5 GiB |
 
-**Quay lui:** gỡ Application khỏi Argo CD. Không có dữ liệu hay ứng dụng nào khác phụ thuộc vào Trino.
+**Quay lui:** gỡ Application khỏi Argo CD. Không có dữ liệu hay ứng dụng nào khác phụ thuộc vào nó.
 
 ## 7. Rủi ro
 
 | Rủi ro | Cách xử lý |
 |---|---|
-| Metastore dạng file không có trong tài liệu và có thể thay đổi | Cố định phiên bản, và chạy lại bước 0 trước mỗi lần nâng cấp. Nếu không dùng được: dựng Hive metastore với một database trong Postgres của ta, tốn thêm khoảng 1 GB (ước tính) |
-| Laptop không đủ RAM | Bước 0 và T9 sẽ đo. Nếu T9 không đạt, Trino chỉ chạy khi không nạp dữ liệu lớn: 0 hoặc 1 replica, đổi bằng PR |
-| Bảng có trong Unity Catalog nhưng thiếu trong Trino | `schema_apply` so hai danh sách và báo lỗi khi lệch |
-| Truy vấn lớn trên IBM hết RAM | Chấp nhận: hỏi ít ngày hơn, hoặc viết job Spark |
-| Trino hoàn toàn không dùng được | Dùng Spark Thrift Server trong một pod nhỏ, chỉ đọc gold. Khi đó mọi người có cùng một quyền, nên không phục vụ gì dưới tầng gold |
+| Token của phiên không tách được người dùng | Dừng sau bước 0. Khi đó chọn một engine cho mỗi nhóm người, hoặc Trino với danh sách bảng riêng |
+| Có cách vượt khóa đường đọc | Khóa MinIO vẫn không đọc được tên khách hàng, bronze và nhãn. Phần còn hở là silver và features với những người chỉ được xem gold |
+| Không đủ RAM | Engine tự tắt khi rảnh. Nếu T9 không đạt, tắt engine trong lúc nạp dữ liệu lớn |
+| Truy vấn đầu tiên sau một lúc nghỉ sẽ chậm | Chấp nhận; có thể tăng thời gian chờ trước khi tắt |
+| Các lớp tự viết phải theo phiên bản Spark và Kyuubi | Chúng nhỏ, và CI thử chúng với mỗi image |
 
 ## 8. Khi nào làm
 
-Sau khi #139, #142 và #143 được merge và đã chạy: trước lúc đó tầng gold chưa có gì để truy vấn. Bước 0 đến 2 không đổi image Spark hay dữ liệu. Bước 3 đổi một DAG.
+Sau khi #139, #142 và #143 được merge và đã chạy: trước lúc đó tầng gold chưa có gì để truy vấn. PR 1 build một image riêng, nên Airflow và các job không phải khởi động lại.
 
 ## 9. Quyết định của chủ dự án
 
 | # | Câu hỏi | Khuyến nghị |
 |---|---|---|
-| D1 | Chọn engine nào | **Trino** |
-| D2 | Bắt đầu khi nào | **Bước 0 ngay sau khi ba PR đã chạy**, trước UC6, để xem được kết quả UC2 đến UC4 bằng SQL |
-| D3 | Có đưa nhãn (`aml_labels`) vào Trino không | **Chưa, ở bản đầu tiên.** Analyst và validator được đọc nhãn, nhưng trong Trino chỉ có OPA canh giữ chúng. Thêm vào cùng UC6 nếu cần |
-| D4 | Có bật thường xuyên không | **Có**, và tắt trong lúc nạp nốt dữ liệu IBM |
+| D1 | Chọn engine nào | **Spark với Kyuubi** |
+| D2 | Bắt đầu khi nào | **Bước 0 ngay sau khi ba PR đã chạy**, trước UC6 |
+| D3 | Có đưa nhãn (`aml_labels`) vào không | **Chưa, ở bản đầu tiên**; thêm cùng UC6 nếu cần |
+| D4 | Người dùng đăng nhập thế nào | **Tài khoản và mật khẩu Keycloak trong DBeaver.** Đơn giản, nhưng Kyuubi nhìn thấy mật khẩu. Cách còn lại là mỗi lần tự lấy một token rồi dán vào |
 
 ## 10. Nguồn
 
 Đọc ngày 31/12/2026.
 
-1. [So sánh Kyuubi và Spark Thrift Server](https://github.com/apache/kyuubi/blob/master/docs/overview/kyuubi_vs_thriftserver.md), mục "Multi-tenancy limitations": một tên người dùng chung, mọi dữ liệu được đọc bằng một danh tính
-2. [Kyuubi, mức chia sẻ engine](https://github.com/apache/kyuubi/blob/master/docs/deployment/engine_share_level.md)
-3. [Spark 3.5.2, các cách xác thực của Thrift server](https://github.com/apache/spark/blob/v3.5.2/sql/hive-thriftserver/src/main/java/org/apache/hive/service/auth/AuthenticationProviderFactory.java)
-4. [Kyuubi, xác thực](https://github.com/apache/kyuubi/blob/master/docs/security/authentication.md)
-5. [Trino, OAuth 2.0](https://trino.io/docs/current/security/oauth2.html)
-6. [Trino, phân quyền bằng OPA](https://trino.io/docs/current/security/opa-access-control.html)
-7. [Trino, connector Delta Lake](https://trino.io/docs/current/connector/delta-lake.html) và [metastore](https://trino.io/docs/current/object-storage/metastores.html)
-8. [Unity Catalog, tích hợp Trino](https://github.com/unitycatalog/unitycatalog/blob/main/docs/integrations/unity-catalog-trino.md)
+1. Trino, [connector Delta Lake](https://trino.io/docs/current/connector/delta-lake.html) và [mã nguồn các metastore của nó](https://github.com/trinodb/trino/tree/master/plugin/trino-delta-lake/src/main/java/io/trino/plugin/deltalake/metastore)
+2. Trino, [Remove Databricks unity catalog integration](https://github.com/trinodb/trino/pull/25250)
+3. Unity Catalog 0.8, [Iceberg REST API](https://github.com/unitycatalog/unitycatalog/blob/v0.8.0/docs/usage/api/iceberg.md): "native Iceberg tables and UniForm tables"
+4. Delta Lake 3.2.1, [UniForm, điều kiện](https://github.com/delta-io/delta/blob/v3.2.1/docs/source/delta-uniform.md)
+5. ClickHouse, [Unity Catalog](https://clickhouse.com/docs/use-cases/data-lake/unity-catalog): "ClickHouse relies on credential vending"
+6. DuckDB, [extension unity_catalog](https://github.com/duckdb/unity_catalog)
+7. Kyuubi 1.13, [cấu hình](https://github.com/apache/kyuubi/blob/v1.13.0/docs/configuration/settings.md) (`kyuubi.engine.share.level`, `kyuubi.session.conf.advisor`, `kyuubi.authentication.custom.class`) và [mức chia sẻ](https://github.com/apache/kyuubi/blob/v1.13.0/docs/deployment/engine_share_level.md)
+8. Unity Catalog, [connector Spark 0.2.0](https://github.com/unitycatalog/unitycatalog/blob/v0.2.0/connectors/spark/src/main/scala/io/unitycatalog/spark/UCSingleCatalog.scala), và Spark 3.5.2, [CatalogManager](https://github.com/apache/spark/blob/v3.5.2/sql/catalyst/src/main/scala/org/apache/spark/sql/connector/catalog/CatalogManager.scala)
