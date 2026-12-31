@@ -20,9 +20,11 @@ mkdir -p /tmp/engine/io/github/aml/sql && cp /tmp/server/io/github/aml/sql/Token
 connector=$(ls /opt/spark/jars/*unitycatalog-spark*.jar)
 jar uf "$connector" -C /tmp/engine io/unitycatalog
 jar cf /opt/spark/jars/aml-sql-engine.jar -C /tmp/engine io/github
-# a client can ask Kyuubi for Scala or Python instead of SQL: the Scala shell is replaced by one that refuses, and there is no Python
+# a client can ask Kyuubi for Scala or Python instead of SQL: what starts them is replaced by code that refuses
 mkdir /tmp/noscala
-scalac -d /tmp/noscala -classpath "$(ls /opt/spark/jars/*.jar | tr '\n' ':')" /src/NoScala.scala
+scalac -d /tmp/noscala -classpath "$(ls /opt/spark/jars/*.jar | tr '\n' ':')" /src/NoScala.scala /src/NoPython.scala
+# only the object: the class ExecutePython of the engine stays, it is loaded and never made
+find /tmp/noscala -name ExecutePython.class -delete
 jar uf /opt/kyuubi/externals/engines/spark/kyuubi-spark-sql-engine_*.jar -C /tmp/noscala org
 rm -f /usr/bin/python3* /usr/local/bin/python3*
 rm -rf /src /tmp/server /tmp/engine /tmp/noscala /opt/kyuubi/externals/engines/spark/python

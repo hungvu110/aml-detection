@@ -40,7 +40,7 @@ TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver",
           ("silver", "account_ext"): "aml-lake/silver/account_ext/amlgentex", ("bronze", "tx_log"): "aml-bronze/tx_log/amlgentex"}
 # Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
 REASONS = re.compile(r"the SQL engine only reads tables of Unity Catalog: .{0,120}|these settings are not allowed in a connection: .{0,60}|HTTP code 401.{0,60}|Failed to validate proxy privilege.{0,60}|"
-                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|.{0,60}python.{0,60}|Invalid table name.{0,60}|AccessDeniedException.{0,80}", re.IGNORECASE)
+                     r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}|Invalid table name.{0,60}|AccessDeniedException.{0,80}", re.IGNORECASE)
 READS = ["arn:aws:s3:::aml-lake/silver/*", "arn:aws:s3:::aml-lake/gold/*"]
 
 
