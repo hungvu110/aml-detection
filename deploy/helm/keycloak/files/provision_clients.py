@@ -100,7 +100,7 @@ def client_representation(spec: dict, secret: str, existing: dict | None) -> dic
         "clientId": spec["clientId"], "enabled": True, "protocol": "openid-connect", "publicClient": False,
         "clientAuthenticatorType": "client-secret", "secret": secret,
         "standardFlowEnabled": bool(spec.get("redirectUris")), "implicitFlowEnabled": False,
-        "directAccessGrantsEnabled": False, "serviceAccountsEnabled": bool(spec.get("serviceAccountRoles")),
+        "directAccessGrantsEnabled": bool(spec.get("passwordSignIn")), "serviceAccountsEnabled": bool(spec.get("serviceAccountRoles")),
         "redirectUris": spec.get("redirectUris", []), "webOrigins": spec.get("webOrigins", []),
     })
     # Keycloak refuses a logout whose post_logout_redirect_uri is not listed here ("Invalid redirect uri"); "+" means the

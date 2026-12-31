@@ -1,31 +1,80 @@
 name: sql-engine-image
 # The image of the SQL engine for people (doc 15): Kyuubi on the Spark image of the jobs, and its end-to-end check with a real Keycloak, OPA, Unity Catalog and
-# MinIO. A pull request builds and checks; nothing is pushed yet (the chart of the engine comes later).
+# MinIO. After a merge the image that passed the check is pushed to GHCR and its tag is written into deploy/values/sql-engine/values.yaml, which Argo CD then
+# rolls out. A pull request only builds and checks.
 on:
   pull_request:
-    paths: ["deploy/images/sql-engine/**", "deploy/helm/opa/files/uc.rego", ".github/workflows/sql-engine-image.yml"]
-  workflow_dispatch:
+    paths: ["deploy/images/sql-engine/**", "deploy/helm/opa/files/uc.rego", "deploy/values/minio/values.yaml", ".github/workflows/sql-engine-image.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/images/sql-engine/**", ".github/workflows/sql-engine-image.yml"]
 concurrency:
   group: sql-engine-image-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+env:
+  IMAGE_NAME: aml-sql-engine
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+      - id: meta
+        run: |
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: deploy/images/sql-engine
           load: true
-          tags: aml-sql-engine:test
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=sql-engine
           cache-to: type=gha,scope=sql-engine,mode=max
       - uses: astral-sh/setup-uv@v3
       - name: End to end
         run: >-
           uv run --no-project --python 3.11 --with "pyhive==0.7.0" --with "thrift>=0.21" --with "deltalake==1.7.0" --with "pyarrow" --with "pyjwt" --with "cryptography"
-          python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py aml-sql-engine:test
+          --with "pyyaml" python -u deploy/images/sql-engine/e2e/sql_engine_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name == 'push'
+        run: docker push ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+
+  bump-tag:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # needs a token that may push to main; with branch protection use a PR or a deploy key
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Write the new tag
+        run: yq -i '.image.tag = strenv(TAG)' deploy/values/sql-engine/values.yaml
+      - name: Commit and push
+        run: |
+          git diff --quiet && { echo "tag already ${TAG}"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/values/sql-engine/values.yaml
+          git commit -m "chore(deploy): sql-engine image ${TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

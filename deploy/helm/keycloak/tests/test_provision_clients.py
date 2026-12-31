@@ -186,3 +186,10 @@ def test_the_post_logout_redirects_are_the_listed_ones_or_the_redirect_uris(modu
         "https://access.aml.localhost/ui##https://access.aml.localhost/"
     module.ensure_client(kc, SPEC, "S" * 32)
     assert kc.clients["new"]["attributes"]["post.logout.redirect.uris"] == "+"  # "+": the same as the redirect URIs
+
+
+def test_only_a_client_that_says_so_may_ask_with_a_password(module):
+    """The SQL engine (doc 15) gets a user name and a password from a JDBC client; nobody else may send Keycloak a password."""
+    engine = module.client_representation({"realm": "aml", "clientId": "kyuubi", "passwordSignIn": True}, "s" * 16, None)
+    assert (engine["directAccessGrantsEnabled"], engine["standardFlowEnabled"], engine["serviceAccountsEnabled"]) == (True, False, False)
+    assert module.client_representation(SPEC, "s" * 16, None)["directAccessGrantsEnabled"] is False

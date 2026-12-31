@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sql-engine
+description: The SQL engine for people (doc 15) - Kyuubi with one shared Spark engine in the same pod, read only
+type: application
+version: 0.1.0
+appVersion: "1.13.0"

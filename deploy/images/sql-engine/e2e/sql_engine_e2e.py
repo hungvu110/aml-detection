@@ -2,7 +2,7 @@
 
   1. Keycloak imports the realm of the cluster, plus the client `kyuubi`; OPA gets uc.rego and the seed data.json, as in the cluster
   2. Unity Catalog 0.8 asks that OPA; uc-bootstrap makes the catalogs; svc-schema registers four small tables
-  3. MinIO holds the tables; the engine has the key of `svc-sql`, which reads silver (without account_ext) and gold only
+  3. MinIO holds the tables; the engine has the key of `svc-sql` with its policy of the cluster (deploy/values/minio), and a read-only disk
   4. people connect at the same time and each gets their own answer: analyst1 silver and gold, mlro1 gold only, investigator1 nothing
   5. every statement of refused.sql is refused, and so are Scala, Python, settings in the connection and a session for somebody else
   6. OPA stops: nobody reads anything
@@ -26,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 sys.path[:0] = [str(HERE), str(REPO / "access-console" / "e2e"), str(REPO / "dags")]
 
+import yaml  # noqa: E402
+
 import opa_e2e as base  # noqa: E402  (keypair, run, http, wait)
 from aml_common import uc_apply  # noqa: E402
 from kyuubi_client import Refused, Session  # noqa: E402
@@ -42,7 +44,6 @@ TABLES = {("gold", "alert_raw"): "aml-lake/gold/alert_raw/amlgentex", ("silver",
 # Why something is refused. Any other reason fails the test: an engine that does not start refuses everything too.
 REASONS = re.compile(r"the SQL engine only reads tables of Unity Catalog: .{0,120}|these settings are not allowed in a connection: .{0,60}|HTTP code 401.{0,60}|Failed to validate proxy privilege.{0,60}|"
                      r".{0,60}PERMISSION_DENIED.{0,80}|.{0,80}Access denied.{0,60}", re.IGNORECASE)
-READS = ["arn:aws:s3:::aml-lake/silver/*", "arn:aws:s3:::aml-lake/gold/*"]
 
 
 def start(name: str, image: str, *command: str, env: dict | None = None, files: dict[str, str] | None = None, ports: dict | None = None, extra: tuple = ()) -> None:
@@ -100,10 +101,9 @@ def main() -> int:
     # --- 2. the files
     root, reader = secrets.token_hex(12), secrets.token_hex(16)
     start("minio", IMAGES["minio"], "server", "/tmp/data", env={"MINIO_ROOT_USER": "root", "MINIO_ROOT_PASSWORD": root}, ports={MINIO: 9000})
-    policy = {"Version": "2012-10-17", "Statement": [
-        {"Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": ["arn:aws:s3:::aml-lake"]},
-        {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": READS},
-        {"Effect": "Deny", "Action": ["s3:*"], "Resource": ["arn:aws:s3:::aml-lake/silver/account_ext", "arn:aws:s3:::aml-lake/silver/account_ext/*"]}]}
+    chart = yaml.safe_load((REPO / "deploy/values/minio/values.yaml").read_text())
+    statements = next(p for p in chart["policies"] if p["name"] == "svc-sql")["statements"]
+    policy = {"Version": "2012-10-17", "Statement": [{"Effect": s.get("effect", "Allow"), "Action": s["actions"], "Resource": s["resources"]} for s in statements]}
 
     def mc(*args: str) -> None:
         base.run("docker", "exec", PREFIX + "minio", "mc", "--config-dir", "/tmp/mc", *args)
@@ -160,10 +160,10 @@ def main() -> int:
                         "storage_location": f"s3://{place}", "comment": "test"})
 
     # --- 4. the engine
-    start("engine", image, ports={ENGINE: 10010}, extra=("--memory", "4g", "--tmpfs", "/run/aml-tokens:uid=185,mode=0700"),
+    start("engine", image, ports={ENGINE: 10010}, extra=("--memory", "4g", "--tmpfs", "/run/aml-tokens:uid=185,mode=0700", "--read-only", "--tmpfs", "/tmp:exec,mode=1777", "--cap-drop", "ALL"),
           env={"AML_UC_URI": "http://uc:8080", "AML_S3_ENDPOINT": "http://minio:9000", "AML_SQL_CATALOGS": CATALOGS, "AML_TOKEN_DIR": "/run/aml-tokens",
                "AML_TOKEN_URL": f"{ISSUER}/protocol/openid-connect/token", "AML_CLIENT_ID": "kyuubi", "AML_CLIENT_SECRET": values["CLIENT_KYUUBI"],
-               "AWS_ACCESS_KEY_ID": "svc-sql", "AWS_SECRET_ACCESS_KEY": reader, "AML_ENGINE_MEMORY": "2g"})
+               "AWS_ACCESS_KEY_ID": "svc-sql", "AWS_SECRET_ACCESS_KEY": reader, "AML_ENGINE_MEMORY": "2g", "KYUUBI_JAVA_OPTS": "-Xmx512m"})
     url = f"http://127.0.0.1:{ENGINE}/cliservice"
     base.wait("Kyuubi", lambda: base.http(f"http://127.0.0.1:{ENGINE}/")[0] != 0, 90)
     memory("the server alone")

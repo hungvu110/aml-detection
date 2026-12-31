@@ -166,6 +166,7 @@ users:
   - { accessKey: validator-app, existingSecret: minio-users, existingSecretKey: validator-app, policy: validator-app }
   - { accessKey: svc-uc,       existingSecret: minio-users, existingSecretKey: svc-uc,       policy: svc-uc }
   - { accessKey: svc-schema,   existingSecret: minio-users, existingSecretKey: svc-schema,   policy: svc-schema }
+  - { accessKey: svc-sql,      existingSecret: minio-users, existingSecretKey: svc-sql,      policy: svc-sql }
   - { accessKey: access-console, existingSecret: minio-users, existingSecretKey: access-console, policy: access-console }
 
 # Policies follow doc 06 s4.2 (machine matrix) and s7.2. Table prefixes follow the doc 7.2 sample:
@@ -254,6 +255,14 @@ policies:
       # the Delta library asks for this file before it creates a table; without the right MinIO answers 403 instead of "not there"
       - actions: [s3:GetObject]
         resources: ["arn:aws:s3:::aml-bronze/*/_delta_log/_last_checkpoint", "arn:aws:s3:::aml-lake/*/_delta_log/_last_checkpoint", "arn:aws:s3:::aml-labels/*/_delta_log/_last_checkpoint", "arn:aws:s3:::aml-config/*/_delta_log/_last_checkpoint"]
+
+  - name: svc-sql               # the SQL engine for people (doc 15). Unity Catalog decides which table each person reads; this is the outer wall
+    statements:
+      - { actions: [s3:ListBucket, s3:GetBucketLocation], resources: [arn:aws:s3:::aml-lake, arn:aws:s3:::aml-config] }
+      - { actions: *read, resources: [arn:aws:s3:::aml-lake/silver/*, arn:aws:s3:::aml-lake/features/*, arn:aws:s3:::aml-lake/gold/*, arn:aws:s3:::aml-lake/aml_analysis/*, arn:aws:s3:::aml-config/reference/*] }
+      # the customer and entity names (C3) and the labels are closed to it, whatever a query says
+      - { effect: Deny, actions: *all, resources: [arn:aws:s3:::aml-lake/silver/account_ext, arn:aws:s3:::aml-lake/silver/account_ext/*] }
+      - { effect: Deny, actions: *all, resources: *deny_labels_bronze }
 
   - name: svc-uc                # Unity Catalog server: the key behind its external locations. It reads no object, clients use their own keys
     statements:

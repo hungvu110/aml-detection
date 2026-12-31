@@ -1,0 +1,27 @@
+# The SQL engine for people (doc 15): Kyuubi and one Spark engine, read only. Wave 5: it signs people in at Keycloak (wave 4) and reads through Unity Catalog. Needs the
+# user svc-sql that the minio Application creates and its key in Secret minio-users, and the Secret sql-engine-oidc (both from platform-secrets). The chart is
+# ours; the image tag in deploy/values/sql-engine/values.yaml is written by the sql-engine-image workflow.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sql-engine
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/sql-engine
+    helm:
+      releaseName: sql-engine
+      valueFiles:
+        - ../../values/sql-engine/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

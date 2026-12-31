@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sql-engine
+  labels: { app.kubernetes.io/name: sql-engine, app.kubernetes.io/part-of: aml, app.kubernetes.io/version: {{ .Chart.AppVersion | quote }} }
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy: { type: Recreate }        # two of them do not fit in the memory of the node
+  selector:
+    matchLabels: { app.kubernetes.io/name: sql-engine }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: sql-engine, app.kubernetes.io/part-of: aml }
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false      # it never talks to Kubernetes: the engine runs in this pod
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 185
+        runAsGroup: 185
+        fsGroup: 185                            # the folder of the tokens is written by this user only
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: kyuubi
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set (deploy/values/sql-engine/values.yaml)" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 10010 }
+          env:
+            - { name: AML_SQL_CATALOGS, value: {{ join "," .Values.catalogs | quote }} }
+            - { name: AML_UC_URI, value: {{ .Values.unityCatalogUri | quote }} }
+            - { name: AML_S3_ENDPOINT, value: {{ .Values.minio.endpoint | quote }} }
+            - { name: AML_ENGINE_MEMORY, value: {{ .Values.engineMemory | quote }} }
+            - { name: KYUUBI_JAVA_OPTS, value: {{ printf "-Xmx%s" .Values.serverMemory | quote }} }
+            - { name: AML_TOKEN_DIR, value: /run/aml-tokens }
+            - { name: AML_TOKEN_URL, value: {{ .Values.keycloak.tokenUrl | quote }} }
+            - { name: AML_CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }} }
+            - name: AML_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.keycloak.secretName }}, key: {{ .Values.keycloak.secretKey }} } }
+            - { name: AWS_ACCESS_KEY_ID, value: {{ .Values.minio.accessKey | quote }} }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.minio.secretName }}, key: {{ .Values.minio.secretKey }} } }
+          readinessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tokens, mountPath: /run/aml-tokens }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tokens
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }      # one small file for each person, gone with the pod
+        - name: tmp
+          emptyDir: { sizeLimit: 4Gi }                      # settings, logs and what a large query spills

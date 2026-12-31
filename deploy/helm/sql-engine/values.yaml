@@ -1,0 +1,38 @@
+# Chart defaults. Environment values live in deploy/values/sql-engine/values.yaml, which also holds the image tag that CI rewrites after every image build.
+replicaCount: 1             # 0 switches the engine off, for example while a large load runs (change it in Git, not with kubectl)
+
+image:
+  repository: ghcr.io/hungvu110/aml-sql-engine
+  tag: ""                   # required: set in deploy/values/sql-engine/values.yaml
+  pullPolicy: IfNotPresent
+
+# Must be the ServiceAccount of the identity in minio.accessKey (chart job-identities): the admission policy minio-secrets refuses any other pair.
+serviceAccountName: svc-sql
+
+# What people see, the same names as in Unity Catalog. The labels are not here (doc 15, decision D3), and the MinIO key could not read them.
+catalogs: [aml_amlgentex, aml_ibm, aml_shared, aml_analysis]
+
+unityCatalogUri: http://unitycatalog-server.aml.svc.cluster.local:8080
+keycloak:
+  tokenUrl: http://keycloak.platform.svc.cluster.local:8080/realms/aml/protocol/openid-connect/token
+  clientId: kyuubi          # deploy/values/keycloak/values.yaml, provisionClients
+  secretName: sql-engine-oidc
+  secretKey: client-secret
+minio:
+  endpoint: http://minio.aml.svc.cluster.local:9000
+  accessKey: svc-sql        # read only (deploy/values/minio/values.yaml)
+  secretName: minio-users
+  secretKey: svc-sql
+
+# The server is always there; the engine starts with the first query and stops after 15 minutes without one (kyuubi-defaults.conf in the image).
+serverMemory: 512m          # heap of the server
+engineMemory: 2g            # heap of the engine
+resources:
+  requests: { cpu: 100m, memory: 2Gi }
+  limits: { cpu: "3", memory: 4Gi }
+
+ingress:
+  enabled: false
+  className: traefik
+  host: sql.aml.localhost
+  tlsSecret: aml-local-tls  # in the same namespace as the Ingress
