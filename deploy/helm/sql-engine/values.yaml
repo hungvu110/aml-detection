@@ -6,7 +6,7 @@ image:
   tag: ""                   # required: set in deploy/values/sql-engine/values.yaml
   pullPolicy: IfNotPresent
 
-# Must be the ServiceAccount of the identity in minio.accessKey (chart job-identities): the admission policy minio-secrets refuses any other pair.
+# Must be the ServiceAccount of the identity in minio.secretKey (chart job-identities): the admission policy minio-secrets refuses any other pair.
 serviceAccountName: svc-sql
 
 # What people see, the same names as in Unity Catalog. The labels are not here (doc 15, decision D3), and the MinIO key could not read them.
@@ -20,16 +20,23 @@ keycloak:
   secretKey: client-secret
 minio:
   endpoint: http://minio.aml.svc.cluster.local:9000
-  accessKey: svc-sql        # read only (deploy/values/minio/values.yaml)
   secretName: minio-users
-  secretKey: svc-sql
+  secretKey: svc-sql        # also the name of the MinIO user, read only (deploy/values/minio/values.yaml)
 
-# The server is always there; the engine starts with the first query and stops after 15 minutes without one (kyuubi-defaults.conf in the image).
+# The Secret with the keys that the server shares with the driver: seal, internal, zookeeper.
+internalSecretName: sql-engine-internal
+
+# The server is always there. The engine is two pods, a driver and an executor, that the server starts with the first connection and that go away when nobody has
+# been connected for `idle`. Each of them asks for its memory plus 384 MiB, so 2.8 GiB together with the sizes below.
+engine:
+  idle: PT15M
+  driverMemory: 1g
+  executorMemory: 1g
+  executorCores: 2
 serverMemory: 512m          # heap of the server
-engineMemory: 2g            # heap of the engine
-resources:
-  requests: { cpu: 100m, memory: 2Gi }
-  limits: { cpu: "3", memory: 4Gi }
+resources:                  # of the server; while the engine starts, spark-submit runs here too
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { cpu: "1", memory: 1280Mi }
 
 ingress:
   enabled: false

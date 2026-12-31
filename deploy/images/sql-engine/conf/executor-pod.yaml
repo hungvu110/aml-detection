@@ -1,0 +1,9 @@
+# What Spark cannot say in a setting about the pod of the executor. It never asks Kubernetes for anything.
+apiVersion: v1
+kind: Pod
+spec:
+  automountServiceAccountToken: false
+  securityContext: { runAsNonRoot: true, runAsUser: 185, runAsGroup: 185, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: spark-kubernetes-executor
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

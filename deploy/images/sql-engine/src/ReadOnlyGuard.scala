@@ -21,7 +21,7 @@ object ReadOnlyGuard {
   private val Commands = Set("ShowNamespaces", "ShowTables", "ShowTablesCommand", "ShowColumns", "ShowColumnsCommand", "ShowCatalogsCommand", "ShowCurrentNamespaceCommand",
     "ShowFunctions", "ShowFunctionsCommand", "ShowViews", "ShowViewsCommand", "DescribeRelation", "DescribeColumn", "DescribeTableCommand", "DescribeColumnCommand",
     "DescribeQueryCommand", "DescribeFunctionCommand", "SetCatalogAndNamespace", "SetNamespaceCommand", "SetCatalogCommand", "ExplainCommand")
-  private val SessionUser = "aml.sql.user"
+  private val Session = Set("aml.sql.user", "aml.sql.token")
   /** The settings a person may change with SET. */
   private val Settings = Set("spark.sql.session.timeZone", "spark.sql.shuffle.partitions", "spark.sql.ansi.enabled")
   /** The last two are the state of a Delta table, that Delta has read before: SQL cannot make them. */
@@ -62,7 +62,7 @@ object ReadOnlyGuard {
     node match {
       case SetCommand(None) | SetCommand(Some((_, None))) =>
       // written once by SessionGate while the connection opens; a statement of a person always has the user of its session
-      case SetCommand(Some((SessionUser, _))) if SparkContext.getOrCreate().getLocalProperty("kyuubi.session.user") == null =>
+      case SetCommand(Some((key, _))) if Session(key) && SparkContext.getOrCreate().getLocalProperty("kyuubi.session.user") == null =>
       case SetCommand(Some((key, _))) => if (!Settings(key)) refuse(s"SET $key")
       case ResolvedNamespace(catalog, _) => if (!catalogs(catalog.name) && catalog.name != "spark_catalog") refuse(s"the catalog ${catalog.name}")
       case table: ResolvedTable => fromCatalog(Some(table.catalog.name), table.identifier.namespace.toSeq :+ table.identifier.name)
