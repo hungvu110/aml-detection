@@ -325,10 +325,10 @@ R3 sinh nhiều alert nhất mà gần như không bắt thêm được gì riê
 
 **Thử ngưỡng (bước 3)** là DAG `try_thresholds`, chạy bằng tay, dưới danh tính `svc-eval`. File `reference/threshold_grid.yaml` ghi thử những bộ tham số nào, trên những ngày nào, và chọn ra sao; file này được merge trước khi ai xem kết quả. Mỗi bộ được chạy bằng chính mã phát hiện, và số tổng hợp nằm trong `gold.threshold_experiment`.
 
-- **Hai phần của năm.** Mọi bộ được thử trên 01/01 đến 05/11. Tám tuần cuối chỉ được đo một lần, cho phiên bản đang dùng và bộ được đề xuất của mỗi rule; job từ chối đo lần thứ hai.
+- **Hai phần của năm.** Mọi bộ được thử trên 01/01 đến 05/11. Tám tuần cuối chỉ được đo một lần, cho phiên bản đang dùng và bộ được đề xuất của mỗi rule; job từ chối đo lần thứ hai. Đừng merge ngưỡng mới giữa hai lần chạy: khi đó job dừng lại, vì bộ được đề xuất không còn gì để so sánh.
 - **Cách chọn:** bắt được ít nhất bằng số vụ của phiên bản đang dùng, rồi lấy tỷ lệ alert đúng cao nhất. Job chỉ đề xuất; con người duyệt bằng một pull request trên `reference/`.
 - **`min_returned_share` là tham số mới của CYCLE,** chưa phiên bản nào dùng: số tiền quay về ít nhất bằng tỷ lệ đó so với số đã gửi, và không nhiều hơn.
-- **Hai giới hạn.** Số tổng của cả năm đã được đọc trước khi viết phép thử này, nên tám tuần cuối là bằng chứng yếu hơn so với tài liệu 07. Và mỗi kiểu chỉ có 10 vụ một năm, nên hơn kém một vụ là do ngẫu nhiên.
+- **Ba giới hạn.** Số tổng của cả năm đã được đọc trước khi viết phép thử này, nên tám tuần cuối là bằng chứng yếu hơn so với tài liệu 07. Mỗi kiểu chỉ có 10 vụ một năm, nên hơn kém một vụ là do ngẫu nhiên. Và alert ở những tuần đầu của phần holdout có thể dựa vào giao dịch trước đó, cửa sổ của bộ càng dài thì càng nhiều.
 
 ## Danh mục dataset miễn phí
 

@@ -146,7 +146,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 
 - Catch-up: when the laptop comes back on, Airflow runs the missed days by itself, in order.
 - Re-running a range of days (logic change, bug fix): `airflow dags backfill` with `--reset-dagruns`. Since every job overwrites its partition, nothing needs cleaning up first.
-- UC6 threshold tests: re-run only the UC3 task over a range of days, writing to `gold.threshold_experiment` instead of `alert_raw` (document 02).
+- UC6 threshold tests: a DAG of its own, `try_thresholds`, runs the rules of UC3 and the patterns of UC4 again over a range of days with other parameters, and writes totals to `gold.threshold_experiment`, never an alert (document 02).
 
 ### 3.4 Table maintenance
 

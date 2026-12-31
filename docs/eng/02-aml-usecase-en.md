@@ -323,10 +323,10 @@ R3 generates the most alerts while catching almost nothing on its own, so droppi
 
 **The threshold test (step 3)** is the DAG `try_thresholds`, by hand, as `svc-eval`. `reference/threshold_grid.yaml` says which sets of parameters are tried, on which days, and how one is chosen; it is merged before anybody looks. Each set is run by the code of the detection itself, and its totals go to `gold.threshold_experiment`.
 
-- **Two parts of the year.** All sets are tried on 1 January to 5 November. The last 8 weeks are measured once, for the version in use and the suggested set of each rule; the job refuses a second time.
+- **Two parts of the year.** All sets are tried on 1 January to 5 November. The last 8 weeks are measured once, for the version in use and the suggested set of each rule; the job refuses a second time. Merge no new threshold between the two: the job then stops, because the suggestion would have nothing to be compared with.
 - **The choice:** at least as many laundering cases as the version in use, then the highest share of right alerts. The job suggests; a person approves, with a pull request on `reference/`.
 - **`min_returned_share` is new for CYCLE,** and no version uses it yet: what comes back is at least that share of what was sent, and not more than it.
-- **Two limits.** The totals of the whole year were read before this test was written, so the last 8 weeks are a weaker proof than in document 07. And with 10 cases of each kind in a year, one case more or less is chance.
+- **Three limits.** The totals of the whole year were read before this test was written, so the last 8 weeks are a weaker proof than in document 07. With 10 cases of each kind in a year, one case more or less is chance. And an alert of the first weeks of the holdout can rest on transactions before it, the more so the longer the window of the set.
 
 ## Dataset catalogue
 
