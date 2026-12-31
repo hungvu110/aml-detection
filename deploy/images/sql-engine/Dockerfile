@@ -14,7 +14,7 @@ scalac() { java -cp "/opt/spark/jars/*" scala.tools.nsc.Main "$@"; }
 mkdir -p /tmp/server /tmp/engine /opt/aml-sql
 scalac -d /tmp/server -classpath "$(ls /opt/kyuubi/jars/*.jar | tr '\n' ':')" /src/KeycloakSignIn.scala /src/SessionGate.scala
 jar cf /opt/kyuubi/jars/aml-sql-server.jar -C /tmp/server .
-scalac -d /tmp/engine -classpath "$(ls /opt/spark/jars/*.jar | tr '\n' ':')/tmp/server" /src/ReadOnlyGuard.scala /src/AmlUcToken.scala
+scalac -d /tmp/engine -classpath "$(ls /opt/spark/jars/*.jar | tr '\n' ':')/tmp/server" /src/ReadOnlyGuard.scala /src/AmlUcToken.scala /src/PersonCatalog.scala
 mkdir -p /tmp/engine/io/github/aml/sql && cp /tmp/server/io/github/aml/sql/TokenStore*.class /tmp/engine/io/github/aml/sql/
 # the token of the person replaces the token of the job
 connector=$(ls /opt/spark/jars/*unitycatalog-spark*.jar)

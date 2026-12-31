@@ -205,7 +205,7 @@ def main() -> int:
         expect("mlro1, silver after RESET", False, lambda: mlro.sql(silver))
         listed = {u: expect(f"a tool lists the tables, {u} in a new session", True, lambda u=u: connect(u).tables("aml_amlgentex", "%")) for u in ("analyst1", "mlro1", "investigator1")}
         for user, wanted in (("analyst1", {"alert_raw", "transaction"}), ("mlro1", {"alert_raw"}), ("investigator1", set())):
-            if {row[2] for row in listed[user]} != wanted:
+            if not isinstance(listed[user], list) or {row[2] for row in listed[user]} != wanted:
                 failures.append(f"{user} sees {listed[user]}, not {wanted}")
         for statement in ("SHOW SCHEMAS IN aml_amlgentex", "SHOW TABLES IN aml_amlgentex.gold", "DESCRIBE TABLE aml_amlgentex.gold.alert_raw", "USE aml_amlgentex.gold",
                           "SELECT * FROM alert_raw", "EXPLAIN SELECT * FROM aml_amlgentex.gold.alert_raw", "SET spark.sql.shuffle.partitions=4",

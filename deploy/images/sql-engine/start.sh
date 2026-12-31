@@ -13,7 +13,7 @@ mkdir -p "$KYUUBI_CONF_DIR" /tmp/kyuubi-work
   echo "spark.driver.memory ${AML_ENGINE_MEMORY:-2g}"
   echo "spark.hadoop.fs.s3a.endpoint ${AML_S3_ENDPOINT}"
   for catalog in ${AML_SQL_CATALOGS//,/ }; do
-    echo "spark.sql.catalog.${catalog} io.unitycatalog.spark.UCSingleCatalog"
+    echo "spark.sql.catalog.${catalog} io.github.aml.sql.PersonCatalog"
     echo "spark.sql.catalog.${catalog}.uri ${AML_UC_URI}"
   done
 } > "$KYUUBI_CONF_DIR/kyuubi-defaults.conf"
