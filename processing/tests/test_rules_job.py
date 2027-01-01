@@ -110,10 +110,10 @@ def test_the_job_never_reads_a_label_nor_the_names(spark):
 
 
 def ibm_tables(spark):
-    """On 1 February `a` passes 6 million on, and `b` sends it to a crypto exchange."""
+    """On 1 February `a` passes on the 6 million of 5 January, and `b` sends it to a crypto exchange. All by ACH."""
     names, much = J.tables("ibm"), Decimal(6000000)
-    rows = [("t1", JAN, "x", "a", much), ("t2", FEB, "a", "b", much), ("t3", FEB, "b", "coin", much)]
-    return {names["transaction"]: transfers(spark, rows), names["account_counterparty"]: spark.createDataFrame([("x", "a", "OUT", JAN)], SEEN),
+    rows = [("t1", dt.date(2025, 1, 5), "x", "a", much), ("t2", FEB, "a", "b", much), ("t3", FEB, "b", "coin", much)]
+    return {names["transaction"]: transfers(spark, rows, "ACH"), names["account_counterparty"]: spark.createDataFrame([("x", "a", "OUT", JAN)], SEEN),
             names["account"]: spark.createDataFrame([(a,) for a in ("a", "b", "x", "coin")], "account_key string"),
             names["bank"]: spark.createDataFrame([("p", b, "CRYPTO_EXCHANGE" if b == "coin" else "BANK") for b in ("a", "b", "x", "coin")],
                                                  "variant string, bank_id string, bank_category string")}
@@ -127,6 +127,16 @@ def test_a_day_of_ibm_has_its_own_rules_and_asks_for_no_risk_tier(spark):
     assert {(a["rule_id"], a["account_key"]) for a in found} == {("R2", "a"), ("R2", "b"), ("R4", "b")}
     assert {(a["source_system"], a["business_date"]) for a in found} == {("IBM", FEB)}
     assert not [name for name in asked if name.startswith("aml_labels.") or name.endswith("account_ext")]
+
+
+def test_of_the_days_far_back_only_ach_is_read(spark):
+    """The rule for ACH looks back 34 days, and R4 none: a cheque of January is read by nobody, and a cheque of the day itself is."""
+    names = J.tables("ibm")
+    given = ibm_tables(spark)
+    cheques = transfers(spark, [("c1", dt.date(2025, 1, 5), "a", "b", Decimal(1)), ("c2", FEB, "b", "coin", Decimal(7000000))], "CHEQUE")
+    _, written, _, _ = run_job(spark, "2025-02-01", {**given, names["transaction"]: given[names["transaction"]].unionByName(cheques)}, "ibm")
+    found = {(a["rule_id"], a["account_key"]): a["txn_ids"] for a in written["aml_ibm.gold.alert_raw"]}
+    assert found == {("R2", "a"): ["t1", "t2"], ("R2", "b"): ["t2", "t3"], ("R4", "b"): ["c2", "t3"]}
 
 
 @pytest.mark.parametrize("source", ["amlgentex", "ibm"])

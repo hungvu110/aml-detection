@@ -241,6 +241,21 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **R5 (1 January 2027) is two rules, `R5_R2` and `R5_R3`:** R2 and R3 with their size 30 percent lower, for customers who were HIGH **the day before** (the tier of the day itself is made with the money of the alert). The window and the share of R2 stay, and what the rule itself raised is not raised again. `R5_R2` (1,400 in) adds 16 alerts in 2025. `R5_R3` (2 new counterparties, since 30 percent less than 3 is 2.1) would add 189, half of all alerts in use, so it runs as `SHADOW`. Measured the same day: `R5_R2` has 2 right alerts of 16 and catches one more laundering case (33 instead of 32 of 70); `R5_R3` has 6 of 189. Both stay as they are.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
 
+**What runs on IBM since 2 January 2027** is version 2 of R2 and R3, with R4. R2: from 10,000 dollars in by ACH, 80 to 125 percent of it out by ACH, within 35 days. R3: 4 new receivers by ACH within 7 days. The threshold test chose them together, by the labels, for the most laundering cases under 1,200 alerts a day:
+
+| | Alerts a day | HI-Large: cases, laundering transactions | LI-Large: cases, laundering transactions | Right alerts, HI / LI |
+| --- | --- | --- | --- | --- |
+| Version 1, 1 August to 30 September | 840 | 4.6%, 1.0% | 3.3%, 0.5% | 1.9% / 0.5% |
+| **Version 2, the same days** | 1,034 | 68.2%, 20.2% | 49.5%, 7.0% | 33.1% / 9.3% |
+| Version 1, 1 October to 5 November | 262 | 4.3%, 1.0% | 3.2%, 0.4% | 8.2% / 1.5% |
+| **Version 2, the same days, looked at once** | 960 | 46.3%, 19.8% | 44.1%, 7.7% | 49.5% / 17.4% |
+
+- **It held on the days kept apart.** The cases of HI-Large there are the last transactions of 514 that began before October, so fewer of them are caught; the share of the laundering transactions is the same as before.
+- **R1 is on trial (`SHADOW`):** in 97 days it raised no right alert. R4 was not tried.
+- **Most of the gain comes from looking at ACH only and for weeks.** ACH carries most of the laundering because the data was made so. On real payments expect less.
+
+Version 1, which follows, was the start.
+
 **Written for IBM (1 January 2027): R1, R2, R3 and R4,** the DAG `detect_rules_ibm`, one day at a time, from 1 August to 5 November 2022. A rule is the same code on both sources, and each source has its own thresholds and versions. Those of IBM were chosen from the amounts and the number of alerts of HI-Small, **never from the labels**, with the same aim of about one alert a day for 10,000 accounts:
 
 | Rule | IBM, version 1 (US dollars) | Alerts a day on HI-Small, from the third day | Why not the value above, or that of AMLGentex |

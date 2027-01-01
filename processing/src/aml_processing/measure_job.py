@@ -26,7 +26,7 @@ RULE_TABLES = {S.AMLGENTEX: ("rule_performance", "typology_coverage", "fp_by_nor
                S.IBM: ("rule_performance", "typology_coverage")}      # IBM has no labels of normal behaviour
 LABELS = ("txn_label", "account_label_daily", "laundering_pattern")
 BUSY_DAY = 100_000      # transactions of one data set of IBM in a day. Its quietest full day has 207 000, and the days that only finish what began have fewer than 400
-LOOK_BACK = timedelta(days=31)      # no rule of IBM looks back further, so older labels are not read. If one did, its transactions would have no label, and the job stops
+LOOK_BACK = timedelta(days=45)      # no rule of IBM looks back further, so older labels are not read. If one did, its transactions would have no label, and the job stops
 
 
 def rule_tables(source: str) -> dict[str, str]:

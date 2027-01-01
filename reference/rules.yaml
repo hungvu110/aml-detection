@@ -2,7 +2,8 @@
 #
 # A version that has raised alerts is never edited: add a new one, so that an alert always says which thresholds raised it. The approval of a
 # threshold is the pull request that changes this file. status: ACTIVE, or SHADOW (its alerts are written with is_shadow, and UC5 leaves them out): a
-# version on trial, or one that was replaced and is still measured beside the new one. A rule has one ACTIVE version on each source.
+# version on trial, or one that was replaced and is still measured beside the new one. RETIRED: it does not run any more, and the file keeps what it was.
+# A rule has one ACTIVE version on each source.
 #
 # How the first thresholds were chosen (30 Dec 2026): from the amounts and the number of alerts of the 365 days of AMLGentex, never from the
 # labels, so that what UC6 measures is not biased. Together about one alert a day for 10 000 accounts.
@@ -47,6 +48,22 @@
 #   R3   16    an account that pays 3 new ones in a day (13 a day), or is paid by 75 (3). With 3 both ways, as on AMLGentex, it is 837 a day, nearly all of them
 #              accounts that are always paid by many.
 #   R4   13    5 million to and from crypto exchanges in a day. Without a limit it is 839 a day: most accounts that deal with one do so every day.
+#
+# IBM, version 2 of R2 and R3 (2 Jan 2027) were chosen with the labels, by the threshold test (threshold_grid_ibm.yaml, experiment d08f57e065f7), together: the most
+# laundering cases under 1 200 alerts a day for HI-Large and LI-Large, because the owner wants recall before precision. Version 1 above looked at the wrong money:
+# laundering moves some thousands of dollars by ACH over weeks, and not half a million in two days.
+#
+#                          1 Aug - 30 Sep 2022 (chosen on)             1 Oct - 5 Nov 2022 (looked at once)
+#                          alerts a day   HI-Large   LI-Large          alerts a day   HI-Large   LI-Large
+#   R1, R2, R3 version 1        840         4.6%       3.3%                 262         4.3%       3.2%      of the cases
+#                                           1.0%       0.5%                             1.0%       0.4%      of the laundering transactions
+#   R2, R3 version 2          1 034        68.2%      49.5%                 960        46.3%      44.1%      of the cases
+#                                          20.2%       7.0%                            19.8%       7.7%      of the laundering transactions
+#   right alerts, version 2                33.1%       9.3%                            49.5%      17.4%
+#
+# The cases of HI-Large in the second part are the last transactions of 514 that began before it, so their share says little; that of the transactions held.
+# R1 raised no right alert in 97 days, so it is on trial (SHADOW). R4 was not tried. ACH carries most of the laundering because the data was made so: on real
+# payments expect less.
 #
 # Not for IBM: R5, which needs the risk tiers of UC1. The days after 5 Nov 2022 are not searched (dags/detect_rules.py says why).
 rules:
@@ -102,7 +119,7 @@ rules:
   name: Cash split under the reporting limit
   source: IBM
   version: "1"
-  status: ACTIVE
+  status: SHADOW
   variant: null
   params:
     window_days: 2
@@ -113,24 +130,48 @@ rules:
   name: Money in then straight out
   source: IBM
   version: "1"
-  status: ACTIVE
+  status: RETIRED
   variant: flow
   params:
     window_days: 2
     min_amount_in: 500000
     min_out_share: 0.9
     max_out_share: 1.1
+- rule_id: R2
+  name: Money in then straight out
+  source: IBM
+  version: "2"
+  status: ACTIVE
+  variant: flow
+  params:
+    window_days: 35
+    min_amount_in: 10000
+    min_out_share: 0.8
+    max_out_share: 1.25
+    ach_only: 1
 - rule_id: R3
   name: Many new counterparties
   source: IBM
   version: "1"
-  status: ACTIVE
+  status: RETIRED
   variant: null
   params:
     window_days: 1
     min_new_counterparties: 3
     min_new_senders: 75
     warm_up_days: 2
+- rule_id: R3
+  name: Many new counterparties
+  source: IBM
+  version: "2"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 7
+    min_new_counterparties: 4
+    min_new_senders: 1000
+    warm_up_days: 2
+    ach_only: 1
 - rule_id: R4
   name: Large dealings with crypto exchanges
   source: IBM
