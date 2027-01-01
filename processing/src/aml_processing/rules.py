@@ -173,18 +173,17 @@ def _after_warm_up(hits: DataFrame, first_seen: DataFrame, days: int) -> DataFra
 def slow_fan(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict, direction: str) -> DataFrame:
     """R6 (`OUT`) and R7 (`IN`): over weeks the account pays, or is paid by, at least `min_new_counterparties` accounts that it first met within the window, each
     with a transfer of `min_amount` or more. R3 wants them within days, and half of the fan-outs and fan-ins of IBM take a month. The size of each transfer keeps
-    the ordinary accounts out: they meet new people all the time, for small sums. One alert, on the day when the number is reached, and not again on the days after it."""
+    the ordinary accounts out: they meet new people all the time, for small sums. One alert, on the day when the number is reached: again only when it was below the
+    number on the day before. That day has a window of its own, so these rules look back one day further than the others (`lookback_days`)."""
     least, days = params["min_new_counterparties"], int(params["window_days"])
     large = _of_kind(moves, params).where((F.col("direction") == direction) & (F.col("amount") >= params["min_amount"]))
     able = large.groupBy("account_key").agg(F.countDistinct("cpty_account_key").alias("n")).where(F.col("n") >= least)
     met = _only(first_seen, able).groupBy("account_key", "cpty_account_key").agg(F.min("first_date").alias("met"))      # the two directions are one acquaintance
     young = _only(large, able).join(met, ["account_key", "cpty_account_key"])
-    windows = in_windows(young, "txn_date", days, first, last).where(F.datediff("business_date", "met") < days)
-    each = windows.groupBy(*DAY_KEY, "cpty_account_key").agg(F.min("txn_date").alias("since"))
-    counts = each.groupBy(*DAY_KEY).agg(F.count("*").alias("n_new"), _sum(F.col("since") == F.col("business_date"), F.lit(1)).alias("n_today"))
-    hits = counts.where((F.col("n_new") >= least) & (F.col("n_new") - F.col("n_today") < least))
-    if "warm_up_days" in params:
-        hits = _after_warm_up(hits, first_seen, int(params["warm_up_days"]))
+    windows = in_windows(young, "txn_date", days, first - timedelta(days=1), last).where(F.datediff("business_date", "met") < days)
+    enough = windows.groupBy(*DAY_KEY).agg(F.countDistinct("cpty_account_key").alias("n_new")).where(F.col("n_new") >= least)
+    day_before = enough.select("account_key", F.date_add("business_date", 1).alias("business_date"))
+    hits = enough.join(day_before, DAY_KEY, "left_anti").where(F.col("business_date") >= F.lit(first))
     return _with_evidence(hits, windows, ["n_new"])
 
 
@@ -217,11 +216,12 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
     "R7": (partial(slow_fan, direction="IN"), frozenset({"window_days", "min_new_counterparties", "min_amount"})),
 }
 OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only", "new_pairs_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"}),
-            "R6": frozenset({"warm_up_days", "ach_only"}), "R7": frozenset({"warm_up_days", "ach_only"})}
+            "R6": frozenset({"ach_only"}), "R7": frozenset({"ach_only"})}
 HIGH_RISK = {"R5_R2": "R2", "R5_R3": "R3"}            # R5 -> the rule whose thresholds it lowers
 RULES |= {rule_id: RULES[base] for rule_id, base in HIGH_RISK.items()}
 OPTIONAL |= {rule_id: OPTIONAL[base] for rule_id, base in HIGH_RISK.items()}
 NEEDS_BANKS = {"R4"}
+NEEDS_THE_DAY_BEFORE = {"R6", "R7"}
 
 
 def check_params(name: str, rule_id: str, params: dict, known: dict[str, tuple[Callable, frozenset]], optional: dict[str, frozenset]) -> None:
@@ -264,7 +264,7 @@ def load_rules(source_system: str, path: str | None = None, known: dict[str, tup
 
 def lookback_days(rules: list[Rule]) -> int:
     """How many days before the range the rules need."""
-    return max(int(rule.params["window_days"]) for rule in rules) - 1
+    return max(int(rule.params["window_days"]) + (rule.rule_id in NEEDS_THE_DAY_BEFORE) for rule in rules) - 1
 
 
 def _of_high_risk(hits: DataFrame, risk: DataFrame) -> DataFrame:

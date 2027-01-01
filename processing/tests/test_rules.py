@@ -382,6 +382,19 @@ def test_what_is_not_a_slow_spread(spark, why, given):
     assert raised(spark, [R6], *given) == {}, why
 
 
+def test_a_steady_payer_is_not_raised_again_while_the_number_holds(spark):
+    """On day 23 the one of day 3 leaves the window and another comes in: it was three the day before too. On day 50 it is three again, after a pause."""
+    tx, seen = slow("OUT", [3, 10, 18, 23, 48, 49, 50])
+    assert sorted(day for _, _, day in raised(spark, [R6], tx, seen, last=59)) == [dt.date(2025, 1, 18).day, dt.date(2025, 2, 19).day]
+    for day, n in ((18, 1), (19, 0), (23, 0), (50, 1)):
+        assert len(raised(spark, [R6], tx, seen, first=day, last=day)) == n, day              # a day alone says the same as the whole
+
+
+def test_the_first_day_of_the_window_counts(spark):
+    assert list(raised(spark, [R6], *slow("OUT", [3, 10, 22]))) == [("R6", "a", 22)]
+    assert R.lookback_days([R6]) == 20 and R.lookback_days([R2]) == 1                         # a day more, for the window of the day before
+
+
 def test_small_transfers_to_others_do_not_hide_the_large_ones(spark):
     tx, seen = slow("OUT", [3, 10, 18])
     tx += [(f"s{n}", 12, "a", f"small{n}", 5, 8, "ACH") for n in range(4)]

@@ -1,7 +1,7 @@
 """UC6: the thresholds of the rules on IBM tried against the labels (doc 02, reference/threshold_grid_ibm.yaml). Called by `try_thresholds.py <mode> ibm`.
 
 `try` measures every set on the days before the holdout, and suggests the sets that are best together. `confirm` measures what is in use and what was suggested
-on the holdout, once. Writes no alert and changes no threshold. Runs as svc-eval. `try` reads no label of the holdout.
+on the holdout, once for each rule that is suggested anew. Writes no alert and changes no threshold. Runs as svc-eval. `try` reads no label of the holdout.
 """
 import gc
 import os

@@ -63,7 +63,7 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: 'DEV (the days the thresholds are chosen on) or HOLDOUT (the last 5 weeks, measured once)'
+    description: 'DEV (the days the thresholds are chosen on) or HOLDOUT (the last 5 weeks, measured once for each rule that is suggested)'
     primaryKey: true
     primaryKeyPosition: 3
     quality:

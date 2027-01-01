@@ -4855,7 +4855,7 @@
     "position": 2,
     "nullable": false,
     "type_json": "{\"name\": \"split\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
-    "comment": "DEV (the days the thresholds are chosen on) or HOLDOUT (the last 5 weeks, measured once)"
+    "comment": "DEV (the days the thresholds are chosen on) or HOLDOUT (the last 5 weeks, measured once for each rule that is suggested)"
    },
    {
     "name": "rule_id",
