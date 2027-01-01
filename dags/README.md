@@ -14,6 +14,7 @@ Airflow DAGs, read by git-sync from `main` (doc 08 s3.1). Thin: the work is in t
 | `measure` | UC6: the alerts of UC3 and UC4, and the hits of UC2, against the labels: precision, recall and coverage to four tables of totals in `gold` (`svc-eval`) | by hand, after the detection has run again |
 | `measure_rules_ibm` | UC6: the alerts of R1 to R4 on IBM against the labels, each data set alone (`svc-eval`) | by hand, for days on which `detect_rules_ibm` has run |
 | `try_thresholds` | UC6: the sets of parameters of `reference/threshold_grid.yaml` for the rules of UC3 and UC4, against the labels, totals to `gold.threshold_experiment` (`svc-eval`). Mode `try`, then `confirm` on the last 8 weeks, which works once | by hand |
+| `try_thresholds_ibm` | UC6: the sets of `reference/threshold_grid_ibm.yaml` for the rules on IBM, chosen together for the most cases under a limit of alerts (`svc-eval`). Same two modes | by hand, before a threshold of IBM changes |
 | `spark_smoke` | SparkPi and a Unity Catalog read, by hand | runs |
 | `bronze_ibm_trans_hi_small`, `_hi_large`, `_li_large` | `ibm/trans` landing to `aml_ibm.bronze.trans`, one DAG for each variant: sensor on the manifest of day D, then the Spark job of `ingestion/` | `hi_small` is the first to run; all three are paused until unpaused by hand |
 

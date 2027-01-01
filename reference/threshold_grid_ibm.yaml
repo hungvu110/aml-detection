@@ -1,0 +1,38 @@
+# The threshold test of IBM (UC6, doc 02): which thresholds are tried, on which days, and how they are chosen. A changed file is another experiment, with another id.
+#
+# The owner wants recall before precision (1 Jan 2027): as many laundering CASES as possible under a limit of alerts a day. So the rules are chosen together, one
+# set of each rule or none, and not one rule after the other:
+#   1. only what stays under `max_alerts_per_day`, for the data sets below together;
+#   2. of that, the highest share of cases caught, the mean of the data sets, so that the one with fewer cases counts as much as the other;
+#   3. who is less than `good_enough` below the best counts as equal, and then the fewest alerts win: the limit is a ceiling, and not an aim.
+#
+# The days. A case lasts 28 days at the median and 70 at most, and nearly all those of HI-Large begin in August: ten days say nothing about cases. `dev` holds
+# 90 percent of the cases of HI-Large whole, and 58 of those of LI-Large. `holdout` is measured once, for what is in use and what is suggested. 1 to 10
+# September, which lie inside `dev`, were measured before this file was written, and the shapes below were found on those days of HI-Small.
+#
+# Why ACH only. It carries 85 percent of the laundering of HI-Small and 10 percent of its transfers. The type of a payment is no label, and a bank knows it, but
+# so sharp a difference comes from how the data was made: on real payments the same rule will be worth less.
+#
+# `one_in`: every account that launders is tried, and one in so many of the others, whose alerts count that many times. What is right is counted exactly, and the
+# number of alerts is an estimate, within about 2 percent at 1 000 alerts a day.
+source: IBM
+variants: [HI-Large, LI-Large]          # HI-Small lasts ten days, and has 1 in 9 of the accounts
+dev: { first_day: 2022-08-01, last_day: 2022-09-30 }
+holdout: { first_day: 2022-10-01, last_day: 2022-11-05 }
+max_alerts_per_day: 1200
+good_enough: 0.01
+one_in: 10
+# Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out.
+grid:
+  R2:                                   # money in then straight out
+    window_days: [5, 7, 14]
+    min_amount_in: [3000, 10000, 30000]
+    min_out_share: [0.8, 0.9]
+    max_out_share: [1.1, 1.25]
+    ach_only: [1]
+  R3:                                   # many new counterparties
+    window_days: [1, 3, 7]
+    min_new_counterparties: [2, 3, 4]
+    min_new_senders: [1000]             # in practice never: to be paid by many is the ordinary day of a shop, and it caught few cases for many alerts
+    warm_up_days: [2]
+    ach_only: [1]

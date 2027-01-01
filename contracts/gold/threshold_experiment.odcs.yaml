@@ -15,7 +15,7 @@ team:
 description:
   purpose: 'UC6: other thresholds for the rules, and what each would have been worth. The evidence of a pull request that changes a threshold. Totals only. GRAIN: one set of parameters of one rule in one part of one experiment'
 customProperties:
-- property: catalogs          # aml_ibm joins with the rules of IBM
+- property: catalogs          # that of aml_ibm has a contract of its own, with the data set in its key
   value:
   - aml_amlgentex
 - property: kind

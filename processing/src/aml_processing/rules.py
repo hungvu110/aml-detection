@@ -25,8 +25,9 @@ from aml_processing.silver_transaction import reference_dir
 DAY_KEY = ["account_key", "business_date"]
 STATUSES = ("ACTIVE", "SHADOW")
 CASH = "CASH"
+ACH = "ACH"
 CRYPTO_EXCHANGE = "CRYPTO_EXCHANGE"
-WHOLE = {"window_days", "min_new_counterparties", "min_new_senders", "warm_up_days", "min_deposits", "max_accounts", "min_middlemen"}      # parameters that count something
+WHOLE = {"window_days", "min_new_counterparties", "min_new_senders", "warm_up_days", "min_deposits", "max_accounts", "min_middlemen", "ach_only"}      # parameters that count something
 
 
 class RuleError(ValueError):
@@ -55,7 +56,7 @@ def with_crypto(transaction: DataFrame, bank: DataFrame) -> DataFrame:
 
 def ends(transaction: DataFrame) -> DataFrame:
     """Two rows for each transfer between two accounts: the sender's (OUT) and the receiver's (IN). account_key, cpty_account_key, direction, txn_date,
-    txn_ts, txn_id, amount, is_cash and, when `with_crypto` was asked, own_crypto and cpty_crypto."""
+    txn_ts, txn_id, amount, is_cash, is_ach and, when `with_crypto` was asked, own_crypto and cpty_crypto."""
     banks = "from_crypto" in transaction.columns
     between = transaction.where(F.col("from_account_key").isNotNull() & F.col("to_account_key").isNotNull()
                                 & (F.col("from_account_key") != F.col("to_account_key")))
@@ -64,7 +65,8 @@ def ends(transaction: DataFrame) -> DataFrame:
         crypto = [F.col(f"{own}_crypto").alias("own_crypto"), F.col(f"{other}_crypto").alias("cpty_crypto")] if banks else []
         return between.select(F.col(f"{own}_account_key").alias("account_key"), F.col(f"{other}_account_key").alias("cpty_account_key"),
                               F.lit(direction).alias("direction"), F.col("business_date").alias("txn_date"), "txn_ts", "txn_id",
-                              F.col("amount_base").cast("double").alias("amount"), (F.col("payment_type") == CASH).alias("is_cash"), *crypto)
+                              F.col("amount_base").cast("double").alias("amount"), (F.col("payment_type") == CASH).alias("is_cash"),
+                              (F.col("payment_type") == ACH).alias("is_ach"), *crypto)
 
     return view("from", "to", "OUT").unionByName(view("to", "from", "IN"))
 
@@ -79,6 +81,12 @@ def _only(df: DataFrame, accounts: DataFrame) -> DataFrame:
     """The rows of some accounts. The rules first ask which accounts can reach the limit at all, in the whole range: a day of IBM has millions of transfers,
     and a window repeats each of them. They are few, so they are sent to the data: the other way round, the whole history of the pairs would be shuffled."""
     return df.join(F.broadcast(accounts.select("account_key")), "account_key", "left_semi")
+
+
+def _of_kind(moves: DataFrame, params: dict) -> DataFrame:
+    """With `ach_only`, the transfers between banks by ACH and no other. Cheques and cards are most of the payments of an ordinary account of IBM, and hide what
+    passes through it."""
+    return moves.where("is_ach") if params.get("ach_only") else moves
 
 
 def _sum(condition: Column, value: Column) -> Column:
@@ -100,7 +108,8 @@ def split_cash(moves: DataFrame, first_seen: DataFrame, first: date, last: date,
 def pass_through(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
     """R2: money comes in and at least `min_out_share` of it leaves within the window, later or at the same time (in AMLGentex a day is one time). What left
     before the first money came in does not count. The alert is on the day when the share is reached, not again on the days after it. Who sends more than
-    `max_out_share` of what came in is spending money of its own, and is left out; without the parameter nobody is."""
+    `max_out_share` of what came in is spending money of its own, and is left out; without the parameter nobody is. With `ach_only` only ACH counts, both ways."""
+    moves = _of_kind(moves, params)
     inn, out = F.col("direction") == "IN", F.col("direction") == "OUT"
     able = moves.groupBy("account_key").agg(_sum(inn, F.col("amount")).alias("amount_in")).where(F.col("amount_in") >= params["min_amount_in"])
     windows = in_windows(_only(moves, able), "txn_date", params["window_days"], first, last)
@@ -118,7 +127,9 @@ def pass_through(moves: DataFrame, first_seen: DataFrame, first: date, last: dat
 def new_counterparties(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
     """R3: the account sends to, or receives from, at least `min_new_counterparties` accounts it never dealt with before, within the window. An account
     that paid it before is not new when it is paid back, so the first day is that of the two directions together. `min_new_senders` is another limit for
-    receiving: many new payers are the ordinary day of a shop. No alert on the first `warm_up_days` of a source partition, when everybody is new."""
+    receiving: many new payers are the ordinary day of a shop. No alert on the first `warm_up_days` of a source partition, when everybody is new. With
+    `ach_only` a new counterparty counts when one of the transfers of its first day was by ACH."""
+    moves = _of_kind(moves, params)
     inn, one = F.col("direction") == "IN", F.lit(1)
     least_out = params["min_new_counterparties"]
     least_in = params.get("min_new_senders", least_out)
@@ -127,6 +138,8 @@ def new_counterparties(moves: DataFrame, first_seen: DataFrame, first: date, las
             .where((F.col("n_in") >= least_in) | (F.col("n_out") >= least_out)))
     met = (_only(first_seen, able).withColumn("met", F.min("first_date").over(Window.partitionBy("account_key", "cpty_account_key")))
            .where((F.col("first_date") == F.col("met")) & (F.col("first_date") >= F.lit(start))))
+    if params.get("ach_only"):
+        met = met.join(moves.select("account_key", "cpty_account_key", "direction", F.col("txn_date").alias("first_date")), ["account_key", "cpty_account_key", "direction", "first_date"], "left_semi")
     windows = in_windows(met.drop("met"), "first_date", params["window_days"], first, last)
     counts = windows.groupBy(*DAY_KEY).agg(_sum(inn, one).alias("n_new_in"), _sum(~inn, one).alias("n_new_out"),
                                            _sum(F.col("first_date") == F.col("business_date"), one).alias("n_today"))
@@ -173,7 +186,7 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
     "R3": (new_counterparties, frozenset({"window_days", "min_new_counterparties"})),
     "R4": (crypto_exposure, frozenset({"window_days", "min_amount"})),
 }
-OPTIONAL = {"R2": frozenset({"max_out_share"}), "R3": frozenset({"min_new_senders", "warm_up_days"})}
+OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"})}
 HIGH_RISK = {"R5_R2": "R2", "R5_R3": "R3"}            # R5 -> the rule whose thresholds it lowers
 RULES |= {rule_id: RULES[base] for rule_id, base in HIGH_RISK.items()}
 OPTIONAL |= {rule_id: OPTIONAL[base] for rule_id, base in HIGH_RISK.items()}
@@ -234,16 +247,18 @@ def _once(found: DataFrame) -> DataFrame:
 
 
 def alerts(transaction: DataFrame, first_seen: DataFrame, rules: list[Rule], first: date, last: date, risk: DataFrame | None = None,
-           bank: DataFrame | None = None) -> DataFrame:
+           bank: DataFrame | None = None, only: Callable[[DataFrame], DataFrame] | None = None) -> DataFrame:
     """The alerts of every rule from `first` to `last`, without the control columns. `transaction` must reach back `lookback_days`, and `first_seen`
     (features.account_counterparty) to the beginning. `risk` (gold.customer_risk_daily) is needed from the day before `first` when a rule is for
-    high risk, and `bank` (silver.bank) for R4. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
+    high risk, and `bank` (silver.bank) for R4. `only` keeps the rows of some accounts, for a test on a part of them: each rule looks at one account at a time. The id follows from the rule, its version, the account and the day: running a range again gives the same alerts."""
     if bank is None and any(rule.rule_id in NEEDS_BANKS for rule in rules):
         raise RuleError("R4: it needs the banks of the source")
     start = first - timedelta(days=lookback_days(rules))
     transaction = transaction.where(F.col("business_date").between(F.lit(start), F.lit(last)))
     moves = ends(transaction if bank is None else with_crypto(transaction, bank))
     seen = first_seen.where(F.col("first_date") <= F.lit(last)).select("account_key", "cpty_account_key", "direction", "first_date")
+    if only is not None:
+        moves, seen = only(moves), only(seen)
     found = None
     for rule in rules:
         hits = RULES[rule.rule_id][0](moves, seen, first, last, rule.params)

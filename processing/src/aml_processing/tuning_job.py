@@ -1,0 +1,115 @@
+"""UC6: the thresholds of the rules on IBM tried against the labels (doc 02, reference/threshold_grid_ibm.yaml). Called by `try_thresholds.py <mode> ibm`.
+
+`try` measures every set on the days before the holdout, and suggests the sets that are best together. `confirm` measures what is in use and what was suggested
+on the holdout, once. Writes no alert and changes no threshold. Runs as svc-eval. `try` reads no label of the holdout.
+"""
+import os
+import time
+from datetime import datetime, timezone
+
+from pyspark.sql import functions as F
+
+from aml_governance import contracts as contract_rules
+from aml_ingestion.job import contracts_dir
+from aml_ingestion.log import Log
+from aml_processing import rules as R, silver_static as S, tuning as T
+from aml_processing.experiment import DEV, HOLDOUT
+from aml_processing.experiment_job import _stop, replace_split
+from aml_processing.rules_job import COLUMNS, in_the_log_only
+from aml_processing.transaction_job import _gate_and_write
+
+CONTRACT = "gold/threshold_experiment.ibm.odcs.yaml"
+RESULT = ("variant string, experiment_id string, split string, rule_id string, param_set_id string, params map<string,double>, eval_start date, eval_end date, is_in_use boolean, "
+          "is_suggested boolean, n_alerts bigint, alerts_per_day double, tp bigint, precision double, n_sar_txns_found bigint, n_sar_txns bigint, recall double, n_cases_found bigint, "
+          "n_cases bigint, case_recall double, n_cases_only_it bigint")
+
+
+def tables() -> dict[str, str]:
+    return {"transaction": "aml_ibm.silver.transaction", "bank": "aml_ibm.silver.bank", "account_counterparty": "aml_ibm.features.account_counterparty",
+            "txn_label": "aml_labels.ibm.txn_label", "account_label_daily": "aml_labels.ibm.account_label_daily", "threshold_experiment": "aml_ibm.gold.threshold_experiment"}
+
+
+def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_only, plan: T.Plan | None = None, log: Log | None = None) -> int:
+    log = log or Log(spark, name="aml.processing")
+    started, read = time.monotonic(), read or spark.table
+    spark.conf.set("spark.sql.session.timeZone", "UTC")
+    names, plan = tables(), plan or T.load_plan()
+    split = DEV if mode == "try" else HOLDOUT
+    period = plan.periods[split]
+
+    log.section("1/6 job")
+    log.info("the threshold test started", source=S.IBM, mode=mode, experiment=plan.experiment_id, first_day=period.first, last_day=period.last, run_id=run_id)
+    before = [r.asDict() for r in read(names["threshold_experiment"]).select("experiment_id", "split", "rule_id", "param_set_id", "is_in_use", "is_suggested").distinct().collect()]
+    mine = [r for r in before if r["experiment_id"] == plan.experiment_id and r["split"] == DEV and r["rule_id"] != T.ALL]
+    sets, suggested = plan.sets, None
+    if mode == "try" and any(r["split"] == HOLDOUT and r["experiment_id"] == plan.experiment_id for r in before):
+        return _stop(log, "this experiment is closed: what was suggested has been measured on the holdout, and must stay as it was")
+    if mode == "confirm":
+        if any(r["split"] == HOLDOUT for r in before):
+            return _stop(log, "the holdout was measured before: a second look would choose the thresholds with it")
+        if not mine:
+            return _stop(log, f"experiment {plan.experiment_id} has not been tried yet, so there is nothing to confirm")
+        suggested = frozenset((r["rule_id"], r["param_set_id"]) for r in mine if r["is_suggested"])
+        if frozenset((r["rule_id"], r["param_set_id"]) for r in mine if r["is_in_use"]) != plan.in_use:
+            return _stop(log, "another version runs now than when the sets were tried: the suggestion would have nothing to be compared with, and the holdout would be used up")
+        sets = [s for s in plan.sets if (s.rule_id, s.version) in suggested | plan.in_use]
+
+    log.section("2/6 read silver and the labels")
+    first = T.first_needed(plan, split, sets)
+    in_reach = F.col("business_date").between(F.lit(first), F.lit(period.last))      # never a day after the period
+    in_period = F.col("business_date").between(F.lit(period.first), F.lit(period.last))
+    ours = F.split("account_key", r"\|")[1].isin(*plan.variants)
+    between = F.col("from_account_key").isNotNull() & F.col("to_account_key").isNotNull() & (F.col("from_account_key") != F.col("to_account_key"))
+    bad = read(names["txn_label"]).where(in_reach & F.col("is_sar")).select("txn_id", "business_date", "pattern_id").persist()
+    laundering = read(names["account_label_daily"]).where(in_reach & F.col("is_sar_day") & ours).select("account_key").distinct().persist()
+    everything = read(names["transaction"]).where(in_reach & between & F.col("source_partition").isin(*plan.variants)).select(*COLUMNS)
+    ach = T.touching(everything.where(F.col("payment_type") == R.ACH), laundering, plan.one_in).persist()
+    seen = T.tried(read(names["account_counterparty"]).where((F.col("first_date") <= F.lit(period.last)) & ours).select("account_key", "cpty_account_key", "direction", "first_date"),
+                   laundering, plan.one_in).persist()
+    bank = read(names["bank"]).select("variant", "bank_id", "bank_category").persist()
+    frames = [bad, laundering, ach, seen, bank]
+    try:
+        # the data set of a laundering transaction is in the transaction, and not in the label
+        of = everything.where(in_period).select("txn_id", F.col("source_partition").alias("variant")).join(F.broadcast(bad.where(in_period)), "txn_id").persist()
+        frames.append(of)
+        counts = {r["variant"]: r for r in of.groupBy("variant").agg(F.count("*").alias("n_bad"), F.countDistinct("pattern_id").alias("n_cases")).collect()}
+        log.info("read", laundering_accounts=laundering.count(), ach_transfers=ach.count(), pairs=seen.count(), sets=len(sets),
+                 **{f"{k}_{v}".replace("-", "_").lower(): counts[v][k] if v in counts else 0 for v in plan.variants for k in ("n_bad", "n_cases")})
+        if any(v not in counts or not counts[v]["n_cases"] for v in plan.variants) or not ach.limit(1).count():
+            return _stop(log, "a data set has no laundering case or no transfer in the period: every threshold would look the same")
+        cases, n_bad = ({v: counts[v][k] for v in plan.variants} for k in ("n_cases", "n_bad"))
+
+        log.section("3/6 try the sets")
+        scores: T.Scores = {}
+        for rule in sets:
+            began = time.monotonic()
+            alerts = R.alerts(ach if rule.params.get("ach_only") else everything, seen, [rule], period.first, period.last, None, bank if rule.rule_id in R.NEEDS_BANKS else None,
+                              only=lambda df: T.tried(df, laundering, plan.one_in))
+            for variant, found in T.score(alerts, bad, laundering, plan, period).items():
+                scores[(rule.rule_id, rule.version), variant] = found
+                if split == DEV:         # of the holdout nothing is said before it is written
+                    log.info("set tried", variant=variant, rule=rule.rule_id, params=rule.version, alerts_per_day=f"{found.n_alerts / period.days:.0f}", right=found.tp,
+                             precision=f"{found.tp / found.n_alerts:.3f}" if found.n_alerts else "-", cases=len(found.cases), seconds=f"{time.monotonic() - began:.0f}")
+        suggested = T.chosen(plan, scores, cases) if suggested is None else suggested
+        rows = T.rows(plan, split, sets, scores, suggested, cases, n_bad)
+        contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
+        frame = spark.createDataFrame([tuple(row.values()) for row in rows], RESULT)
+        built = S.with_control(frame, source=S.IBM, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None), schema_version=str(contract["version"])).select(
+            *[p["name"] for p in contract["schema"][0]["properties"]]).persist()
+        frames.append(built)
+        code = _gate_and_write(spark, [(names["threshold_experiment"], contract, built)], S.IBM, str(period.last), period.last, run_id, len(rows), names, read,
+                               write or replace_split(plan.experiment_id, split), record, log, started)
+        if code == 0:
+            _say(log, rows)
+        return code
+    finally:
+        for frame in frames:
+            frame.unpersist()
+
+
+def _say(log: Log, rows: list[dict]) -> None:
+    for row in rows:
+        if row["is_in_use"] or row["is_suggested"]:
+            log.info("in use and suggested" if row["is_in_use"] and row["is_suggested"] else "in use" if row["is_in_use"] else "suggested", variant=row["variant"], rule=row["rule_id"],
+                     params=row["param_set_id"], alerts_per_day=f"{row['alerts_per_day']:.0f}", precision=f"{row['precision'] or 0:.4f}", cases=f"{row['n_cases_found']} of {row['n_cases']}",
+                     case_recall=f"{row['case_recall']:.4f}", recall=f"{row['recall']:.4f}")
