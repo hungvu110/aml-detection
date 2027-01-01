@@ -14,7 +14,8 @@ team:
     role: producer
 description:
   purpose: 'What is known of each ACH transfer at the end of its day: itself, how long the two accounts have known each other, and what each of them sent and received
-    by ACH on the day and in the 28 days before. The model of UC6 scores these rows. No label is here. GRAIN: one ACH transfer between two accounts'
+    by ACH on the day and in the 28 days before. The model of UC6 scores these rows. No label is here. The data of HI-Large and LI-Large begin on 1 August 2022, so before 29 August the
+    28 days before a transfer are not whole, and after 5 November only what had begun is finished: a model is neither trained nor judged on those days. GRAIN: one ACH transfer between two accounts'
 customProperties:
 - property: catalogs
   value:
