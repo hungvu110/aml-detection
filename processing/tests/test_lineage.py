@@ -15,7 +15,7 @@ DAILY_INPUTS = {
     "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
                                 "account_counterparty": {"account_edge_daily"}},
 }
-TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", "try_thresholds", *DAILY_INPUTS}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", "measure_rules_ibm", "try_thresholds", *DAILY_INPUTS}
 
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
@@ -82,6 +82,12 @@ def test_the_jobs_of_the_measurement(source):
     assert declared(source, "measure") == expected
 
 
+def test_the_measurement_of_the_rules_of_ibm():
+    names = measure_job.rule_tables("ibm")
+    used = {"rule_performance": ("transaction", "account_daily_agg", "txn_label", "account_label_daily"), "typology_coverage": ("txn_label", "laundering_pattern")}
+    assert declared("ibm", "measure_rules_ibm") == {names[table]: {names["alert_raw"], *(names[i] for i in inputs)} for table, inputs in used.items()}
+
+
 def test_the_job_of_the_threshold_test():
     names = experiment_job.tables("amlgentex")
     assert declared("amlgentex", "try_thresholds") == {names["threshold_experiment"]: {table for name, table in names.items() if name != "threshold_experiment"}}
@@ -100,8 +106,8 @@ def test_no_label_feeds_silver_features_or_an_alert():
     labels = {"aml_ibm.bronze.patterns", "aml_amlgentex.bronze.alert_models", "aml_amlgentex.bronze.normal_models"}
     made = {(job["dag"], table): inputs for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
             for table, inputs in declared(source, job["dag"]).items()}
-    totals = {table for dag, table in made if dag in ("measure", "try_thresholds")}
-    assert len(totals) == 6
+    totals = {table for dag, table in made if dag in ("measure", "measure_rules_ibm", "try_thresholds")}
+    assert len(totals) == 7
     for (dag, table), inputs in made.items():
         assert not inputs & totals, table
         if not table.startswith("aml_labels.") and table not in totals:

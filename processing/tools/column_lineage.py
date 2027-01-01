@@ -93,7 +93,7 @@ def run_jobs(spark) -> None:
         return risk_job.run(spark, source, month, RUN, write=day_writer(risk_job.replace_scores(first, last)), **common)
 
     def rules(source: str) -> int:
-        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (txn_id, business_date, source_partition) VALUES ('t', DATE'{DAY}', 'v')")      # it refuses a month without a transaction
         if source == "ibm":      # nor banks without a crypto exchange
             spark.sql(f"INSERT INTO {local('aml_ibm.silver.bank')} (variant, bank_id, bank_category) VALUES ('v', '1', 'CRYPTO_EXCHANGE')")
         month = DAY[:7]
@@ -113,14 +113,15 @@ def run_jobs(spark) -> None:
         return screening_job.run(spark, source, DAY, RUN, write=day_writer(screening_job.replace_hits), read=common["read"])
 
     def measured_rules(source: str) -> int:
-        """It refuses a period where one of its tables is empty, and an alert on a transaction without a label."""
+        """It refuses a period where one of its tables is empty, and an alert on a transaction without a label. The transaction of IBM is the one of `rules`."""
+        account, case = ("IBM|v|1|a", "v|p") if source == "ibm" else ("a", "p")
         spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
-                  f"VALUES ('1', 'R2', '1', 'a', DATE'{DAY}', array('t'), false)")
+                  f"VALUES ('1', 'R2', '1', '{account}', DATE'{DAY}', array('t'), false)")
         spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.txn_label')} (txn_id, business_date, is_sar) VALUES ('t', DATE'{DAY}', true)")
-        spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.account_label_daily')} (account_key, business_date, is_sar_day) VALUES ('a', DATE'{DAY}', true)")
-        spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_daily_agg')} (account_key, business_date) VALUES ('a', DATE'{DAY}')")
-        for cases in ("laundering_pattern", "normal_pattern"):
-            spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.{cases}')} (pattern_id, account_key, pattern_type) VALUES ('p', 'a', 'cycle')")
+        spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.account_label_daily')} (account_key, business_date, is_sar_day) VALUES ('{account}', DATE'{DAY}', true)")
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_daily_agg')} (account_key, business_date) VALUES ('{account}', DATE'{DAY}')")
+        for cases in ("laundering_pattern",) if source == "ibm" else ("laundering_pattern", "normal_pattern"):
+            spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.{cases}')} (pattern_id, account_key, pattern_type) VALUES ('{case}', '{account}', 'cycle')")
         return measure_job.run_rules(spark, source, DAY, DAY, RUN, write=day_writer(measure_job.replace_periods(date.fromisoformat(DAY), date.fromisoformat(DAY))), **common)
 
     def measured_screening(source: str) -> int:
@@ -141,7 +142,7 @@ def run_jobs(spark) -> None:
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
             *([lambda: risk(source), lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else [lambda: rules(source)]),
             lambda: screening(source),
-            *([lambda: measured_rules(source)] if source == "amlgentex" else []),
+            lambda: measured_rules(source),
             lambda: measured_screening(source),
         ]
         for job in jobs:

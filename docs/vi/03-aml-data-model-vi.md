@@ -177,8 +177,8 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
 | `case_alert` | UC5 | Một alert thuộc một case | case\_id, alert\_id | không | AMLGentex |
 | `case_decision` | UC5 | Một kết luận điều tra của một case | case\_id | không | AMLGentex |
-| `rule_performance` | UC6 | Một phiên bản rule trong một kỳ (một tháng, hoặc cả khoảng), ở một cấp đo: ALERT, TXN hoặc ACCOUNT | rule\_id, rule\_version, period\_start, period\_end, level | không | AMLGentex (IBM khi có rule) |
-| `typology_coverage` | UC6 | Một typology trong một kỳ; `detected_by` là map từ mỗi rule tới số vụ nó bắt được | period\_start, period\_end, typology | không | AMLGentex (IBM khi có rule) |
+| `rule_performance` | UC6 | Một phiên bản rule trong một kỳ (một tháng, hoặc cả khoảng), ở một cấp đo: ALERT, TXN hoặc ACCOUNT | rule\_id, rule\_version, period\_start, period\_end, level; với IBM thêm variant | không | Cả hai |
+| `typology_coverage` | UC6 | Một typology trong một kỳ; `detected_by` là map từ mỗi rule tới số vụ nó bắt được | period\_start, period\_end, typology; với IBM thêm variant | không | Cả hai |
 | `threshold_experiment` | UC6 | Một bộ tham số của một rule, trong một phần của thí nghiệm: DEV hoặc HOLDOUT | experiment\_id, split, rule\_id, param\_set\_id | không | AMLGentex (IBM khi có rule) |
 | `fp_by_normal_pattern` | UC6 | Một phiên bản rule và một loại hành vi hợp pháp trong một kỳ | rule\_id, rule\_version, period\_start, period\_end, normal\_pattern\_type | không | AMLGentex |
 | `screening_performance` | UC6 | Một kiểu biến đổi tên được cấy, trong một ngày sàng lọc | business\_date, perturbation\_type | không | Cả hai |
@@ -521,8 +521,8 @@ Hàng đợi điều tra chạy trên Postgres (`ops.case`, `ops.case_event` lư
 
 | Bảng | Khoá | Cột | Nguồn |
 | --- | --- | --- | --- |
-| `rule_performance` | rule\_id, rule\_version, period\_start, period\_end, level | level (ALERT, TXN, ACCOUNT), n\_alerts, tp, fp, n\_true, n\_population, precision, recall, base\_rate, unique\_tp | AMLGentex |
-| `typology_coverage` | period\_start, period\_end, typology | n\_true, n\_detected, recall, detected\_by (MAP rule\_id → số vụ) | AMLGentex |
+| `rule_performance` | rule\_id, rule\_version, period\_start, period\_end, level (IBM thêm variant) | level (ALERT, TXN, ACCOUNT), n\_alerts, tp, fp, n\_true, n\_population, precision, recall, base\_rate, unique\_tp | Cả hai |
+| `typology_coverage` | period\_start, period\_end, typology (IBM thêm variant) | n\_true, n\_detected, recall, detected\_by (MAP rule\_id → số vụ) | Cả hai |
 | `threshold_experiment` | experiment\_id, split, rule\_id, param\_set\_id | params (MAP), eval\_start, eval\_end, is\_in\_use, is\_suggested, n\_alerts, alerts\_per\_day, tp, precision, recall, n\_cases\_found, n\_cases, case\_recall, n\_cases\_only\_it | AMLGentex |
 | `fp_by_normal_pattern` | rule\_id, rule\_version, period\_start, period\_end, normal\_pattern\_type | n\_fp, share\_of\_fp, share\_of\_accounts | AMLGentex |
 | `screening_performance` | business\_date, perturbation\_type | n\_true, n\_match, n\_review, n\_missed, recall\_match, recall\_any, n\_accounts\_match, precision\_match | Cả hai |
