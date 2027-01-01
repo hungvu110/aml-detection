@@ -8,7 +8,7 @@
 #   3. who is less than `good_enough` below the best counts as equal, and then the fewest alerts win: the limit is a ceiling, and not an aim.
 #
 # The days. A case lasts 28 days at the median and 70 at most, and nearly all those of HI-Large begin in August: ten days say nothing about cases. `dev` holds
-# 90 percent of the cases of HI-Large whole, and 58 of those of LI-Large. `holdout` is measured once, for what is in use and what is suggested. 1 to 10
+# 90 percent of the cases of HI-Large whole, and 58 of those of LI-Large. `holdout` is measured once for each rule that is suggested anew, beside what is in use. 1 to 10
 # September, which lie inside `dev`, were measured before this file was written, and the shapes below were found on those days of HI-Small.
 #
 # Why ACH only. It carries 85 percent of the laundering of HI-Small and 10 percent of its transfers. The type of a payment is no label, and a bank knows it, but
@@ -46,20 +46,19 @@ keep_in_use: true                       # R2 and R3 stay at version 2, which was
 #
 # So this round tries two other rules over weeks: R6, many new receivers, and R7, many new payers. On HI-Small (1 to 10 September, windows of 10 days), cases that R2
 # and R3 had missed: 3 receivers of 3 000 USD or more, 50 alerts a day, 31 percent right, 35 cases more; 4 payers of 5 000 or more, 63 a day, 16 percent, 24 more.
+# On the first 27 days of August every counterparty is new within the window, because the data begins there: R6 and R7 raise more alerts on them than later.
 # Without an amount it is 394 and 640 a day. One transfer for each counterparty, or new ones only, did not help.
 #
-# Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out. Not R4: it needs the
+# Every combination is run by the code of the detection itself. The versions in use are always tried too. A rule that is not kept can also be left out. Not R4: it needs the
 # banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
 grid:
   R6:                                   # money spread to many over weeks
     window_days: [28]
     min_new_counterparties: [3, 4, 5]
     min_amount: [3000, 5000, 10000]
-    warm_up_days: [2]
     ach_only: [1]
   R7:                                   # money gathered from many over weeks
     window_days: [28]
     min_new_counterparties: [4, 5, 6]
     min_amount: [5000, 10000, 20000]
-    warm_up_days: [2]
     ach_only: [1]
