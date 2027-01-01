@@ -25,6 +25,7 @@ from aml_processing.transaction_job import _gate_and_write
 RULE_TABLES = {S.AMLGENTEX: ("rule_performance", "typology_coverage", "fp_by_normal_pattern"),
                S.IBM: ("rule_performance", "typology_coverage")}      # IBM has no labels of normal behaviour
 LABELS = ("txn_label", "account_label_daily", "laundering_pattern")
+BUSY_DAY = 100_000      # transactions of one data set of IBM in a day. Its quietest full day has 207 000, and the days that only finish what began have fewer than 400
 LOOK_BACK = timedelta(days=31)      # no rule of IBM looks back further, so older labels are not read. If one did, its transactions would have no label, and the job stops
 
 
@@ -101,16 +102,18 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
         for name, frame in {"txn_label": labels, "account_daily_agg": active, "laundering_pattern": cases, **own}.items():
             if not frame.limit(1).count():
                 return _nothing(log, f"{names[name]} has nothing for the period: the numbers would be zeros that nobody measured")
-        if missing := M.days_without_accounts(labels, bad_days):
+        if source == S.IBM:      # from here on a label says which data set it is of
+            labels = M.labels_by_variant(own["transaction"], labels).persist()
+            frames.append(labels)
+            if silent := M.days_without_alerts(alerts.where(in_range), labels, BUSY_DAY):
+                return _nothing(log, f"{len(silent)} days of a data set have transactions and no alert, the first is {silent[0][1]} of {silent[0][0]}: the rules did not run on them")
+        missing = M.days_without_accounts(labels, M.with_variant(bad_days), ("variant", "business_date")) if source == S.IBM else M.days_without_accounts(labels, bad_days)
+        if missing:
             return _nothing(log, f"{missing} days with laundering are not in {names['account_label_daily']}: every account of those days would look innocent")
-        if source == S.IBM and (silent := M.days_without_alerts(alerts.where(in_range), own["transaction"])):
-            return _nothing(log, f"{len(silent)} days have transactions and no alert, the first is {silent[0]}: the rules did not run on them")
         log.section("3/6 compare")
         spans = M.periods(spark, first, last)
         if source == S.IBM:
-            by_variant = M.labels_by_variant(own["transaction"], labels).persist()
-            frames.append(by_variant)
-            results = _each_variant(alerts, found, by_variant, bad_days, active, cases, spans, frames)
+            results = _each_variant(alerts, found, labels, bad_days, active, cases, spans, frames)
         else:
             results = {
                 "rule_performance": M.rule_performance(alerts, found, labels, bad_days, active, spans),
@@ -128,12 +131,16 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
 
 def _each_variant(alerts, found, labels, bad_days, active, cases, spans, frames: list) -> dict[str, DataFrame]:
     """The same comparison for each data set of IBM that has a transaction in the period, and never for all of them together. Each is computed before the next:
-    one plan for the three is more than the memory of the driver holds. What is kept in memory is added to `frames`."""
+    one plan for the three is more than the memory of the driver holds. What is kept in memory is added to `frames`. A month in which a data set has no
+    transaction gets no row: zeros would look like rules that found nothing."""
     parts = {name: [] for name in RULE_TABLES[S.IBM]}
     for variant in sorted(r["variant"] for r in labels.select("variant").distinct().collect()):
         mine, evidence, accounts, used = (M.of_variant(df, variant, "account_key") for df in (alerts, found, bad_days, active))
-        compared = {"rule_performance": M.rule_performance(mine, evidence, labels.where(F.col("variant") == variant), accounts, used, spans),
-                    "typology_coverage": M.typology_coverage(evidence, M.of_variant(cases, variant, "pattern_id"), spans)}
+        own_labels = labels.where(F.col("variant") == variant)
+        days = own_labels.select("business_date").distinct()
+        own_spans = spans.join(days, F.col("business_date").between(F.col("period_start"), F.col("period_end")), "left_semi").coalesce(1)
+        compared = {"rule_performance": M.rule_performance(mine, evidence, own_labels, accounts, used, own_spans),
+                    "typology_coverage": M.typology_coverage(evidence, M.of_variant(cases, variant, "pattern_id"), own_spans)}
         for name, frame in compared.items():
             kept = frame.withColumn("variant", F.lit(variant)).persist()
             kept.count()
