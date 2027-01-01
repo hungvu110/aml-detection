@@ -15,7 +15,7 @@ team:
 description:
   purpose: 'UC6: how many laundering cases of each kind the rules in use caught, and which rule caught how many. Totals only. GRAIN: one typology in one period'
 customProperties:
-- property: catalogs          # aml_ibm joins with the rules of IBM
+- property: catalogs          # that of aml_ibm has a contract of its own, with the data set in its key
   value:
   - aml_amlgentex
 - property: kind

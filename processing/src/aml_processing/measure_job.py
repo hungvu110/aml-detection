@@ -1,6 +1,6 @@
 """UC6: how good the alerts are, measured against the labels (doc 02, doc 03 `gold.rule_performance` and the tables beside it).
 
-    measure.py rules <source> <first day> <last day> --run-id <id>        alerts of UC3 and UC4, each month of the range and the whole
+    measure.py rules <source> <first day> <last day> --run-id <id>        alerts of UC3 and UC4, each month of the range and the whole; each data set of IBM alone
     measure.py screening <source> <day> --run-id <id>                     hits of UC2 of that day
 
 Reads `aml_labels`, so it runs as svc-eval, which may write nothing that the detection reads. What it writes are totals: no account, no transaction and no case
@@ -10,7 +10,8 @@ log of the job, as for the other jobs that are not svc-pipeline.
 import argparse
 import os
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from functools import reduce
 
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
@@ -21,15 +22,23 @@ from aml_processing import measure as M, silver_static as S
 from aml_processing.rules_job import in_the_log_only
 from aml_processing.transaction_job import _gate_and_write
 
-RULE_TABLES = ("rule_performance", "typology_coverage", "fp_by_normal_pattern")
+RULE_TABLES = {S.AMLGENTEX: ("rule_performance", "typology_coverage", "fp_by_normal_pattern"),
+               S.IBM: ("rule_performance", "typology_coverage")}      # IBM has no labels of normal behaviour
+LABELS = ("txn_label", "account_label_daily", "laundering_pattern")
+LOOK_BACK = timedelta(days=31)      # no rule of IBM looks back further, so older labels are not read. If one did, its transactions would have no label, and the job stops
 
 
 def rule_tables(source: str) -> dict[str, str]:
-    if source != S.AMLGENTEX:      # IBM has no rule yet, and no labels of normal behaviour
-        raise SystemExit(f"there is nothing to measure for the source {source!r} yet")
-    labels = {name: f"aml_labels.{source}.{name}" for name in ("txn_label", "account_label_daily", "laundering_pattern", "normal_pattern")}
-    return {"alert_raw": f"aml_{source}.gold.alert_raw", "account_daily_agg": f"aml_{source}.features.account_daily_agg", **labels,
-            **{name: f"aml_{source}.gold.{name}" for name in RULE_TABLES}}
+    if source not in RULE_TABLES:
+        raise SystemExit(f"unknown source {source!r}")
+    own = {"transaction": "aml_ibm.silver.transaction"} if source == S.IBM else {"normal_pattern": f"aml_labels.{source}.normal_pattern"}
+    return {"alert_raw": f"aml_{source}.gold.alert_raw", "account_daily_agg": f"aml_{source}.features.account_daily_agg", **own,
+            **{name: f"aml_labels.{source}.{name}" for name in LABELS}, **{name: f"aml_{source}.gold.{name}" for name in RULE_TABLES[source]}}
+
+
+def contract_file(name: str, source: str) -> str:
+    """The two tables of the rules have the data set in their key for IBM, so a contract of their own."""
+    return f"gold/{name}.ibm.odcs.yaml" if source == S.IBM and name in RULE_TABLES[S.IBM] else f"gold/{name}.odcs.yaml"
 
 
 def screening_tables(source: str) -> dict[str, str]:
@@ -51,7 +60,7 @@ def replace_screening(df: DataFrame, table: str, day: str) -> None:
 
 
 def _built(name: str, frame: DataFrame, source: str, run_id: str) -> tuple[dict, DataFrame]:
-    contract = contract_rules.load(os.path.join(contracts_dir(), f"gold/{name}.odcs.yaml"))
+    contract = contract_rules.load(os.path.join(contracts_dir(), contract_file(name, source)))
     loaded_at = datetime.now(timezone.utc).replace(tzinfo=None)
     return contract, S.with_control(frame, source=source, run_id=run_id, loaded_at=loaded_at, schema_version=str(contract["version"])).select(
         *[p["name"] for p in contract["schema"][0]["properties"]]).persist()
@@ -77,7 +86,7 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
     log.section("2/6 read the alerts and the labels")
     # with the alerts after the range: they can point at transactions and cases inside it, and a month must not get other numbers when it is measured alone
     alerts, labels = read(names["alert_raw"]).where(F.col("business_date") >= F.lit(first)).persist(), read(names["txn_label"])
-    found = M.evidence(alerts, labels).persist()
+    found = M.evidence(alerts, labels.where(F.col("business_date") >= F.lit(first - LOOK_BACK)) if source == S.IBM else labels).persist()
     frames = [alerts, found]
     try:
         n_alerts, unlabelled = alerts.where(in_range).count(), M.without_label(found)
@@ -87,19 +96,27 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
         if unlabelled:
             return _nothing(log, f"{unlabelled} transactions of the alerts have no label: a wrong alert and an unknown one would look the same")
         labels, bad_days, active = (read(names[name]).where(in_range) for name in ("txn_label", "account_label_daily", "account_daily_agg"))
-        cases, normal = read(names["laundering_pattern"]), read(names["normal_pattern"])
-        for name, frame in (("txn_label", labels), ("account_daily_agg", active), ("laundering_pattern", cases), ("normal_pattern", normal)):
+        cases = read(names["laundering_pattern"])
+        own = {"transaction": read(names["transaction"]).where(in_range)} if source == S.IBM else {"normal_pattern": read(names["normal_pattern"])}
+        for name, frame in {"txn_label": labels, "account_daily_agg": active, "laundering_pattern": cases, **own}.items():
             if not frame.limit(1).count():
                 return _nothing(log, f"{names[name]} has nothing for the period: the numbers would be zeros that nobody measured")
         if missing := M.days_without_accounts(labels, bad_days):
             return _nothing(log, f"{missing} days with laundering are not in {names['account_label_daily']}: every account of those days would look innocent")
+        if source == S.IBM and (silent := M.days_without_alerts(alerts.where(in_range), own["transaction"])):
+            return _nothing(log, f"{len(silent)} days have transactions and no alert, the first is {silent[0]}: the rules did not run on them")
         log.section("3/6 compare")
         spans = M.periods(spark, first, last)
-        results = {
-            "rule_performance": M.rule_performance(alerts, found, labels, bad_days, active, spans),
-            "typology_coverage": M.typology_coverage(found, cases, spans),
-            "fp_by_normal_pattern": M.fp_by_normal_pattern(alerts, found, normal, active, spans),
-        }
+        if source == S.IBM:
+            by_variant = M.labels_by_variant(own["transaction"], labels).persist()
+            frames.append(by_variant)
+            results = _each_variant(alerts, found, by_variant, bad_days, active, cases, spans, frames)
+        else:
+            results = {
+                "rule_performance": M.rule_performance(alerts, found, labels, bad_days, active, spans),
+                "typology_coverage": M.typology_coverage(found, cases, spans),
+                "fp_by_normal_pattern": M.fp_by_normal_pattern(alerts, found, own["normal_pattern"], active, spans),
+            }
         outputs = [(names[name], *_built(name, frame, source, run_id)) for name, frame in results.items()]
         frames += [built for *_, built in outputs]
         _say(log, outputs, first, last)
@@ -109,15 +126,32 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
             frame.unpersist()
 
 
+def _each_variant(alerts, found, labels, bad_days, active, cases, spans, frames: list) -> dict[str, DataFrame]:
+    """The same comparison for each data set of IBM that has a transaction in the period, and never for all of them together. Each is computed before the next:
+    one plan for the three is more than the memory of the driver holds. What is kept in memory is added to `frames`."""
+    parts = {name: [] for name in RULE_TABLES[S.IBM]}
+    for variant in sorted(r["variant"] for r in labels.select("variant").distinct().collect()):
+        mine, evidence, accounts, used = (M.of_variant(df, variant, "account_key") for df in (alerts, found, bad_days, active))
+        compared = {"rule_performance": M.rule_performance(mine, evidence, labels.where(F.col("variant") == variant), accounts, used, spans),
+                    "typology_coverage": M.typology_coverage(evidence, M.of_variant(cases, variant, "pattern_id"), spans)}
+        for name, frame in compared.items():
+            kept = frame.withColumn("variant", F.lit(variant)).persist()
+            kept.count()
+            frames.append(kept)
+            parts[name].append(kept)
+    return {name: reduce(DataFrame.unionByName, each) for name, each in parts.items()}
+
+
 def _say(log: Log, outputs: list, first: date, last: date) -> None:
     """The numbers of the whole range, for whoever reads the log. They are totals, as in the tables."""
     whole = (F.col("period_start") == F.lit(first)) & (F.col("period_end") == F.lit(last))
     performance, coverage = outputs[0][2], outputs[1][2]
-    for r in performance.where(whole).orderBy("level", "rule_id", "rule_version").collect():
-        log.info("rule measured", rule=r["rule_id"], version=r["rule_version"], level=r["level"], alerts=r["n_alerts"], tp=r["tp"], fp=r["fp"], precision=_short(r["precision"]),
+    key = ["variant"] if "variant" in performance.columns else []
+    for r in performance.where(whole).orderBy(*key, "level", "rule_id", "rule_version").collect():
+        log.info("rule measured", **{k: r[k] for k in key}, rule=r["rule_id"], version=r["rule_version"], level=r["level"], alerts=r["n_alerts"], tp=r["tp"], fp=r["fp"], precision=_short(r["precision"]),
                  recall=_short(r["recall"]), base_rate=_short(r["base_rate"]), unique_tp=r["unique_tp"])
-    for r in coverage.where(whole).orderBy("typology").collect():
-        log.info("typology measured", typology=r["typology"], cases=r["n_true"], detected=r["n_detected"], recall=_short(r["recall"]),
+    for r in coverage.where(whole).orderBy(*key, "typology").collect():
+        log.info("typology measured", **{k: r[k] for k in key}, typology=r["typology"], cases=r["n_true"], detected=r["n_detected"], recall=_short(r["recall"]),
                  by=",".join(f"{k}:{v}" for k, v in sorted(r["detected_by"].items())) or "nobody")
 
 
@@ -166,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     what = parser.add_subparsers(dest="what", required=True)
     rules, screening = what.add_parser("rules"), what.add_parser("screening")
-    rules.add_argument("source", choices=[S.AMLGENTEX])
+    rules.add_argument("source", choices=sorted(RULE_TABLES))
     rules.add_argument("first_day")
     rules.add_argument("last_day")
     screening.add_argument("source", choices=sorted(S.SOURCE_SYSTEM))

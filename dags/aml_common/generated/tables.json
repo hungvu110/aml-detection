@@ -4328,6 +4328,190 @@
  {
   "catalog": "aml_ibm",
   "schema": "gold",
+  "name": "rule_performance",
+  "comment": "UC6: how many alerts of each rule were right, measured against the labels. Totals only. GRAIN: in one data set of IBM, one rule version in one period at one level",
+  "location": "s3://aml-lake/gold/rule_performance/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The data set of IBM: HI-Large, LI-Large or HI-Small. They are never added up: each has its own share of laundering"
+   },
+   {
+    "name": "rule_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"rule_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The rule of UC3 or the pattern of UC4, or ALL for every rule in use together"
+   },
+   {
+    "name": "rule_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"rule_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The version of its thresholds, or ALL"
+   },
+   {
+    "name": "period_start",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"period_start\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "First day of the measured period: a month, or the whole range that was measured"
+   },
+   {
+    "name": "period_end",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"period_end\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Last day of the measured period"
+   },
+   {
+    "name": "level",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"level\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "ALERT (one alert, right when one of its transactions is laundering), TXN (one transaction, counted once, in the period of its own day) or ACCOUNT (the account of an alert, right when it laundered in the same period; in a month, an alert of the first days can look wrong because the laundering was in the month before)"
+   },
+   {
+    "name": "n_alerts",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_alerts\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Alerts of the rule in the period"
+   },
+   {
+    "name": "tp",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"tp\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "What the rule pointed at and was laundering"
+   },
+   {
+    "name": "fp",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"fp\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "What the rule pointed at and was not"
+   },
+   {
+    "name": "n_true",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 9,
+    "nullable": true,
+    "type_json": "{\"name\": \"n_true\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "All the laundering there was in the period, found or not; NULL for ALERT"
+   },
+   {
+    "name": "n_population",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 10,
+    "nullable": true,
+    "type_json": "{\"name\": \"n_population\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "All the transactions, or all the accounts with a transaction, of the period; NULL for ALERT"
+   },
+   {
+    "name": "precision",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 11,
+    "nullable": true,
+    "type_json": "{\"name\": \"precision\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "tp over (tp + fp); NULL when the rule pointed at nothing of the period"
+   },
+   {
+    "name": "recall",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 12,
+    "nullable": true,
+    "type_json": "{\"name\": \"recall\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "tp over n_true; NULL for ALERT"
+   },
+   {
+    "name": "base_rate",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 13,
+    "nullable": true,
+    "type_json": "{\"name\": \"base_rate\", \"type\": \"double\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "n_true over n_population: the precision of somebody who picks blindly; NULL for ALERT"
+   },
+   {
+    "name": "unique_tp",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 14,
+    "nullable": true,
+    "type_json": "{\"name\": \"unique_tp\", \"type\": \"long\", \"nullable\": true, \"metadata\": {}}",
+    "comment": "What was right and no other rule version in use found; near 0, the rule may be retired. NULL for ALERT and for ALL"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 16,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 17,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 18,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "gold",
   "name": "screening_hit",
   "comment": "The accounts whose name is close to a name of the sanctions and PEP list (UC2). A MATCH becomes an alert in UC5, a REVIEW goes to a person. The name of the customer is not here, but for a match the name of the list is nearly the same. GRAIN: one account and one entity of the list on one day of screening",
   "location": "s3://aml-lake/gold/screening_hit/ibm",
@@ -4629,6 +4813,127 @@
     "type_name": "STRING",
     "type_text": "string",
     "position": 15,
+    "nullable": false,
+    "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Version of the table definition in code"
+   }
+  ],
+  "properties": {
+   "delta.autoOptimize.autoCompact": "true",
+   "delta.logRetentionDuration": "interval 7 days"
+  }
+ },
+ {
+  "catalog": "aml_ibm",
+  "schema": "gold",
+  "name": "typology_coverage",
+  "comment": "UC6: how many laundering cases of each kind the rules in use caught, and which rule caught how many. Totals only. GRAIN: in one data set of IBM, one typology in one period",
+  "location": "s3://aml-lake/gold/typology_coverage/ibm",
+  "columns": [
+   {
+    "name": "variant",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 0,
+    "nullable": false,
+    "type_json": "{\"name\": \"variant\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The data set of IBM: HI-Large, LI-Large or HI-Small. They are never added up: each has its own share of laundering"
+   },
+   {
+    "name": "period_start",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 1,
+    "nullable": false,
+    "type_json": "{\"name\": \"period_start\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "First day of the measured period: a month, or the whole range that was measured"
+   },
+   {
+    "name": "period_end",
+    "type_name": "DATE",
+    "type_text": "date",
+    "position": 2,
+    "nullable": false,
+    "type_json": "{\"name\": \"period_end\", \"type\": \"date\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Last day of the measured period"
+   },
+   {
+    "name": "typology",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 3,
+    "nullable": false,
+    "type_json": "{\"name\": \"typology\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "The kind of laundering case of aml_labels.laundering_pattern, or ALL"
+   },
+   {
+    "name": "n_true",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 4,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_true\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Cases that began in the period"
+   },
+   {
+    "name": "n_detected",
+    "type_name": "LONG",
+    "type_text": "bigint",
+    "position": 5,
+    "nullable": false,
+    "type_json": "{\"name\": \"n_detected\", \"type\": \"long\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Cases of which a rule in use pointed at one transaction or more, whenever that was"
+   },
+   {
+    "name": "recall",
+    "type_name": "DOUBLE",
+    "type_text": "double",
+    "position": 6,
+    "nullable": false,
+    "type_json": "{\"name\": \"recall\", \"type\": \"double\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "n_detected over n_true"
+   },
+   {
+    "name": "detected_by",
+    "type_name": "MAP",
+    "type_text": "map<string,bigint>",
+    "position": 7,
+    "nullable": false,
+    "type_json": "{\"name\": \"detected_by\", \"type\": {\"type\": \"map\", \"keyType\": \"string\", \"valueType\": \"long\", \"valueContainsNull\": true}, \"nullable\": false, \"metadata\": {}}",
+    "comment": "For each rule how many of the cases it caught; empty when nobody did"
+   },
+   {
+    "name": "source_system",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 8,
+    "nullable": false,
+    "type_json": "{\"name\": \"source_system\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "IBM"
+   },
+   {
+    "name": "run_id",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 9,
+    "nullable": false,
+    "type_json": "{\"name\": \"run_id\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "Id of the Airflow run that wrote this row"
+   },
+   {
+    "name": "loaded_at",
+    "type_name": "TIMESTAMP",
+    "type_text": "timestamp",
+    "position": 10,
+    "nullable": false,
+    "type_json": "{\"name\": \"loaded_at\", \"type\": \"timestamp\", \"nullable\": false, \"metadata\": {}}",
+    "comment": "When the row was written"
+   },
+   {
+    "name": "schema_version",
+    "type_name": "STRING",
+    "type_text": "string",
+    "position": 11,
     "nullable": false,
     "type_json": "{\"name\": \"schema_version\", \"type\": \"string\", \"nullable\": false, \"metadata\": {}}",
     "comment": "Version of the table definition in code"

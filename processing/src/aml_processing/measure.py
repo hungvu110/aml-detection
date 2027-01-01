@@ -46,7 +46,27 @@ def evidence(alerts: DataFrame, labels: DataFrame) -> DataFrame:
     """One row for each transaction of each alert, with its label. is_sar is NULL when the transaction has none: see `without_label`."""
     known = labels.select("txn_id", F.col("business_date").alias("txn_date"), "is_sar", "pattern_id")
     one = alerts.select("alert_id", *RULE, "is_shadow", "account_key", "business_date", F.explode("txn_ids").alias("txn_id"))
-    return one.join(known, "txn_id", "left")
+    wanted = known.join(F.broadcast(one.select("txn_id").distinct()), "txn_id", "left_semi")      # IBM has hundreds of millions of labels: do not shuffle them all
+    return one.join(wanted, "txn_id", "left")
+
+
+def days_without_alerts(alerts: DataFrame, transactions: DataFrame) -> list[date]:
+    """Days with a transaction and no alert. Where the rules run day by day and raise hundreds of alerts a day, such a day was not run."""
+    days = transactions.select("business_date").distinct().join(alerts.select("business_date").distinct(), "business_date", "left_anti")
+    return sorted(r["business_date"] for r in days.collect())
+
+
+def labels_by_variant(transactions: DataFrame, labels: DataFrame) -> DataFrame:
+    """variant, business_date, is_sar of every transaction of IBM. A label does not say which data set it is of, and the transaction does. Only the laundering
+    ones are looked up, about one in a thousand: the others need no join."""
+    laundering = labels.where("is_sar").select("txn_id", F.lit(True).alias("is_sar"))
+    return (transactions.select("txn_id", "business_date", F.col("source_partition").alias("variant")).join(F.broadcast(laundering), "txn_id", "left")
+            .select("variant", "business_date", F.coalesce("is_sar", F.lit(False)).alias("is_sar")))
+
+
+def of_variant(df: DataFrame, variant: str, key: str) -> DataFrame:
+    """The rows of one data set of IBM, by the part of the key that names it: `IBM|<variant>|...` of an account, `<variant>|...` of a case."""
+    return df.where(F.col(key).startswith(f"IBM|{variant}|" if key == "account_key" else f"{variant}|"))
 
 
 def days_without_accounts(labels: DataFrame, bad_days: DataFrame) -> int:

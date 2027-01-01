@@ -15,7 +15,7 @@ team:
 description:
   purpose: 'UC6: how many alerts of each rule were right, measured against the labels. Totals only. GRAIN: one rule version in one period at one level'
 customProperties:
-- property: catalogs          # aml_ibm joins with the rules of IBM
+- property: catalogs          # that of aml_ibm has a contract of its own, with the data set in its key
   value:
   - aml_amlgentex
 - property: kind

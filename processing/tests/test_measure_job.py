@@ -6,7 +6,7 @@ from pyspark.sql import functions as F
 
 from aml_processing import measure as M, measure_job as J
 
-from test_measure import BOTH, HITS, TRUTH, day, frames
+from test_measure import BOTH, HITS, TRUTH, TXNS, day, frames
 
 S0 = dt.date(2026, 12, 10)
 SCREENED = dt.date(2025, 1, 1)
@@ -25,7 +25,7 @@ def rules(spark, first=BOTH[0], last=BOTH[1], change=None):
 
 def test_the_three_tables_are_written_and_pass_their_contracts(spark, capsys):
     code, written, recorded = rules(spark)
-    assert code == 0 and [t.rsplit(".", 1)[1] for t in written] == list(J.RULE_TABLES)
+    assert code == 0 and [t.rsplit(".", 1)[1] for t in written] == list(J.RULE_TABLES["amlgentex"])
     assert len(recorded) == 3 and all(row[-2] is True for rows in recorded for row in rows)
     performance = written["aml_amlgentex.gold.rule_performance"]
     assert len(performance) == 36 and {(r["source_system"], r["run_id"], r["schema_version"]) for r in performance} == {("AMLGENTEX", "run-1", "1.0.0")}
@@ -107,6 +107,75 @@ def test_a_screening_that_cannot_be_compared_is_not_written(spark, change):
     assert screening(spark, change) == (1, {})
 
 
-def test_ibm_has_no_rule_yet():
+# IBM. HI-Large is what AMLGentex is above, so its numbers must be the same. LI-Large has one transaction and one alert of R4 on each of the same days, the
+# first two laundering, so that no day is without an alert.
+DAYS = sorted({n for n, _ in TXNS.values()})
+
+
+def keyed(df, column, prefix):
+    return df.withColumn(column, F.concat(F.lit(prefix), F.col(column)))
+
+
+def ibm_frames(spark):
+    alerts, labels, bad_days, active, cases, _ = frames(spark)
+    key = "IBM|HI-Large|"
+    low = [(f"b{n}", "R4", "1", "IBM|LI-Large|m", day(n), [f"t{n}"], False) for n in DAYS]
+    low_labels = [(f"t{n}", day(n), i < 2, "LI-Large|c1" if i < 2 else None) for i, n in enumerate(DAYS)]
+    given = {
+        "alert_raw": keyed(alerts, "account_key", key).unionByName(spark.createDataFrame(low, alerts.schema)),
+        "txn_label": keyed(labels, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame(low_labels, labels.schema)),
+        "account_label_daily": keyed(bad_days, "account_key", key).unionByName(spark.createDataFrame([("IBM|LI-Large|m", day(n), True) for n in DAYS[:2]], "account_key string, business_date date, is_sar_day boolean")),
+        "account_daily_agg": keyed(active, "account_key", key).unionByName(spark.createDataFrame([("IBM|LI-Large|m", day(n)) for n in DAYS], active.schema)),
+        "laundering_pattern": keyed(cases, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame([("LI-Large|c1", "IBM|LI-Large|m", "stack", day(5))], cases.schema)),
+    }
+    of = F.when(F.col("txn_id").startswith("t"), "LI-Large").otherwise("HI-Large")
+    return {**given, "transaction": given["txn_label"].select("txn_id", "business_date", of.alias("source_partition"))}
+
+
+def ibm_rules(spark, change=None, first=BOTH[0], last=BOTH[1]):
+    given = ibm_frames(spark)
+    names, written, recorded = J.rule_tables("ibm"), {}, []
+    given = {names[name]: frame for name, frame in {**given, **(change(given) if change else {})}.items()}
+    code = J.run_rules(spark, "ibm", str(first), str(last), "run-1", read=given.__getitem__, write=lambda df, table, _: written.__setitem__(table, df.collect()), record=recorded.append)
+    return code, written, recorded
+
+
+def totals(rows, variant=None):
+    """The rows without what says where and when they come from."""
+    return sorted(str({k: v for k, v in r.asDict().items() if k not in ("variant", "loaded_at", "source_system")}) for r in rows if variant is None or r["variant"] == variant)
+
+
+def test_each_data_set_of_ibm_is_measured_alone_and_by_the_same_rules_as_amlgentex(spark):
+    code, written, recorded = ibm_rules(spark)
+    _, expected, _ = rules(spark)
+    assert code == 0 and list(written) == ["aml_ibm.gold.rule_performance", "aml_ibm.gold.typology_coverage"]
+    assert len(recorded) == 2 and all(row[-2] is True for rows in recorded for row in rows)
+    for name in J.RULE_TABLES["ibm"]:
+        rows = written[f"aml_ibm.gold.{name}"]
+        assert {r["variant"] for r in rows} == {"HI-Large", "LI-Large"} and {r["source_system"] for r in rows} == {"IBM"}
+        assert totals(rows, "HI-Large") == totals(expected[f"aml_amlgentex.gold.{name}"])
+
+
+def test_the_other_data_set_has_its_own_numbers(spark):
+    _, written, _ = ibm_rules(spark)
+    found = {(r["rule_id"], r["level"]): r for r in written["aml_ibm.gold.rule_performance"] if r["variant"] == "LI-Large" and (r["period_start"], r["period_end"]) == BOTH}
+    assert {rule for rule, _ in found} == {"R4", M.ALL}
+    n = len(DAYS)
+    assert [(r["n_alerts"], r["tp"], r["fp"], r["n_true"], r["n_population"]) for r in (found["R4", "ALERT"], found["R4", "TXN"], found["R4", "ACCOUNT"])] == [
+        (n, 2, n - 2, None, None), (n, 2, n - 2, 2, n), (n, 1, 0, 1, 1)]
+    [cases] = [r for r in written["aml_ibm.gold.typology_coverage"] if r["variant"] == "LI-Large" and r["typology"] == "stack" and (r["period_start"], r["period_end"]) == BOTH]
+    assert (cases["n_true"], cases["n_detected"], cases["detected_by"]) == (1, 1, {"R4": 1})
+
+
+@pytest.mark.parametrize("change", [
+    lambda given: {"alert_raw": given["alert_raw"].where(F.col("business_date") != F.lit(day(20)))},       # the rules did not run on one day
+    lambda given: {"transaction": given["transaction"].where("false")},
+    lambda given: {"txn_label": given["txn_label"].where("txn_id <> 'n2'")},
+], ids=["a day without an alert", "no transaction", "a transaction without a label"])
+def test_what_cannot_be_measured_of_ibm_is_not_written(spark, change):
+    assert ibm_rules(spark, change) == (1, {}, [])
+
+
+def test_a_source_that_is_not_known_is_refused():
     with pytest.raises(SystemExit):
-        J.rule_tables("ibm")
+        J.rule_tables("other")
