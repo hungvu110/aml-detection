@@ -46,11 +46,16 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
     if mode == "try" and any(r["split"] == HOLDOUT and r["experiment_id"] == plan.experiment_id for r in before):
         return _stop(log, "this experiment is closed: what was suggested has been measured on the holdout, and must stay as it was")
     if mode == "confirm":
-        if any(r["split"] == HOLDOUT for r in before):
-            return _stop(log, "the holdout was measured before: a second look would choose the thresholds with it")
         if not mine:
             return _stop(log, f"experiment {plan.experiment_id} has not been tried yet, so there is nothing to confirm")
         suggested = frozenset((r["rule_id"], r["param_set_id"]) for r in mine if r["is_suggested"])
+        # a rule may look at the holdout once. What is in use may be there again, as the measure for the others: when it is kept as it is, nothing about it is chosen
+        looked = {r["rule_id"] for r in before if r["split"] == HOLDOUT and r["rule_id"] != T.ALL}
+        fresh = {rule_id for rule_id, _ in suggested - plan.in_use}
+        if looked and (not plan.keep_in_use or looked & fresh):
+            return _stop(log, "the holdout was measured before: a second look would choose the thresholds with it")
+        if not fresh:
+            return _stop(log, "nothing but what is in use was suggested, so there is nothing to confirm")
         if frozenset((r["rule_id"], r["param_set_id"]) for r in mine if r["is_in_use"]) != plan.in_use:
             return _stop(log, "another version runs now than when the sets were tried: the suggestion would have nothing to be compared with, and the holdout would be used up")
         sets = [s for s in plan.sets if (s.rule_id, s.version) in suggested | plan.in_use]

@@ -230,6 +230,8 @@ The starting rule set. Thresholds are invented and would be converted into the d
 | R2 Money in then straight out | Money out ≥ 90% of money in, and money in ≥ 200 million | 2 days (AMLGentex) · 48 hours (IBM) | Pass-through | Yes, M1–M3 on 04/03 | AMLGentex (balance variant), IBM (flow variant) |
 | R3 Many counterparties | Sending to or receiving from 3 or more new accounts | 1 day (AMLGentex) · 24 hours (IBM) | Simple fan-out, fan-in | Yes, X on 03/03 and Y on 04/03 | AMLGentex, IBM |
 | R4 High-risk counterparty | Sending to or receiving from a bank on the FATF list, or a bank whose `bank_category` is `CRYPTO_EXCHANGE` | 1 day | High-risk jurisdiction, crypto exposure | No (X never deals with this group) | IBM only (needs `silver.bank`) |
+| R6 Slow spread (on trial) | 3 or more accounts first met within the window, each paid a large sum | 28 days | Fan-out over weeks | No | IBM |
+| R7 Gathering (on trial) | 4 or more accounts first met within the window, each paying in a large sum | 28 days | Fan-in over weeks | No | IBM |
 | R5 High-risk customer | As R1–R3, but with thresholds 30% lower if the UC1 tier is high | As the underlying rule | Combination | Y is caught earlier | AMLGentex only (needs UC1's risk tier) |
 
 **What runs (30 Dec 2026): R2 and R3 on AMLGentex**, the DAG `detect_rules_amlgentex`, one month at a time, alerts in `gold.alert_raw`. The thresholds are in `reference/rules.yaml`, a file of the repository: a pull request is the approval of a threshold, until UC6 proposes thresholds and needs the table `aml_shared.config.rule_config`. Measured on the data, they differ from the table above:
@@ -253,6 +255,8 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **It held on the days kept apart.** The cases of HI-Large there are the last transactions of 514 that began before October, so fewer of them are caught; the share of the laundering transactions is the same as before.
 - **R1 is on trial (`SHADOW`):** in 97 days it raised no right alert. R4 was not tried.
 - **Most of the gain comes from looking at ACH only and for weeks.** ACH carries most of the laundering because the data was made so. On real payments expect less.
+
+- **Two rules are tried beside them: R6 and R7,** in the threshold test only. R2 and R3 can see the shape of 62 percent of the cases of HI-Large: none of the fan-ins, and a third of the fan-outs, because those take a month. R6 and R7 look for many new receivers or payers over 28 days, each with a large transfer, since ordinary accounts also meet new people, for small sums. No version of them is in use yet.
 
 Version 1, which follows, was the start.
 

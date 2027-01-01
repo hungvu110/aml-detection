@@ -345,3 +345,44 @@ def test_what_moves_between_old_acquaintances_can_be_left_out(spark):
     assert found["R2", "a", 21]["txn_ids"] == ["t3", "t4"]
     # who was paid by `a` before is no new payer: the two directions are one acquaintance
     assert raised(spark, [rule], new, [*seen, ("a", "x", "OUT", 1)]) == {}
+
+
+R6, R7 = (R.Rule(rule_id, "1", {"window_days": 20, "min_new_counterparties": 3, "min_amount": 1000, "ach_only": 1}) for rule_id in ("R6", "R7"))
+
+
+def slow(direction, days, amount=1000, kind="ACH", old=()):
+    """`a` meets one new account on each of the days, and has known those of `old` since day 1. Returns the transfers and the first-seen pairs."""
+    tx, seen = [], []
+    for n, day in enumerate(days):
+        frm, to = ("a", f"c{n}") if direction == "OUT" else (f"c{n}", "a")
+        tx.append((f"t{n}", day, frm, to, amount, 8, kind))
+        seen.append(("a", f"c{n}", direction, 1 if n in old else day))
+    return tx, seen
+
+
+@pytest.mark.parametrize("rule, direction", [(R6, "OUT"), (R7, "IN")])
+def test_money_spread_or_gathered_over_weeks_is_one_alert_on_the_day_the_number_is_reached(spark, rule, direction):
+    tx, seen = slow(direction, [3, 10, 18, 20])
+    found = raised(spark, [rule], tx, seen)
+    assert list(found) == [(rule.rule_id, "a", 18)]                                # not again on day 20, with a fourth
+    alert = found[rule.rule_id, "a", 18]
+    assert alert["txn_ids"] == ["t0", "t1", "t2"] and alert["observed_value"] == {"n_new": 3.0}
+    assert raised(spark, [rule], tx, seen, first=18, last=18).keys() == found.keys() and raised(spark, [rule], tx, seen, first=19, last=31) == {}
+    other = R7 if rule is R6 else R6
+    assert raised(spark, [other], tx, seen) == {}                                  # the other direction, and each of the others met one account
+
+
+@pytest.mark.parametrize("why, given", [
+    ("one too few", slow("OUT", [3, 10])), ("not within the window", slow("OUT", [3, 10, 23])), ("too small", slow("OUT", [3, 10, 18], 999)),
+    ("by cheque", slow("OUT", [3, 10, 18], kind="CHEQUE")), ("one of them met long ago", slow("OUT", [22, 24, 26], old=[1])),
+    ("the same account three times", ([(f"t{n}", 3 + n, "a", "c", 1000, 8, "ACH") for n in range(3)], [("a", "c", "OUT", 3)])),
+    ("they paid `a` before", ([(f"t{n}", 25, "a", f"c{n}", 1000, 8, "ACH") for n in range(3)], [("a", f"c{n}", way, day) for n in range(3) for way, day in (("IN", 2), ("OUT", 25))])),
+])
+def test_what_is_not_a_slow_spread(spark, why, given):
+    assert raised(spark, [R6], *given) == {}, why
+
+
+def test_small_transfers_to_others_do_not_hide_the_large_ones(spark):
+    tx, seen = slow("OUT", [3, 10, 18])
+    tx += [(f"s{n}", 12, "a", f"small{n}", 5, 8, "ACH") for n in range(4)]
+    assert raised(spark, [R6], tx, [*seen, *(("a", f"small{n}", "OUT", 12) for n in range(4))])["R6", "a", 18]["txn_ids"] == ["t0", "t1", "t2"]

@@ -11,11 +11,15 @@ A window is a number of days on every source. IBM also knows the minute, which d
 
 R5 is a rule above with lower thresholds, for the customers of high risk only (UC1): R5_R2 and R5_R3, each with its own versions. What counts is the tier
 of the day before: the tier of the day itself is made with the money of the alert.
+
+R6 and R7 are not in document 02's first list. They came from the laundering cases of IBM that R2 and R3 cannot see: money spread to many, or gathered from
+many, over a month.
 """
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import partial
 
 import yaml
 from pyspark.sql import Column, DataFrame, Window, functions as F
@@ -166,6 +170,24 @@ def _after_warm_up(hits: DataFrame, first_seen: DataFrame, days: int) -> DataFra
     return hits.withColumn("partition", partition).join(F.broadcast(begins), "partition").where(F.datediff("business_date", "begins") >= days).drop("partition", "begins")
 
 
+def slow_fan(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict, direction: str) -> DataFrame:
+    """R6 (`OUT`) and R7 (`IN`): over weeks the account pays, or is paid by, at least `min_new_counterparties` accounts that it first met within the window, each
+    with a transfer of `min_amount` or more. R3 wants them within days, and half of the fan-outs and fan-ins of IBM take a month. The size of each transfer keeps
+    the ordinary accounts out: they meet new people all the time, for small sums. One alert, on the day when the number is reached, and not again on the days after it."""
+    least, days = params["min_new_counterparties"], int(params["window_days"])
+    large = _of_kind(moves, params).where((F.col("direction") == direction) & (F.col("amount") >= params["min_amount"]))
+    able = large.groupBy("account_key").agg(F.countDistinct("cpty_account_key").alias("n")).where(F.col("n") >= least)
+    met = _only(first_seen, able).groupBy("account_key", "cpty_account_key").agg(F.min("first_date").alias("met"))      # the two directions are one acquaintance
+    young = _only(large, able).join(met, ["account_key", "cpty_account_key"])
+    windows = in_windows(young, "txn_date", days, first, last).where(F.datediff("business_date", "met") < days)
+    each = windows.groupBy(*DAY_KEY, "cpty_account_key").agg(F.min("txn_date").alias("since"))
+    counts = each.groupBy(*DAY_KEY).agg(F.count("*").alias("n_new"), _sum(F.col("since") == F.col("business_date"), F.lit(1)).alias("n_today"))
+    hits = counts.where((F.col("n_new") >= least) & (F.col("n_new") - F.col("n_today") < least))
+    if "warm_up_days" in params:
+        hits = _after_warm_up(hits, first_seen, int(params["warm_up_days"]))
+    return _with_evidence(hits, windows, ["n_new"])
+
+
 def crypto_exposure(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
     """R4: at least `min_amount` sent to and received from accounts at crypto exchanges within the window, by an account that is not at one itself. Document
     02 also wants the banks of countries on the FATF lists: no bank of IBM is in one that was listed in these months, so there is nothing to look for."""
@@ -191,8 +213,11 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
     "R2": (pass_through, frozenset({"window_days", "min_amount_in", "min_out_share"})),
     "R3": (new_counterparties, frozenset({"window_days", "min_new_counterparties"})),
     "R4": (crypto_exposure, frozenset({"window_days", "min_amount"})),
+    "R6": (partial(slow_fan, direction="OUT"), frozenset({"window_days", "min_new_counterparties", "min_amount"})),
+    "R7": (partial(slow_fan, direction="IN"), frozenset({"window_days", "min_new_counterparties", "min_amount"})),
 }
-OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only", "new_pairs_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"})}
+OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only", "new_pairs_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"}),
+            "R6": frozenset({"warm_up_days", "ach_only"}), "R7": frozenset({"warm_up_days", "ach_only"})}
 HIGH_RISK = {"R5_R2": "R2", "R5_R3": "R3"}            # R5 -> the rule whose thresholds it lowers
 RULES |= {rule_id: RULES[base] for rule_id, base in HIGH_RISK.items()}
 OPTIONAL |= {rule_id: OPTIONAL[base] for rule_id, base in HIGH_RISK.items()}
