@@ -84,7 +84,7 @@ def test_the_jobs_of_the_measurement(source):
 
 def test_the_measurement_of_the_rules_of_ibm():
     names = measure_job.rule_tables("ibm")
-    used = {"rule_performance": ("transaction", "account_daily_agg", "txn_label", "account_label_daily"), "typology_coverage": ("txn_label", "laundering_pattern")}
+    used = {"rule_performance": ("transaction", "account_daily_agg", "txn_label", "account_label_daily"), "typology_coverage": ("transaction", "txn_label", "laundering_pattern")}
     assert declared("ibm", "measure_rules_ibm") == {names[table]: {names["alert_raw"], *(names[i] for i in inputs)} for table, inputs in used.items()}
 
 

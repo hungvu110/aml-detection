@@ -378,6 +378,31 @@
   },
   "rows": {"aml_ibm.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["FILTER", "JOIN"], "aml_ibm.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.bank.bank_category": ["FILTER"], "aml_ibm.silver.bank.bank_id": ["JOIN"], "aml_ibm.silver.bank.variant": ["JOIN"], "aml_ibm.silver.transaction.amount_base": ["FILTER"], "aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_bank": ["JOIN"], "aml_ibm.silver.transaction.payment_type": ["FILTER"], "aml_ibm.silver.transaction.source_partition": ["JOIN"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.to_bank": ["JOIN"], "aml_ibm.silver.transaction.txn_ts": ["FILTER"]}
  },
+ "aml_ibm.gold.rule_performance": {
+  "inputs": ["aml_ibm.features.account_daily_agg", "aml_ibm.gold.alert_raw", "aml_ibm.silver.transaction", "aml_labels.ibm.account_label_daily", "aml_labels.ibm.txn_label"],
+  "columns": {
+   "variant": {},
+   "rule_id": {"aml_ibm.gold.alert_raw.rule_id": ["IDENTITY"]},
+   "rule_version": {"aml_ibm.gold.alert_raw.rule_version": ["IDENTITY"]},
+   "period_start": {},
+   "period_end": {},
+   "level": {},
+   "n_alerts": {},
+   "tp": {"aml_labels.ibm.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "fp": {"aml_labels.ibm.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "n_true": {},
+   "n_population": {"aml_ibm.features.account_daily_agg.account_key": ["AGGREGATION"]},
+   "precision": {"aml_labels.ibm.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "recall": {"aml_labels.ibm.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "base_rate": {"aml_ibm.features.account_daily_agg.account_key": ["AGGREGATION", "CONDITIONAL"]},
+   "unique_tp": {"aml_ibm.gold.alert_raw.account_key": ["CONDITIONAL", "WINDOW"], "aml_ibm.gold.alert_raw.alert_id": ["CONDITIONAL", "WINDOW"], "aml_ibm.gold.alert_raw.is_shadow": ["CONDITIONAL"], "aml_ibm.gold.alert_raw.rule_id": ["AGGREGATION", "CONDITIONAL"], "aml_ibm.gold.alert_raw.rule_version": ["AGGREGATION", "CONDITIONAL"], "aml_ibm.gold.alert_raw.txn_ids": ["CONDITIONAL", "WINDOW"], "aml_labels.ibm.txn_label.is_sar": ["AGGREGATION", "CONDITIONAL"]},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {"aml_ibm.features.account_daily_agg.account_key": ["FILTER"], "aml_ibm.features.account_daily_agg.business_date": ["FILTER", "JOIN"], "aml_ibm.gold.alert_raw.account_key": ["FILTER", "JOIN"], "aml_ibm.gold.alert_raw.alert_id": ["GROUP_BY", "JOIN"], "aml_ibm.gold.alert_raw.business_date": ["FILTER", "JOIN"], "aml_ibm.gold.alert_raw.is_shadow": ["FILTER"], "aml_ibm.gold.alert_raw.rule_id": ["GROUP_BY", "JOIN"], "aml_ibm.gold.alert_raw.rule_version": ["GROUP_BY", "JOIN"], "aml_ibm.gold.alert_raw.txn_ids": ["JOIN"], "aml_ibm.silver.transaction.business_date": ["FILTER", "JOIN"], "aml_ibm.silver.transaction.source_partition": ["FILTER"], "aml_ibm.silver.transaction.txn_id": ["JOIN"], "aml_labels.ibm.account_label_daily.account_key": ["FILTER", "JOIN"], "aml_labels.ibm.account_label_daily.business_date": ["FILTER", "JOIN"], "aml_labels.ibm.account_label_daily.is_sar_day": ["FILTER"], "aml_labels.ibm.txn_label.business_date": ["FILTER", "JOIN"], "aml_labels.ibm.txn_label.is_sar": ["FILTER"], "aml_labels.ibm.txn_label.txn_id": ["JOIN"]}
+ },
  "aml_ibm.gold.screening_hit": {
   "inputs": ["aml_ibm.silver.account_ext", "aml_shared.reference.watchlist_entity"],
   "columns": {
@@ -421,6 +446,24 @@
    "schema_version": {}
   },
   "rows": {"aml_ibm.gold.screening_hit.account_key": ["GROUP_BY", "JOIN"], "aml_ibm.gold.screening_hit.business_date": ["FILTER"], "aml_ibm.gold.screening_hit.entity_id": ["GROUP_BY", "JOIN"], "aml_ibm.gold.screening_hit.match_class": ["FILTER"], "aml_labels.ibm.screening_truth.account_key": ["JOIN"], "aml_labels.ibm.screening_truth.perturbation_type": ["GROUP_BY"], "aml_labels.ibm.screening_truth.planted_entity_id": ["JOIN"]}
+ },
+ "aml_ibm.gold.typology_coverage": {
+  "inputs": ["aml_ibm.gold.alert_raw", "aml_ibm.silver.transaction", "aml_labels.ibm.laundering_pattern", "aml_labels.ibm.txn_label"],
+  "columns": {
+   "variant": {},
+   "period_start": {},
+   "period_end": {},
+   "typology": {"aml_labels.ibm.laundering_pattern.pattern_type": ["AGGREGATION"]},
+   "n_true": {},
+   "n_detected": {"aml_ibm.gold.alert_raw.rule_id": ["AGGREGATION"]},
+   "recall": {"aml_ibm.gold.alert_raw.rule_id": ["AGGREGATION"]},
+   "detected_by": {"aml_ibm.gold.alert_raw.rule_id": ["AGGREGATION", "CONDITIONAL"]},
+   "source_system": {},
+   "run_id": {},
+   "loaded_at": {},
+   "schema_version": {}
+  },
+  "rows": {"aml_ibm.gold.alert_raw.account_key": ["FILTER"], "aml_ibm.gold.alert_raw.business_date": ["FILTER"], "aml_ibm.gold.alert_raw.is_shadow": ["FILTER"], "aml_ibm.gold.alert_raw.rule_id": ["GROUP_BY"], "aml_ibm.gold.alert_raw.txn_ids": ["JOIN"], "aml_ibm.silver.transaction.business_date": ["FILTER", "JOIN"], "aml_ibm.silver.transaction.source_partition": ["FILTER"], "aml_ibm.silver.transaction.txn_id": ["JOIN"], "aml_labels.ibm.laundering_pattern.first_date": ["JOIN"], "aml_labels.ibm.laundering_pattern.pattern_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_labels.ibm.laundering_pattern.pattern_type": ["GROUP_BY", "JOIN"], "aml_labels.ibm.txn_label.business_date": ["FILTER"], "aml_labels.ibm.txn_label.is_sar": ["FILTER"], "aml_labels.ibm.txn_label.pattern_id": ["FILTER", "GROUP_BY", "JOIN"], "aml_labels.ibm.txn_label.txn_id": ["JOIN"]}
  },
  "aml_ibm.silver.account": {
   "inputs": ["aml_ibm.bronze.accounts"],
