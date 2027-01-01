@@ -243,6 +243,21 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R5 (01/01/2027) là hai rule, `R5_R2` và `R5_R3`:** R2 và R3 với quy mô hạ 30%, cho khách ở hạng HIGH vào **ngày hôm trước** (hạng của chính ngày đó đã tính cả số tiền gây ra cảnh báo). Cửa sổ và tỷ lệ của R2 giữ nguyên, và cái gì rule gốc đã báo thì không báo lại. `R5_R2` (1.400 tiền vào) thêm 16 cảnh báo trong năm 2025. `R5_R3` (2 đối tác mới, vì 3 hạ 30% là 2,1) sẽ thêm 189, bằng nửa số cảnh báo đang dùng, nên chạy ở trạng thái `SHADOW`. Kết quả đo cùng ngày: `R5_R2` đúng 2 trên 16 cảnh báo và bắt thêm một vụ rửa tiền (33 thay vì 32 trên 70); `R5_R3` đúng 6 trên 189. Cả hai được giữ nguyên.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
 
+**Từ 02/01/2027, IBM chạy** phiên bản 2 của R2 và R3, cùng với R4. R2: nhận từ 10.000 đô la qua ACH, chuyển đi 80 đến 125% số đó qua ACH, trong 35 ngày. R3: 4 người nhận mới qua ACH trong 7 ngày. Phần thử ngưỡng chọn chúng cùng nhau, có dùng nhãn, để bắt được nhiều vụ rửa tiền nhất trong giới hạn 1.200 cảnh báo mỗi ngày:
+
+| | Cảnh báo mỗi ngày | HI-Large: số vụ, giao dịch rửa tiền | LI-Large: số vụ, giao dịch rửa tiền | Cảnh báo đúng, HI / LI |
+| --- | --- | --- | --- | --- |
+| Phiên bản 1, 01/08 đến 30/09 | 840 | 4,6%, 1,0% | 3,3%, 0,5% | 1,9% / 0,5% |
+| **Phiên bản 2, cùng những ngày đó** | 1.034 | 68,2%, 20,2% | 49,5%, 7,0% | 33,1% / 9,3% |
+| Phiên bản 1, 01/10 đến 05/11 | 262 | 4,3%, 1,0% | 3,2%, 0,4% | 8,2% / 1,5% |
+| **Phiên bản 2, cùng những ngày đó, chỉ xem một lần** | 960 | 46,3%, 19,8% | 44,1%, 7,7% | 49,5% / 17,4% |
+
+- **Kết quả giữ vững trên những ngày để dành.** Các vụ của HI-Large ở đó chỉ còn những giao dịch cuối của 514 vụ bắt đầu trước tháng 10, nên bắt được ít vụ hơn; tỷ lệ giao dịch rửa tiền bắt được thì vẫn như trước.
+- **R1 chuyển sang chạy thử (`SHADOW`):** trong 97 ngày nó không có cảnh báo nào đúng. R4 không được thử.
+- **Phần lớn mức tăng đến từ việc chỉ xét ACH và nhìn lại nhiều tuần.** ACH mang phần lớn giao dịch rửa tiền là do cách tạo dữ liệu. Trên thanh toán thật, kết quả sẽ thấp hơn.
+
+Phiên bản 1, mô tả dưới đây, là điểm bắt đầu.
+
 **Đã viết cho IBM (01/01/2027): R1, R2, R3 và R4,** DAG `detect_rules_ibm`, mỗi lần chạy một ngày, từ 01/08 đến 05/11/2022. Một rule dùng chung mã cho cả hai nguồn, còn ngưỡng và phiên bản thì mỗi nguồn có riêng. Ngưỡng của IBM được chọn theo số tiền và số cảnh báo của HI-Small, **không bao giờ nhìn vào nhãn**, với cùng mục tiêu khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản:
 
 | Rule | IBM, phiên bản 1 (đô la Mỹ) | Cảnh báo mỗi ngày trên HI-Small, từ ngày thứ ba | Vì sao không dùng giá trị ở bảng trên hay của AMLGentex |

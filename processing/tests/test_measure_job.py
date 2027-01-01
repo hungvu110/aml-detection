@@ -4,7 +4,7 @@ import datetime as dt
 import pytest
 from pyspark.sql import functions as F
 
-from aml_processing import measure as M, measure_job as J, silver_static, silver_transaction
+from aml_processing import measure as M, measure_job as J, rules as R, silver_static, silver_transaction
 
 from test_measure import BOTH, FEB, HITS, JAN, TRUTH, TXNS, day, frames
 
@@ -229,3 +229,7 @@ def test_what_cannot_be_measured_of_ibm_is_not_written(spark, change):
 def test_a_source_that_is_not_known_is_refused():
     with pytest.raises(SystemExit):
         J.rule_tables("other")
+
+
+def test_the_labels_are_read_as_far_back_as_the_rules_of_ibm_look():
+    assert J.LOOK_BACK.days >= R.lookback_days(R.load_rules("IBM"))

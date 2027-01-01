@@ -22,7 +22,7 @@ def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=
 
 
 def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
-    assert {name for name, _ in REPOSITORY.in_use} == {"R1", "R2", "R3"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
+    assert {name for name, _ in REPOSITORY.in_use} == {"R2", "R3"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
     assert REPOSITORY.periods[HOLDOUT].first - REPOSITORY.periods[DEV].last == dt.timedelta(days=1) and REPOSITORY.variants == (H, L)
     assert (REPOSITORY.max_alerts_per_day, REPOSITORY.hard_alerts_per_day, REPOSITORY.alerts_per_extra_case) == (1200, 1500, 50)
 

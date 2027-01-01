@@ -81,11 +81,15 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     first, last = period(when)
     rules = R.load_rules(S.SOURCE_SYSTEM[source], rules_path)
     start = first - timedelta(days=R.lookback_days(rules))
+    # a rule that looks at ACH only may look back for weeks, and ACH is one payment of eight on IBM: the other kinds are read for as long as the other rules need
+    all_kinds = [rule for rule in rules if not rule.params.get("ach_only")]
+    near = first - timedelta(days=R.lookback_days(all_kinds) if all_kinds else 0)
 
     log.section("1/6 job")
     log.info("the rules started", source=source, first_day=first, last_day=last, run_id=run_id, rules=",".join(f"{r.rule_id}v{r.version}" for r in rules))
     log.section("2/6 read silver and the first-seen pairs")
-    transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))).select(*COLUMNS).persist()
+    transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))
+                                                       & ((F.col("business_date") >= F.lit(near)) | (F.col("payment_type") == R.ACH))).select(*COLUMNS).persist()
     try:
         source_rows = transaction.where(F.col("business_date") >= F.lit(first)).count()       # not the days before it, or a period that is not loaded would pass
         log.info("silver transactions of the period", first_day=first, rows=source_rows, windows_reach_back_to=start)

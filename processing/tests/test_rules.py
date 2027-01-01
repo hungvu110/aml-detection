@@ -266,8 +266,8 @@ def test_the_rules_for_high_risk_only_lower_the_size_of_their_rule():
 def test_the_rules_of_ibm():
     """R1 and R4 need its cash and its banks; R5 needs the risk tiers, which it does not have."""
     rules = R.load_rules("IBM")
-    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R1", "1", False), ("R2", "1", False), ("R3", "1", False), ("R4", "1", False)]
-    assert R.lookback_days(rules) == 1
+    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R1", "1", True), ("R2", "2", False), ("R3", "2", False), ("R4", "1", False)]
+    assert R.lookback_days(rules) == 34
 
 
 @pytest.mark.parametrize("source", ["AMLGENTEX", "IBM"])
@@ -290,6 +290,25 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change, says):
     path.write_text(yaml.safe_dump({"rules": [ENTRY, dict(ENTRY)] if change is None else [{**ENTRY, **change}]}))
     with pytest.raises(R.RuleError, match=says):
         R.load_rules("AMLGENTEX", str(path))
+
+
+def test_a_retired_version_does_not_run_and_is_still_checked(tmp_path):
+    path = tmp_path / "rules.yaml"
+    old = {**ENTRY, "version": "0", "status": "RETIRED"}
+    path.write_text(yaml.safe_dump({"rules": [ENTRY, old]}))
+    assert [r.version for r in R.load_rules("AMLGENTEX", str(path))] == ["1"]
+    path.write_text(yaml.safe_dump({"rules": [ENTRY, {**old, "params": {"window_days": 1}}]}))
+    with pytest.raises(R.RuleError, match="its parameters must be"):
+        R.load_rules("AMLGENTEX", str(path))
+
+
+def test_a_long_window_gives_the_same_alert_for_one_day_as_for_a_month(spark):
+    rule = R.Rule("R2", "2", {**R2.params, "window_days": 20}, "flow")
+    tx = [("t1", 3, "x", "a", 1000), ("t2", 18, "a", "b", 950), ("t3", 25, "y", "c", 1000), ("t4", 31, "c", "d", 1000)]
+    month = raised(spark, [rule], tx)
+    assert sorted(month) == [("R2", "a", 18), ("R2", "c", 31)]
+    assert {key: month[key]["txn_ids"] for key in month} == {key: alert["txn_ids"] for day in (18, 31) for key, alert in raised(spark, [rule], tx, first=day, last=day).items()}
+    assert raised(spark, [rule], tx, first=19, last=30) == {}
 
 
 def test_only_ach_hides_what_cheques_do(spark):

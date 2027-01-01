@@ -23,7 +23,7 @@ from pyspark.sql import Column, DataFrame, Window, functions as F
 from aml_processing.silver_transaction import reference_dir
 
 DAY_KEY = ["account_key", "business_date"]
-STATUSES = ("ACTIVE", "SHADOW")
+STATUSES = ("ACTIVE", "SHADOW", "RETIRED")      # RETIRED: it does not run any more, and the file still says what it was
 CASH = "CASH"
 ACH = "ACH"
 CRYPTO_EXCHANGE = "CRYPTO_EXCHANGE"
@@ -72,9 +72,10 @@ def ends(transaction: DataFrame) -> DataFrame:
 
 
 def in_windows(df: DataFrame, column: str, days: int, first: date, last: date) -> DataFrame:
-    """One row for each day `business_date` of the range whose window (that day and the `days - 1` before it) holds the row."""
-    windows = F.explode(F.sequence(F.col(column), F.date_add(F.col(column), int(days) - 1)))
-    return df.withColumn("business_date", windows).where(F.col("business_date").between(F.lit(first), F.lit(last)))
+    """One row for each day `business_date` of the range whose window (that day and the `days - 1` before it) holds the row. Only the days of the range are made:
+    one day of IBM with a window of 35 would else make 35 rows of each and throw away 34."""
+    begins, ends_on = F.greatest(F.col(column), F.lit(first)), F.least(F.date_add(F.col(column), int(days) - 1), F.lit(last))
+    return df.where(begins <= ends_on).withColumn("business_date", F.explode(F.sequence(begins, ends_on)))
 
 
 def _only(df: DataFrame, accounts: DataFrame) -> DataFrame:
@@ -226,6 +227,8 @@ def load_rules(source_system: str, path: str | None = None, known: dict[str, tup
             continue
         if (entry["rule_id"], entry["version"]) in found:
             raise RuleError(f"{name}: there twice for {source_system}")
+        if entry["status"] == "RETIRED":
+            continue
         found[entry["rule_id"], entry["version"]] = Rule(entry["rule_id"], entry["version"], dict(params), entry.get("variant"), entry["status"] == "SHADOW")
     if not found:
         raise RuleError(f"no rule for {source_system}")
