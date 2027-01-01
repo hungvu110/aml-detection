@@ -78,13 +78,14 @@ def load_plan(path: str | None = None, rules_path: str | None = None) -> Plan:
     running = [R.Rule(rule.rule_id, set_id(rule.params), rule.params) for rule in R.load_rules("IBM", rules_path) if not rule.is_shadow and rule.rule_id not in R.NEEDS_BANKS]
     sets += [rule for rule in running if (rule.rule_id, rule.version) not in names]
     return Plan(hashlib.sha256(text).hexdigest()[:12], tuple(said["variants"]), periods, said["max_alerts_per_day"], said["hard_alerts_per_day"], said["alerts_per_extra_case"], said["good_enough"], int(said["one_in"]), sets,
-                frozenset((rule.rule_id, rule.version) for rule in running), _keeps(said, running))
+                frozenset((rule.rule_id, rule.version) for rule in running), _keeps(said))
 
 
-def _keeps(said: dict, running: list[R.Rule]) -> bool:
+def _keeps(said: dict) -> bool:
+    """A rule that is kept may have a grid all the same: its other sets count in the price list and are never chosen."""
     keep = said.get("keep_in_use", False)
-    if not isinstance(keep, bool) or keep and {rule.rule_id for rule in running} & set(said["grid"]):
-        raise R.RuleError("keep_in_use: a rule that stays as it is has no grid")
+    if not isinstance(keep, bool):
+        raise R.RuleError("keep_in_use is true or false")
     return keep
 
 
@@ -159,6 +160,36 @@ def chosen(plan: Plan, scores: Scores, cases: dict[str, int]) -> frozenset[Name]
     worth_it = [f for f in found if f[1] > plan.max_alerts_per_day and f[0] > start[0] and f[3] > start[3]
                 and (f[1] - start[1]) * period.days <= plan.alerts_per_extra_case * (f[3] - start[3])]
     return frozenset(pick([start, *worth_it])[2])
+
+
+@dataclass(frozen=True)
+class Price:
+    """The cheapest way to a share of the cases: `per_day` alerts, of which `precision` are right, with one set of each of some rules."""
+    recall: float                           # the mean of the data sets
+    by_variant: dict[str, float]
+    per_day: float
+    precision: float
+    names: tuple[Name, ...]
+
+
+def price_list(plan: Plan, scores: Scores, cases: dict[str, int], step: float = 0.01) -> list[Price]:
+    """What more recall would cost, without any limit: the owner asked for it (2 Jan 2027). From the fewest alerts up, each way that finds at least `step` more
+    of the cases than every cheaper one. Every set that was tried counts, whatever is in use or kept."""
+    period, options, found = plan.periods[DEV], {}, []
+    for rule in plan.sets:
+        options.setdefault(rule.rule_id, [None]).append((rule.rule_id, rule.version))
+    for combination in itertools.product(*options.values()):
+        names = frozenset(name for name in combination if name)
+        both = {v: together(names, scores, v) for v in plan.variants}
+        alerts, right, late = (sum(getattr(f, field) for f in both.values()) for field in ("n_alerts", "tp", "n_late"))
+        if alerts and all(cases[v] for v in plan.variants):
+            shares = {v: len(f.cases) / cases[v] for v, f in both.items()}
+            found.append(Price(sum(shares.values()) / len(shares), shares, per_day(Found(alerts, n_late=late), period), right / alerts, tuple(sorted(names))))
+    listed: list[Price] = []
+    for price in sorted(found, key=lambda p: (p.per_day, -p.recall, p.names)):
+        if not listed or price.recall >= listed[-1].recall + step:
+            listed.append(price)
+    return listed
 
 
 def rows(plan: Plan, split: str, sets: list[R.Rule], scores: Scores, suggested: frozenset[Name], cases: dict[str, int], n_bad: dict[str, int]) -> list[dict]:

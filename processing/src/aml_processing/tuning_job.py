@@ -99,7 +99,11 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
             alerts = None
             gc.collect()
             spark.sparkContext._jvm.System.gc()
-        suggested = T.chosen(plan, scores, cases) if suggested is None else suggested
+        if suggested is None:
+            suggested = T.chosen(plan, scores, cases)
+            for price in T.price_list(plan, scores, cases):
+                log.info("price", recall=f"{price.recall:.3f}", **{v.replace("-", "_").lower(): f"{share:.3f}" for v, share in price.by_variant.items()},
+                         alerts_per_day=f"{price.per_day:.0f}", precision=f"{price.precision:.3f}", rules=" + ".join(f"{rule_id}({version})" for rule_id, version in price.names))
         rows = T.rows(plan, split, sets, scores, suggested, cases, n_bad)
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
         frame = spark.createDataFrame([tuple(row.values()) for row in rows], RESULT)

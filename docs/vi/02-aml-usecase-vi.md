@@ -258,7 +258,8 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R1 chuyển sang chạy thử (`SHADOW`):** trong 97 ngày nó không có cảnh báo nào đúng. R4 không được thử.
 - **Phần lớn mức tăng đến từ việc chỉ xét ACH và nhìn lại nhiều tuần.** ACH mang phần lớn giao dịch rửa tiền là do cách tạo dữ liệu. Trên thanh toán thật, kết quả sẽ thấp hơn.
 
-- **Hai rule đang được thử bên cạnh: R6 và R7,** chỉ trong phần thử ngưỡng. R2 và R3 thấy được hình dạng của 62% số vụ HI-Large: không vụ gom tiền nào, và một phần ba số vụ phân tán, vì các vụ này kéo dài cả tháng. R6 và R7 tìm nhiều người nhận hoặc người gửi mới trong 28 ngày, mỗi người với một giao dịch lớn, vì tài khoản bình thường cũng gặp người mới nhưng với số tiền nhỏ. Chưa có phiên bản nào của chúng được dùng.
+- **Hai rule đang được thử bên cạnh: R6 và R7,** chỉ trong phần thử ngưỡng. R2 và R3 thấy được hình dạng của 62% số vụ HI-Large: không vụ gom tiền nào, và một phần ba số vụ phân tán, vì các vụ này kéo dài cả tháng. R6 và R7 tìm nhiều người nhận hoặc người gửi mới trong 28 ngày, mỗi người với một giao dịch lớn, vì tài khoản bình thường cũng gặp người mới nhưng với số tiền nhỏ. Chưa có phiên bản nào của chúng được dùng. Trên hai bộ lớn, R6 với 3 người nhận, mỗi người từ 5.000 đô la, nâng số vụ bắt được từ 68,2 lên 73,0% ở HI-Large và từ 49,5 lên 53,5% ở LI-Large, tốn thêm 118 cảnh báo mỗi ngày. R7 không đáng số cảnh báo nó tạo ra: chỉ 16 và 6% là đúng.
+- **Giá của việc tăng recall** nằm trong log của `try_thresholds_ibm` dưới dạng bảng giá: cách rẻ nhất để đạt từng tỷ lệ vụ, không áp giới hạn cảnh báo.
 
 Phiên bản 1, mô tả dưới đây, là điểm bắt đầu.
 
