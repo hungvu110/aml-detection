@@ -17,18 +17,18 @@ R3 = R.Rule("R3", "two", {"window_days": 1, "min_new_counterparties": 2, "ach_on
 PERIODS = {DEV: Period(dt.date(2022, 8, 1), dt.date(2022, 8, 20)), HOLDOUT: Period(dt.date(2022, 8, 21), dt.date(2022, 8, 31))}
 
 
-def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=0.0, one_in=1):
-    return T.Plan("exp1", (H, L), PERIODS, most, good_enough, one_in, list(sets), frozenset(in_use))
+def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=0.0, one_in=1, hard=None, per_case=1):
+    return T.Plan("exp1", (H, L), PERIODS, most, hard or most, per_case, good_enough, one_in, list(sets), frozenset(in_use))
 
 
 def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
     assert {name for name, _ in REPOSITORY.in_use} == {"R1", "R2", "R3"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
     assert REPOSITORY.periods[HOLDOUT].first - REPOSITORY.periods[DEV].last == dt.timedelta(days=1) and REPOSITORY.variants == (H, L)
-    assert REPOSITORY.max_alerts_per_day == 1200
+    assert (REPOSITORY.max_alerts_per_day, REPOSITORY.hard_alerts_per_day, REPOSITORY.alerts_per_extra_case) == (1200, 1500, 50)
 
 
 @pytest.mark.parametrize("change", [
-    {"holdout": {"first_day": dt.date(2022, 9, 30), "last_day": dt.date(2022, 11, 5)}}, {"grid": {"R9": {"window_days": [2]}}}, {"one_in": 0}, {"variants": []},
+    {"holdout": {"first_day": dt.date(2022, 9, 30), "last_day": dt.date(2022, 11, 5)}}, {"grid": {"R9": {"window_days": [2]}}}, {"one_in": 0}, {"variants": []}, {"hard_alerts_per_day": 1100}, {"alerts_per_extra_case": 0},
     {"grid": {"R3": {"window_days": [1, 1], "min_new_counterparties": [3]}}}, {"grid": {"R4": {"window_days": [1], "min_amount": [5], "ach_only": [1]}}},
     {"grid": {"R4": {"window_days": [1], "min_amount": [5]}}},                 # needs the banks
 ])
@@ -43,20 +43,29 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
 
 def test_a_rule_can_have_several_grids():
     sets = {s.version for s in REPOSITORY.sets if s.rule_id == "R2"}
-    assert any("new_pairs_only" in v for v in sets) and any("ach_only" in v and "new_pairs_only" not in v for v in sets)
+    assert any("window_days=35" in v for v in sets) and any("min_out_share=0.7" in v for v in sets) and not any("window_days=35" in v and "min_out_share=0.7" in v for v in sets)
+
+
+def test_the_limit_looks_at_the_last_days_too():
+    """Ten alerts a day on the mean of 61 days, and twenty a day on the last thirty."""
+    period = Period(dt.date(2022, 8, 1), dt.date(2022, 9, 30))
+    assert T.per_day(T.Found(610, n_late=600), period) == 20 and T.per_day(T.Found(610, n_late=30), period) == 10
+    two = [R.Rule("R2", v, {}) for v in ("rising", "flat")]
+    scores = {(("R2", v), variant): T.Found(200, 0, frozenset(), frozenset(c), late) for v, c, late in (("rising", "abc", 300), ("flat", "ab", 100)) for variant in (H, L)}
+    assert T.chosen(plan(two, (), 20), scores, {H: 4, L: 4}) == {("R2", "flat")} and T.chosen(plan(two, (), 30), scores, {H: 4, L: 4}) == {("R2", "rising")}
 
 
 def found(per_day, *cases):
     return T.Found(per_day * 20, 0, frozenset(), frozenset(cases))
 
 
-def choose(most, good_enough=0.0, low=None):
+def choose(most, good_enough=0.0, low=None, **more):
     """R2 wide catches the most and costs the most; R3 catches one case that no R2 does. `low`: what each finds in the other data set."""
     wide, sharp = (R.Rule("R2", v, {}) for v in ("wide", "sharp"))
     three = R.Rule("R3", "x", {})
     high = {("R2", "wide"): found(900, "a", "b", "c"), ("R2", "sharp"): found(100, "a", "b"), ("R3", "x"): found(50, "d")}
     scores = {(name, v): (high if v == H else low or {}).get(name, found(0)) for name in high for v in (H, L)}
-    return T.chosen(plan([wide, sharp, three], (), most, good_enough), scores, {H: 4, L: 4})
+    return T.chosen(plan([wide, sharp, three], (), most, good_enough, **more), scores, {H: 4, L: 4})
 
 
 def test_the_rules_are_chosen_together_for_the_most_cases_under_the_limit():
@@ -67,6 +76,13 @@ def test_the_rules_are_chosen_together_for_the_most_cases_under_the_limit():
 
 def test_the_limit_is_a_ceiling_and_not_an_aim():
     assert choose(1000, good_enough=0.15) == {("R2", "sharp"), ("R3", "x")}        # one case of eight less, for 800 alerts a day less
+
+
+def test_more_alerts_are_allowed_when_each_extra_case_is_cheap_enough():
+    """Under 200 a day: `sharp` and R3, three cases for 150 alerts. `wide` and R3 find one case more, for 800 a day over 20 days: 16 000 alerts."""
+    small, large = {("R2", "sharp"), ("R3", "x")}, {("R2", "wide"), ("R3", "x")}
+    assert choose(200, hard=1000, per_case=15999) == small and choose(200, hard=1000, per_case=16000) == large
+    assert choose(200, hard=949, per_case=10**6) == small               # the second limit holds, however many it finds
 
 
 def test_each_data_set_counts_as_much_as_the_other():
@@ -180,3 +196,12 @@ def test_there_is_nothing_to_confirm_before_the_sets_were_tried_or_when_another_
 
 def test_a_period_without_laundering_says_nothing(spark):
     assert run_job(spark, moves={k: v for k, v in MOVES.items() if not k.startswith("l")}) == (1, {}, [])
+
+
+def test_the_alerts_of_the_last_days_are_counted_apart(spark):
+    period, one = Period(dt.date(2022, 8, 1), dt.date(2022, 9, 30)), account("H|a")
+    alerts = spark.createDataFrame([("a1", one, dt.date(2022, 8, 31), ["t1", "t2"]), ("a2", one, dt.date(2022, 9, 1), ["t2"]), ("a3", one, dt.date(2022, 9, 30), ["t3"])],
+                                   "alert_id string, account_key string, business_date date, txn_ids array<string>")
+    bad = spark.createDataFrame([("t2", dt.date(2022, 8, 30), f"{H}|1")], "txn_id string, business_date date, pattern_id string")
+    found = T.score(alerts, bad, spark.createDataFrame([(one,)], "account_key string"), plan(), period)
+    assert found[H] == T.Found(3, 2, frozenset({"t2"}), frozenset({f"{H}|1"}), 2) and found[L] == T.Found()
