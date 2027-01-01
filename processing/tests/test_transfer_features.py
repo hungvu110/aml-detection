@@ -19,7 +19,8 @@ def d(n):
 
 # id: (day, hour, from, to, amount, payment type)
 MOVES = {
-    "old": (-26, 9, "x", "a", 50, "ACH"),                   # 5 August: 29 days before 3 September, and 28 before 2 September
+    "start": (-27, 9, "x", "a", 5, "ACH"),                  # 4 August: 28 days before 1 September
+    "old": (-26, 9, "x", "a", 50, "ACH"), "edge": (-25, 9, "x", "a", 40, "ACH"),      # 5 and 6 August: 29 and 28 days before 3 September
     "b1": (-10, 9, "x", "a", 100, "ACH"), "b2": (1, 9, "y", "a", 300, "ACH"), "b3": (1, 10, "y", "a", 20, "ACH"),
     "t1": (3, 8, "a", "m", 400, "ACH"), "t2": (3, 20, "a", "n", 60, "ACH"), "t3": (3, 21, "z", "a", 7, "ACH"),
     "cheque": (3, 9, "a", "m", 9999, "CHEQUE"), "self": (3, 9, "a", "a", 5, "ACH"), "later": (4, 9, "a", "m", 5000, "ACH"),
@@ -59,13 +60,13 @@ def test_each_ach_transfer_of_the_days_has_one_row(found):
 def test_the_sender_has_the_day_and_the_28_days_before_it(found):
     t1 = found["t1"]
     assert side(t1, "sender_out_") == {"n_today": 2, "amt_today": 460.0, "cpty_today": 2, "n_before": 0, "amt_before": 0.0, "cpty_before": 0, "max_before": 0.0, "days_before": 0}
-    # `old` is 29 days before 3 September, so it is out; the 7 that came in the evening are of the day
-    assert side(t1, "sender_in_") == {"n_today": 1, "amt_today": 7.0, "cpty_today": 1, "n_before": 3, "amt_before": 420.0, "cpty_before": 2, "max_before": 300.0, "days_before": 2}
+    # `old` is 29 days before 3 September, so it is out, and `edge` is in; the 7 that came in the evening are of the day
+    assert side(t1, "sender_in_") == {"n_today": 1, "amt_today": 7.0, "cpty_today": 1, "n_before": 4, "amt_before": 460.0, "cpty_before": 3, "max_before": 300.0, "days_before": 3}
 
 
 def test_the_receiver_has_its_own(found):
     assert side(found["t1"], "receiver_in_") == {"n_today": 1, "amt_today": 400.0, "cpty_today": 1, "n_before": 0, "amt_before": 0.0, "cpty_before": 0, "max_before": 0.0, "days_before": 0}
-    assert side(found["t3"], "receiver_in_")["amt_before"] == 420.0 and side(found["t3"], "receiver_out_")["n_today"] == 2
+    assert side(found["t3"], "receiver_in_")["amt_before"] == 460.0 and side(found["t3"], "receiver_out_")["n_today"] == 2
 
 
 def test_nothing_of_a_later_day_is_known(spark, found):
@@ -94,6 +95,8 @@ def test_a_month_is_written_and_passes_its_contract_without_a_label(spark):
     code, written, recorded, asked = run_job(spark)
     [(table, rows)] = written.items()
     assert code == 0 and table == "aml_ibm.features.ach_transfer_daily" and len(rows) == 6
+    first_day = {r["txn_id"]: r for r in rows}["b2"]
+    assert side(first_day, "receiver_in_")["amt_before"] == 195.0               # the job reads back to 4 August: 5 and 50 and 40 and 100
     assert all(row[-2] is True for one in recorded for row in one) and {(r["source_system"], r["run_id"]) for r in rows} == {("IBM", "run-1")}
     assert not [name for name in asked if name.startswith("aml_labels.")] and not [c for c in rows[0].asDict() if "sar" in c or "label" in c or "pattern" in c]
 
