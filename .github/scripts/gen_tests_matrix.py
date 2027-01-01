@@ -15,7 +15,10 @@ from __future__ import annotations
 import json
 import sys
 
-# name: tests (pytest path), cov (module), java (Spark tests), amlgentex (needs the AMLGentex checkout), paths (that trigger it)
+# The Spark tests of processing take longer than a job may, so two jobs share them: the measurement of UC6, and every other file. What one leaves out the other runs.
+PROCESSING = {"cov": "aml_processing", "java": True, "amlgentex": False, "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/"]}
+
+# name: tests (pytest arguments), cov (module), java (Spark tests), amlgentex (needs the AMLGentex checkout), paths (that trigger it)
 PACKAGES: dict[str, dict] = {
     "common": {"tests": "libs", "cov": "aml_common", "java": False, "amlgentex": False, "paths": ["libs/"]},
     "datagen": {"tests": "datagen", "cov": "aml_datagen", "java": False, "amlgentex": True, "paths": ["datagen/", "libs/"]},
@@ -24,8 +27,8 @@ PACKAGES: dict[str, dict] = {
                    "paths": ["governance/", "contracts/"]},
     "ingestion": {"tests": "ingestion", "cov": "aml_ingestion", "java": True, "amlgentex": False,
                   "paths": ["ingestion/", "governance/", "contracts/"]},
-    "processing": {"tests": "processing", "cov": "aml_processing", "java": True, "amlgentex": False,
-                   "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/"]},
+    "processing": {"tests": "processing --ignore-glob=*/test_measure*.py", **PROCESSING},
+    "processing-measure": {"tests": "processing/tests/test_measure*.py", **PROCESSING},
     # its tests read deploy/helm/opa/files/data.json (the seed) and golden.json
     "access-console": {"tests": "access-console", "cov": "aml_access_console", "java": False, "amlgentex": False,
                        "paths": ["access-console/", "deploy/helm/opa/"]},
