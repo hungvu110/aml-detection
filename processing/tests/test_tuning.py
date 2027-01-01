@@ -1,0 +1,164 @@
+"""The threshold test of IBM: the file, the choice, and the job end to end on a few transfers. HI-Large and LI-Large are short here: H and L."""
+import datetime as dt
+from decimal import Decimal
+
+import pytest
+import yaml
+
+from aml_processing import rules as R, tuning as T, tuning_job as J
+from aml_processing.experiment import DEV, HOLDOUT, Period
+
+from test_rules import BANK, SEEN, TRANSACTION
+
+REPOSITORY = T.load_plan()
+H, L = "HI-Large", "LI-Large"
+ACH2, ANY2 = (R.Rule("R2", v, {"window_days": 2, "min_amount_in": 100, "min_out_share": 0.9, **more}) for v, more in (("ach", {"ach_only": 1}), ("any", {})))
+R3 = R.Rule("R3", "two", {"window_days": 1, "min_new_counterparties": 2, "ach_only": 1})
+PERIODS = {DEV: Period(dt.date(2022, 8, 1), dt.date(2022, 8, 20)), HOLDOUT: Period(dt.date(2022, 8, 21), dt.date(2022, 8, 31))}
+
+
+def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=0.0, one_in=1):
+    return T.Plan("exp1", (H, L), PERIODS, most, good_enough, one_in, list(sets), frozenset(in_use))
+
+
+def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
+    assert {name for name, _ in REPOSITORY.in_use} <= {"R1", "R2", "R3", "R4"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
+    assert REPOSITORY.periods[HOLDOUT].first - REPOSITORY.periods[DEV].last == dt.timedelta(days=1) and REPOSITORY.variants == (H, L)
+    assert REPOSITORY.max_alerts_per_day == 1200
+
+
+@pytest.mark.parametrize("change", [
+    {"holdout": {"first_day": dt.date(2022, 9, 30), "last_day": dt.date(2022, 11, 5)}}, {"grid": {"R9": {"window_days": [2]}}}, {"one_in": 0}, {"variants": []},
+    {"grid": {"R3": {"window_days": [1, 1], "min_new_counterparties": [3]}}}, {"grid": {"R4": {"window_days": [1], "min_amount": [5], "ach_only": [1]}}},
+])
+def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
+    with open(T.os.path.join(T.reference_dir(), "threshold_grid_ibm.yaml")) as handle:
+        said = yaml.safe_load(handle)
+    path = tmp_path / "grid.yaml"
+    path.write_text(yaml.safe_dump({**said, **change}))
+    with pytest.raises(R.RuleError):
+        T.load_plan(str(path))
+
+
+def found(per_day, *cases):
+    return T.Found(per_day * 20, 0, frozenset(), frozenset(cases))
+
+
+def choose(most, good_enough=0.0, low=None):
+    """R2 wide catches the most and costs the most; R3 catches one case that no R2 does. `low`: what each finds in the other data set."""
+    wide, sharp = (R.Rule("R2", v, {}) for v in ("wide", "sharp"))
+    three = R.Rule("R3", "x", {})
+    high = {("R2", "wide"): found(900, "a", "b", "c"), ("R2", "sharp"): found(100, "a", "b"), ("R3", "x"): found(50, "d")}
+    scores = {(name, v): (high if v == H else low or {}).get(name, found(0)) for name in high for v in (H, L)}
+    return T.chosen(plan([wide, sharp, three], (), most, good_enough), scores, {H: 4, L: 4})
+
+
+def test_the_rules_are_chosen_together_for_the_most_cases_under_the_limit():
+    assert choose(1000) == {("R2", "wide"), ("R3", "x")}                # all four cases
+    assert choose(949) == {("R2", "sharp"), ("R3", "x")}                # three, and not the three of `wide` alone, which cost more
+    assert choose(100) == {("R2", "sharp")} and choose(60) == {("R3", "x")} and choose(10) == frozenset()
+
+
+def test_the_limit_is_a_ceiling_and_not_an_aim():
+    assert choose(1000, good_enough=0.15) == {("R2", "sharp"), ("R3", "x")}        # one case of eight less, for 800 alerts a day less
+
+
+def test_each_data_set_counts_as_much_as_the_other():
+    low = {("R2", "sharp"): found(0, "e", "f", "g", "h")}
+    assert choose(949, low=low) == {("R2", "sharp"), ("R3", "x")} and choose(1000, low=low) == {("R2", "sharp"), ("R3", "x")}
+
+
+# id: (day, from, to, amount, payment type, its case; "-" is laundering without a case)
+MOVES = {
+    "h1": (3, "H|a", "H|m", 200, "ACH", "H|1"), "h2": (4, "H|m", "H|b", 190, "ACH", "H|1"),                     # passed on by ACH: laundering
+    "h3": (3, "H|p", "H|m", 900, "CHEQUE", None),                                                              # which a cheque hides from the rule that looks at every type
+    "h4": (5, "H|c", "H|n", 300, "CHEQUE", None), "h5": (6, "H|n", "H|d", 300, "CHEQUE", None),                 # passed on by cheque: ordinary
+    "h6": (7, "H|e", "H|f", 10, "ACH", "-"), "h7": (7, "H|e", "H|g", 10, "ACH", None),                          # two new receivers
+    "l1": (8, "L|a", "L|m", 200, "ACH", "L|1"), "l2": (8, "L|m", "L|b", 200, "ACH", "L|1"),
+    "x1": (25, "H|a", "H|m", 200, "ACH", "H|2"), "x2": (26, "H|m", "H|b", 200, "ACH", "H|2"), "x3": (25, "L|a", "L|m", 200, "ACH", "L|2"), "x4": (25, "L|m", "L|b", 200, "ACH", "L|2"),
+}
+LONG = {"H": H, "L": L}
+
+
+def account(short):
+    variant, name = short.split("|")
+    return f"ibm|{LONG[variant]}|1|{name}"
+
+
+def run_job(spark, mode="try", before=(), the_plan=None, moves=MOVES):
+    def at(n):
+        return dt.date(2022, 8, n)
+
+    def case(short):
+        return None if short in (None, "-") else f"{LONG[short[0]]}|{short[2:]}"
+
+    tx = [(i, at(n), dt.datetime(2022, 8, n, 8 + k % 12), LONG[a[0]], account(a), account(b), "1", "1", Decimal(amount), kind) for k, (i, (n, a, b, amount, kind, _)) in enumerate(moves.items())]
+    pairs = {}
+    for _, (n, a, b, *_) in moves.items():
+        for own, other, way in ((a, b, "OUT"), (b, a, "IN")):
+            key = (account(own), account(other), way)
+            pairs[key] = min(n, pairs.get(key, 99))
+    given = {
+        "transaction": spark.createDataFrame(tx, TRANSACTION), "bank": spark.createDataFrame([(H, "1", "BANK"), (L, "1", "BANK")], BANK),
+        "account_counterparty": spark.createDataFrame([(*key, at(n)) for key, n in pairs.items()], SEEN),
+        "txn_label": spark.createDataFrame([(i, at(n), c is not None, case(c)) for i, (n, *_, c) in moves.items()], "txn_id string, business_date date, is_sar boolean, pattern_id string"),
+        "account_label_daily": spark.createDataFrame([(account(x), at(n), True) for n, a, b, _, _, c in moves.values() if c for x in (a, b)], "account_key string, business_date date, is_sar_day boolean"),
+        "threshold_experiment": spark.createDataFrame(list(before), "experiment_id string, split string, rule_id string, param_set_id string, is_in_use boolean, is_suggested boolean"),
+    }
+    names, written, recorded = J.tables(), {}, []
+    given = {names[name]: frame for name, frame in given.items()}
+    code = J.run(spark, mode, "run-1", read=given.__getitem__, write=lambda df, table, _: written.__setitem__(table, df.collect()), record=recorded.append, plan=the_plan or plan())
+    [rows] = written.values() if written else [()]
+    return code, {(r["variant"], r["rule_id"], r["param_set_id"]): r for r in rows}, recorded
+
+
+@pytest.fixture(scope="module")
+def tried(spark):
+    return run_job(spark)
+
+
+def test_every_set_is_measured_for_each_data_set_before_the_holdout(tried):
+    code, rows, recorded = tried
+    assert code == 0 and len(rows) == 2 * (3 + 2) and all(row[-2] is True for one in recorded for row in one)
+    assert {(r["split"], r["eval_end"]) for r in rows.values()} == {(DEV, PERIODS[DEV].last)}
+    counts = {name: (r["n_alerts"], r["tp"], r["n_sar_txns_found"], r["n_sar_txns"], r["n_cases_found"], r["n_cases"]) for name, r in rows.items()}
+    assert counts == {
+        (H, "R2", "ach"): (1, 1, 2, 3, 1, 1), (H, "R2", "any"): (1, 0, 0, 3, 0, 1), (H, "R3", "two"): (1, 1, 1, 3, 0, 1), (H, T.ALL, T.IN_USE): (1, 0, 0, 3, 0, 1), (H, T.ALL, T.SUGGESTED): (1, 1, 2, 3, 1, 1),
+        (L, "R2", "ach"): (1, 1, 2, 2, 1, 1), (L, "R2", "any"): (1, 1, 2, 2, 1, 1), (L, "R3", "two"): (0, 0, 0, 2, 0, 1), (L, T.ALL, T.IN_USE): (1, 1, 2, 2, 1, 1), (L, T.ALL, T.SUGGESTED): (1, 1, 2, 2, 1, 1)}
+    assert {name[1:] for name, r in rows.items() if r["is_suggested"]} == {("R2", "ach"), (T.ALL, T.SUGGESTED)}
+
+
+def test_no_id_of_an_account_a_transaction_or_a_case_is_written(tried):
+    text = " ".join(str(value) for r in tried[1].values() for value in r)
+    assert "ibm|" not in text and not any(i in text.split() for i in MOVES) and f"{H}|" not in text
+
+
+def test_accounts_that_do_not_launder_are_sampled_and_stand_for_the_rest(spark):
+    """Two hundred ordinary accounts pass money on. One in four is tried, and counts four times; the laundering one counts once."""
+    moves = {"h1": MOVES["h1"], "h2": MOVES["h2"], "l1": MOVES["l1"], "l2": MOVES["l2"]}
+    for n in range(200):
+        moves |= {f"i{n}": (5, f"H|s{n}", f"H|w{n}", 500, "ACH", None), f"o{n}": (6, f"H|w{n}", f"H|t{n}", 500, "ACH", None)}
+    code, rows, _ = run_job(spark, the_plan=plan([ACH2], [("R2", "ach")], one_in=4), moves=moves)
+    r = rows[H, "R2", "ach"]
+    assert code == 0 and r["tp"] == 1 and (r["n_alerts"] - 1) % 4 == 0 and 120 < r["n_alerts"] < 280
+
+
+def before(tried):
+    return [(r["experiment_id"], r["split"], r["rule_id"], r["param_set_id"], r["is_in_use"], r["is_suggested"]) for r in tried[1].values()]
+
+
+def test_the_holdout_is_measured_once_for_what_was_suggested(spark, tried):
+    code, rows, _ = run_job(spark, "confirm", before(tried))
+    assert code == 0 and {name[1:] for name in rows} == {("R2", "ach"), ("R2", "any"), (T.ALL, T.IN_USE), (T.ALL, T.SUGGESTED)}
+    assert {(r["split"], r["n_cases"]) for r in rows.values()} == {(HOLDOUT, 1)} and rows[H, T.ALL, T.SUGGESTED]["n_cases_found"] == 1
+    assert run_job(spark, "confirm", [*before(tried), ("another", HOLDOUT, "R2", "any", True, False)]) == (1, {}, [])
+    assert run_job(spark, "try", [*before(tried), ("exp1", HOLDOUT, "R2", "any", True, False)]) == (1, {}, [])
+
+
+def test_there_is_nothing_to_confirm_before_the_sets_were_tried_or_when_another_version_runs(spark, tried):
+    assert run_job(spark, "confirm") == (1, {}, [])
+    assert run_job(spark, "confirm", before(tried), plan(in_use=[("R3", "two")])) == (1, {}, [])
+
+
+def test_a_period_without_laundering_says_nothing(spark):
+    assert run_job(spark, moves={k: v for k, v in MOVES.items() if not k.startswith("l")}) == (1, {}, [])

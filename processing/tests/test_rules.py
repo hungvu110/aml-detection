@@ -290,3 +290,22 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change, says):
     path.write_text(yaml.safe_dump({"rules": [ENTRY, dict(ENTRY)] if change is None else [{**ENTRY, **change}]}))
     with pytest.raises(R.RuleError, match=says):
         R.load_rules("AMLGENTEX", str(path))
+
+
+def test_only_ach_hides_what_cheques_do(spark):
+    """A cheque of 5 000 comes in and stays. By every type too little leaves; by ACH alone the money goes straight through."""
+    tx = [("t1", 5, "x", "a", 1000, 8, "ACH"), ("t2", 5, "y", "a", 5000, 9, "CHEQUE"), ("t3", 6, "a", "b", 950, 8, "ACH")]
+    assert raised(spark, [R2], tx) == {}
+    [alert] = raised(spark, [R.Rule("R2", "2", {**R2.params, "ach_only": 1}, "flow")], tx).values()
+    assert alert["txn_ids"] == ["t1", "t3"] and alert["threshold"]["ach_only"] == 1.0
+
+
+def test_only_new_counterparties_by_ach(spark):
+    """`r1` was met before, `r2` is paid by cheque on its first day, and `r3`, `r4` and `r5` are new and paid by ACH."""
+    tx = [("t0", 4, "a", "r1", 10, 8, "CHEQUE")] + [(f"t{n}", 5, "a", f"r{n}", 10, 8, "CHEQUE" if n == 2 else "ACH") for n in range(1, 6)]
+    seen = [("a", "r1", "OUT", 4)] + [("a", f"r{n}", "OUT", 5) for n in range(2, 6)]
+    def rule(least):
+        return R.Rule("R3", "2", {"window_days": 1, "min_new_counterparties": least, "ach_only": 1})
+    assert raised(spark, [rule(4)], tx, seen) == {}
+    [alert] = raised(spark, [rule(3)], tx, seen).values()
+    assert alert["txn_ids"] == ["t3", "t4", "t5"] and alert["observed_value"]["n_new_out"] == 3.0

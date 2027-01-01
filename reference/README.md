@@ -46,3 +46,7 @@ the way the real ones did. Changing a rate changes `amount_base` of silver, so a
 
 The threshold test of UC6: which sets of parameters are tried for the rules above, on which days, and how one is chosen. The job `try_thresholds` reads it. Change it
 only before the results are read; a changed file is another experiment.
+
+## threshold_grid_ibm.yaml
+
+The same for the rules on IBM, read by `try_thresholds_ibm`: the sets, the days, the limit of alerts a day, and the part of the accounts that is tried. How the sets are chosen is written in the file.

@@ -22,7 +22,7 @@ LABEL_BRONZE = ("alert_models", "normal_models", "patterns")      # doc 06 s2.3:
 NOT_MADE_FROM_TABLES = {"aml_analysis.dq.dq_result",              # the gate of every job writes it
                         "aml_shared.reference.watchlist_entity"}  # from a file of landing
 
-THROUGH_THE_DRIVER = {"aml_amlgentex.gold.threshold_experiment"}
+THROUGH_THE_DRIVER = {"aml_amlgentex.gold.threshold_experiment", "aml_ibm.gold.threshold_experiment"}
 
 # (table without its catalog, column) -> ({sealed source: the ways it may be used}, why that tells nothing). Another source, or another way, fails.
 # A new line here is a decision: say why.

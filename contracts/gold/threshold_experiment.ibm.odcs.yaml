@@ -1,0 +1,225 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold.threshold_experiment
+name: gold_threshold_experiment
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_mlro
+    role: owner
+  - username: svc-eval
+    role: producer
+description:
+  purpose: 'UC6: other thresholds for the rules, and what each would have been worth. The evidence of a pull request that changes a threshold. Totals only. GRAIN: in one data set of IBM, one set of parameters of one rule in one part of one experiment'
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: output
+- property: classification
+  value: C6
+# No partition: some sixty rows for each experiment.
+- property: tableProperties
+  value:
+    delta.autoOptimize.autoCompact: "true"
+    delta.logRetentionDuration: "interval 7 days"
+schema:
+- name: threshold_experiment
+  physicalName: threshold_experiment
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The data set of IBM: HI-Large, LI-Large or HI-Small. They are never added up: each has its own share of laundering'
+    primaryKey: true
+    primaryKeyPosition: 1
+    quality:
+    - id: variant_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - HI-Large
+        - LI-Large
+        - HI-Small
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: experiment_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Made from the file reference/threshold_grid_ibm.yaml: another file is another experiment'
+    primaryKey: true
+    primaryKeyPosition: 2
+  - name: split
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'DEV (the days the thresholds are chosen on) or HOLDOUT (the last 5 weeks, measured once)'
+    primaryKey: true
+    primaryKeyPosition: 3
+    quality:
+    - id: split_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - DEV
+        - HOLDOUT
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: rule_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The rule of UC3 under test, or ALL for the rules together'
+    primaryKey: true
+    primaryKeyPosition: 4
+  - name: param_set_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The set of parameters, written out; for ALL, in use or suggested'
+    primaryKey: true
+    primaryKeyPosition: 5
+  - name: params
+    logicalType: object
+    physicalType: map<string,double>
+    required: true
+    description: 'The set of parameters, by name'
+  - name: eval_start
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'First day of the test'
+  - name: eval_end
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'Last day of the test'
+  - name: is_in_use
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: 'The parameters of the version that runs now'
+  - name: is_suggested
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: 'Chosen on DEV by the rule written in the file: together the most cases under the limit of alerts a day'
+  - name: n_alerts
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Alerts of the period. An estimate: every account that launders is counted, and of the others a part, which stands for the rest'
+  - name: alerts_per_day
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_alerts over the days of the period'
+  - name: tp
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Alerts with at least one laundering transaction'
+  - name: precision
+    logicalType: number
+    physicalType: double
+    required: false
+    description: 'tp over n_alerts; NULL without an alert'
+  - name: n_sar_txns_found
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Laundering transactions of the period that the alerts point at'
+  - name: n_sar_txns
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'All the laundering transactions of the period'
+  - name: recall
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_sar_txns_found over n_sar_txns'
+  - name: n_cases_found
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'How many of those cases an alert points at, by one transaction or more'
+  - name: n_cases
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Laundering cases with a transaction in the period'
+  - name: case_recall
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'n_cases_found over n_cases'
+  - name: n_cases_only_it
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'Cases that no other rule in use catches; 0 for ALL'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'IBM'
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Id of the Airflow run that wrote this row'
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: 'When the row was written'
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'Version of the table definition in code'
+  quality:
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE n_alerts < 0 OR tp < 0 OR n_cases_only_it < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: found_not_more_than_there_is
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE tp > n_alerts OR n_sar_txns_found > n_sar_txns OR n_cases_found > n_cases OR n_cases_only_it > n_cases_found
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: shares_between_0_and_1
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE precision < 0 OR precision > 1 OR recall < 0 OR recall > 1 OR case_recall < 0 OR case_recall > 1
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error

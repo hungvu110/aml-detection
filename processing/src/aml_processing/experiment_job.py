@@ -3,6 +3,8 @@
     try_thresholds.py try <source> --run-id <id>          every set of reference/threshold_grid.yaml, on the days before the holdout
     try_thresholds.py confirm <source> --run-id <id>      the version in use and the suggested set of each rule, on the holdout; once
 
+IBM has a test of its own, tuning_job.py: this file is AMLGentex, and only the command is the same for both.
+
 Writes no alert. It runs as svc-eval, which reads silver and the labels and writes only totals (class C6), so nothing can come back to the detection but a
 threshold that a person has approved. `try` reads no label of the holdout. The results of the gate are in the log of the job.
 """
@@ -28,8 +30,8 @@ RESULT = ("experiment_id string, split string, rule_id string, param_set_id stri
 
 
 def tables(source: str) -> dict[str, str]:
-    if source != S.AMLGENTEX:      # IBM comes with its rules
-        raise SystemExit(f"there is no threshold to try for the source {source!r} yet")
+    if source != S.AMLGENTEX:
+        raise SystemExit(f"the source {source!r} is not tried here")
     return {"transaction": f"aml_{source}.silver.transaction", "account_edge_daily": f"aml_{source}.silver.account_edge_daily",
             "account_counterparty": f"aml_{source}.features.account_counterparty", "txn_label": f"aml_labels.{source}.txn_label",
             "laundering_pattern": f"aml_labels.{source}.laundering_pattern", "threshold_experiment": f"aml_{source}.gold.threshold_experiment"}
@@ -131,12 +133,15 @@ def _say(log: Log, rows: list[dict]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=["try", "confirm"])
-    parser.add_argument("source", choices=[S.AMLGENTEX])
+    parser.add_argument("source", choices=[S.AMLGENTEX, S.IBM])
     parser.add_argument("--run-id", required=True)
     args = parser.parse_args(argv)
     spark = SparkSession.builder.getOrCreate()
     log = Log(spark, name="aml.processing")
     try:
+        if args.source == S.IBM:
+            from aml_processing import tuning_job      # which imports this file
+            return tuning_job.run(spark, args.mode, args.run_id, log=log)
         return run(spark, args.mode, args.source, args.run_id, log=log)
     except Exception as error:  # the traceback follows from Python; this line is the one to grep
         log.section("result: failed")
