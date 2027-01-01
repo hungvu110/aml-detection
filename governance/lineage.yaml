@@ -57,6 +57,10 @@ jobs:
     - aml_<source>.silver.account_edge_daily
     - aml_<source>.features.account_counterparty
     aml_<source>.features.account_counterparty: [aml_<source>.silver.account_edge_daily]
+- dag: features_ach_ibm
+  sources: [ibm]
+  tables:
+    aml_<source>.features.ach_transfer_daily: [aml_<source>.silver.transaction, aml_<source>.features.account_counterparty]
 - dag: detect_rules_<source>
   sources: [amlgentex]
   tables:
