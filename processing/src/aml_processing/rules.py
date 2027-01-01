@@ -159,8 +159,8 @@ def _of_high_risk(hits: DataFrame, risk: DataFrame) -> DataFrame:
 
 
 def _once(found: DataFrame) -> DataFrame:
-    """Without the alerts of R5 where the rule itself, in use, raised one on the same account and day. On the alerts together, for a second run of the rule inside
-    the plan of R5 made Spark run out of memory while planning, as in UC4."""
+    """Without the alerts of R5 where the rule itself, in use, raised one on the same account and day. On the alerts together: running the rule
+    a second time inside R5 would make the one plan that holds all the rules much larger."""
     in_use = F.collect_set(F.when(~F.col("is_shadow"), F.col("rule_id"))).over(Window.partitionBy(*DAY_KEY))
     base = F.create_map(*[F.lit(part) for pair in HIGH_RISK.items() for part in pair])[F.col("rule_id")]
     return found.withColumn("_in_use", in_use).where(base.isNull() | ~F.array_contains("_in_use", base)).drop("_in_use")

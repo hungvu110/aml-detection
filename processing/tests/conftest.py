@@ -24,6 +24,10 @@ def spark(tmp_path_factory):
                .config("spark.databricks.delta.snapshotPartitions", "1")
                .config("spark.sql.sources.parallelPartitionDiscovery.parallelism", "1")
                .config("spark.ui.showConsoleProgress", "false")
+               # All tests share one session and its 1 GB. Spark keeps the plans of the last 1000 queries for its web page, also when the page is off: after
+               # 200 tests the heap was full, and a test with a large plan never ended (1 Jan 2027).
+               .config("spark.sql.ui.retainedExecutions", "5").config("spark.ui.retainedJobs", "5").config("spark.ui.retainedStages", "5")
+               .config("spark.ui.retainedTasks", "100")
                .config("spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("warehouse")))
                .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
                .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"))
