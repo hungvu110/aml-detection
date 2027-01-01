@@ -53,7 +53,7 @@ def evidence(alerts: DataFrame, labels: DataFrame) -> DataFrame:
 
 
 def with_variant(df: DataFrame) -> DataFrame:
-    """The data set of IBM that an account is of: the second part of `IBM|<variant>|<bank>|<id>`."""
+    """The data set of IBM that an account is of: the second part of `ibm|<variant>|<bank>|<id>`."""
     return df.withColumn("variant", F.split("account_key", r"\|")[1])
 
 
@@ -74,8 +74,14 @@ def labels_by_variant(transactions: DataFrame, labels: DataFrame) -> DataFrame:
 
 
 def of_variant(df: DataFrame, variant: str, key: str) -> DataFrame:
-    """The rows of one data set of IBM, by the part of the key that names it: `IBM|<variant>|...` of an account, `<variant>|...` of a case."""
-    return df.where(F.col(key).startswith(f"IBM|{variant}|" if key == "account_key" else f"{variant}|"))
+    """The rows of one data set of IBM, by the part of the key that names it: `ibm|<variant>|...` of an account, `<variant>|...` of a case."""
+    return df.where(F.split(key, r"\|")[1 if key == "account_key" else 0] == variant)
+
+
+def alerts_measured(performance: DataFrame, first: date, last: date) -> int:
+    """How many alerts the numbers of the whole range stand for. It must be all of them: one that no row counts would be left out without a word."""
+    one = performance.where((F.col("level") == "ALERT") & (F.col("rule_id") != ALL) & (F.col("period_start") == F.lit(first)) & (F.col("period_end") == F.lit(last)))
+    return one.agg(F.coalesce(F.sum("n_alerts"), F.lit(0))).first()[0]
 
 
 def days_without_accounts(labels: DataFrame, bad_days: DataFrame, key: tuple[str, ...] = ("business_date",)) -> int:
