@@ -309,3 +309,17 @@ def test_only_new_counterparties_by_ach(spark):
     assert raised(spark, [rule(4)], tx, seen) == {}
     [alert] = raised(spark, [rule(3)], tx, seen).values()
     assert alert["txn_ids"] == ["t3", "t4", "t5"] and alert["observed_value"]["n_new_out"] == 3.0
+
+
+def test_what_moves_between_old_acquaintances_can_be_left_out(spark):
+    """`boss` pays `a` every month, and `a` pays its rent to `house`: both were met long ago. What `x` sends and `y` gets is between new ones."""
+    rule = R.Rule("R2", "2", {**R2.params, "new_pairs_only": 1}, "flow")
+    old = [("t1", 20, "boss", "a", 2000), ("t2", 21, "a", "house", 1900)]
+    seen = [("a", "boss", "IN", 2), ("a", "house", "OUT", 3), ("boss", "a", "OUT", 2), ("house", "a", "IN", 3)]
+    assert raised(spark, [R2], old, seen) and raised(spark, [rule], old, seen) == {}
+    new = [*old, ("t3", 20, "x", "a", 1000), ("t4", 21, "a", "y", 950)]
+    seen += [("a", "x", "IN", 20), ("a", "y", "OUT", 21), ("x", "a", "OUT", 20), ("y", "a", "IN", 21)]
+    found = raised(spark, [rule], new, seen)
+    assert found["R2", "a", 21]["txn_ids"] == ["t3", "t4"]
+    # who was paid by `a` before is no new payer: the two directions are one acquaintance
+    assert raised(spark, [rule], new, [*seen, ("a", "x", "OUT", 1)]) == {}

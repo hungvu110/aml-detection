@@ -55,8 +55,8 @@ def load_plan(path: str | None = None, rules_path: str | None = None) -> Plan:
     if said["source"] != "IBM" or not said["variants"] or said["one_in"] != int(said["one_in"]) or said["one_in"] < 1 or said["max_alerts_per_day"] <= 0 or not 0 <= said["good_enough"] < 1:
         raise R.RuleError("source, variants, one_in, max_alerts_per_day or good_enough is not understood")
     sets = []
-    for rule_id, values in said["grid"].items():
-        for combination in itertools.product(*values.values()):
+    for rule_id, grids in said["grid"].items():          # a grid, or a list of them
+        for values, combination in ((g, c) for g in (grids if isinstance(grids, list) else [grids]) for c in itertools.product(*g.values())):
             params = dict(zip(values, combination))
             R.check_params(f"{rule_id} {params}", rule_id, params, R.RULES, R.OPTIONAL)
             sets.append(R.Rule(rule_id, set_id(params), params))

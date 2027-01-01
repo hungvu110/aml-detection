@@ -41,6 +41,11 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
         T.load_plan(str(path))
 
 
+def test_a_rule_can_have_several_grids():
+    sets = {s.version for s in REPOSITORY.sets if s.rule_id == "R2"}
+    assert any("new_pairs_only" in v for v in sets) and any("ach_only" in v and "new_pairs_only" not in v for v in sets)
+
+
 def found(per_day, *cases):
     return T.Found(per_day * 20, 0, frozenset(), frozenset(cases))
 
