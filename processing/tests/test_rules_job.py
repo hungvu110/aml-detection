@@ -129,14 +129,16 @@ def test_a_day_of_ibm_has_its_own_rules_and_asks_for_no_risk_tier(spark):
     assert not [name for name in asked if name.startswith("aml_labels.") or name.endswith("account_ext")]
 
 
-def test_of_the_days_far_back_only_ach_is_read(spark):
-    """The rule for ACH looks back 34 days, and R4 none: a cheque of January is read by nobody, and a cheque of the day itself is."""
-    names = J.tables("ibm")
-    given = ibm_tables(spark)
-    cheques = transfers(spark, [("c1", dt.date(2025, 1, 5), "a", "b", Decimal(1)), ("c2", FEB, "b", "coin", Decimal(7000000))], "CHEQUE")
-    _, written, _, _ = run_job(spark, "2025-02-01", {**given, names["transaction"]: given[names["transaction"]].unionByName(cheques)}, "ibm")
-    found = {(a["rule_id"], a["account_key"]): a["txn_ids"] for a in written["aml_ibm.gold.alert_raw"]}
-    assert found == {("R2", "a"): ["t1", "t2"], ("R2", "b"): ["t2", "t3"], ("R4", "b"): ["c2", "t3"]}
+def test_of_the_days_far_back_only_ach_is_read(spark, monkeypatch):
+    """The rules for ACH look back 34 days, and R1, which looks at cash, one. So the cash of yesterday is read, and a cheque of 5 January is not."""
+    names, given, seen = J.tables("ibm"), ibm_tables(spark), []
+    cash = transfers(spark, [("m1", JAN, "x", "b", Decimal(9000)), ("m2", JAN, "coin", "b", Decimal(9000)), ("m3", FEB, "x", "b", Decimal(9000))], "CASH")
+    cheque = transfers(spark, [("far", dt.date(2025, 1, 5), "a", "b", Decimal(1)), ("near", JAN, "a", "b", Decimal(1)), ("before", dt.date(2025, 1, 30), "a", "b", Decimal(1))], "CHEQUE")
+    real = J.R.alerts
+    monkeypatch.setattr(J.R, "alerts", lambda transaction, *args: seen.extend(r["txn_id"] for r in transaction.collect()) or real(transaction, *args))
+    _, written, _, _ = run_job(spark, "2025-02-01", {**given, names["transaction"]: given[names["transaction"]].unionByName(cash).unionByName(cheque)}, "ibm")
+    assert set(seen) == {"t1", "t2", "t3", "m1", "m2", "m3", "near"}
+    assert {(a["rule_id"], a["account_key"]): a["txn_ids"] for a in written["aml_ibm.gold.alert_raw"]}["R1", "b"] == ["m1", "m2", "m3"]
 
 
 @pytest.mark.parametrize("source", ["amlgentex", "ibm"])

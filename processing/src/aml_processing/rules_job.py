@@ -88,8 +88,10 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     log.section("1/6 job")
     log.info("the rules started", source=source, first_day=first, last_day=last, run_id=run_id, rules=",".join(f"{r.rule_id}v{r.version}" for r in rules))
     log.section("2/6 read silver and the first-seen pairs")
-    transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))
-                                                       & ((F.col("business_date") >= F.lit(near)) | (F.col("payment_type") == R.ACH))).select(*COLUMNS).persist()
+    in_reach = F.col("business_date").between(F.lit(start), F.lit(last))
+    if near > start:
+        in_reach &= (F.col("business_date") >= F.lit(near)) | (F.col("payment_type") == R.ACH)
+    transaction = read(names["transaction"]).where(in_reach).select(*COLUMNS).persist()
     try:
         source_rows = transaction.where(F.col("business_date") >= F.lit(first)).count()       # not the days before it, or a period that is not loaded would pass
         log.info("silver transactions of the period", first_day=first, rows=source_rows, windows_reach_back_to=start)

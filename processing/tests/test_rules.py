@@ -297,6 +297,9 @@ def test_a_retired_version_does_not_run_and_is_still_checked(tmp_path):
     old = {**ENTRY, "version": "0", "status": "RETIRED"}
     path.write_text(yaml.safe_dump({"rules": [ENTRY, old]}))
     assert [r.version for r in R.load_rules("AMLGENTEX", str(path))] == ["1"]
+    path.write_text(yaml.safe_dump({"rules": [{**old, "version": "1"}, ENTRY]}))
+    with pytest.raises(R.RuleError, match="there twice"):
+        R.load_rules("AMLGENTEX", str(path))
     path.write_text(yaml.safe_dump({"rules": [ENTRY, {**old, "params": {"window_days": 1}}]}))
     with pytest.raises(R.RuleError, match="its parameters must be"):
         R.load_rules("AMLGENTEX", str(path))
