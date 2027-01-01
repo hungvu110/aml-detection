@@ -2,7 +2,8 @@
 #
 # The owner wants recall before precision (1 Jan 2027): as many laundering CASES as possible under a limit of alerts a day. So the rules are chosen together, one
 # set of each rule or none, and not one rule after the other:
-#   1. only what stays under `max_alerts_per_day`, for the data sets below together;
+#   1. only what stays under `max_alerts_per_day`, on the whole period and on its last 30 days, for the data sets below together. The owner lets it rise to `hard_alerts_per_day` when each case more than the
+#      best under the first limit costs at most `alerts_per_extra_case` alerts;
 #   2. of that, the highest share of cases caught, the mean of the data sets, so that the one with fewer cases counts as much as the other;
 #   3. who is less than `good_enough` below the best counts as equal, and then the fewest alerts win: the limit is a ceiling, and not an aim.
 #
@@ -20,6 +21,8 @@ variants: [HI-Large, LI-Large]          # HI-Small lasts ten days, and has 1 in 
 dev: { first_day: 2022-08-01, last_day: 2022-09-30 }
 holdout: { first_day: 2022-10-01, last_day: 2022-11-05 }
 max_alerts_per_day: 1200
+hard_alerts_per_day: 1500
+alerts_per_extra_case: 50
 good_enough: 0.01
 one_in: 10
 # The first round (experiment of pull request 158, stopped after 26 sets of R2 when the disk ran low; HI-Large and LI-Large, share of the cases caught, alerts a day):
@@ -27,27 +30,37 @@ one_in: 10
 #   3 000 USD, 0.8 to 1.1,  14 days   61 and 41           1 279
 #   3 000 USD, 0.9 to 1.25,  7 days   51 and 33           1 107     the best of them under the limit
 #   30 000 USD, any                   at most 26 and 3              laundering moves smaller sums
-# So this round looks around the best, and asks one thing more: does it help to count only what is moved with a counterparty met in the same days? Rent and wages
-# come from and go to the same accounts again and again.
+# The second round (pull request 159, 35 sets), with what was in use at the time: 4.6 and 3.3 percent of the cases for 840 alerts a day.
+#   R2 from  5 000 USD, 0.8 to 1.25, 21 days   67 and 46 percent   1 124     and 63 and 42 with 14 days: longer is still better
+#   R2 from 10 000 USD, 0.8 to 1.25, 21 days   60 and 38             673
+#   R2 from  3 000 USD, 0.8 to 1.5,  21 days   57 and 41           1 091     new counterparties only: more of the alerts are right, and fewer cases are caught
+#   R3, 4 new receivers in 3 days               7 and  6              28     78 and 33 percent of its alerts are right
+#   R3, 2 new receivers in 7 days              60 and 53          12 983
+# So this round makes the window of R2 longer still, and has the other amounts between the best two. The limit now looks at the last 30 days too, when the windows
+# are full: on the first days of August there is little to look back at.
 #
 # Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out. Not R4: it needs the
 # banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
 grid:
   R2:                                   # money in then straight out
-    - window_days: [14, 21]
-      min_amount_in: [5000, 10000]
+    - window_days: [21, 28, 35]
+      min_amount_in: [5000, 7000, 10000]
       min_out_share: [0.8]
-      max_out_share: [1.1, 1.25]
+      max_out_share: [1.25]
       ach_only: [1]
-    - window_days: [7, 14, 21]
-      min_amount_in: [1000, 3000, 10000]
-      min_out_share: [0.8]
+    - window_days: [28]
+      min_amount_in: [10000]
+      min_out_share: [0.7]
       max_out_share: [1.25, 1.5]
       ach_only: [1]
-      new_pairs_only: [1]
   R3:                                   # many new counterparties
-    window_days: [3, 7]
-    min_new_counterparties: [2, 3, 4]
-    min_new_senders: [1000]             # in practice never: to be paid by many is the ordinary day of a shop, and it caught few cases for many alerts
-    warm_up_days: [2]
-    ach_only: [1]
+    - window_days: [3]
+      min_new_counterparties: [3, 4]
+      min_new_senders: [1000]           # in practice never: to be paid by many is the ordinary day of a shop, and it caught few cases for many alerts
+      warm_up_days: [2]
+      ach_only: [1]
+    - window_days: [7]
+      min_new_counterparties: [4]
+      min_new_senders: [1000]
+      warm_up_days: [2]
+      ach_only: [1]

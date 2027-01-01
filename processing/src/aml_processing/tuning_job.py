@@ -88,7 +88,7 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
             for variant, found in T.score(alerts, bad, laundering, plan, period).items():
                 scores[(rule.rule_id, rule.version), variant] = found
                 if split == DEV:         # of the holdout nothing is said before it is written
-                    log.info("set tried", variant=variant, rule=rule.rule_id, params=rule.version, alerts_per_day=f"{found.n_alerts / period.days:.0f}", right=found.tp,
+                    log.info("set tried", variant=variant, rule=rule.rule_id, params=rule.version, alerts_per_day=f"{found.n_alerts / period.days:.0f}", right=found.tp, late_per_day=f"{found.n_late / min(T.LATE_DAYS, period.days):.0f}",
                              precision=f"{found.tp / found.n_alerts:.3f}" if found.n_alerts else "-", cases=len(found.cases), seconds=f"{time.monotonic() - began:.0f}")
             # Spark removes the files of a shuffle when nobody holds it any more, and Python still does: on 1 Jan 2027, 26 sets left 33 GB behind
             alerts = None
