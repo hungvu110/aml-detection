@@ -46,14 +46,23 @@ def evidence(alerts: DataFrame, labels: DataFrame) -> DataFrame:
     """One row for each transaction of each alert, with its label. is_sar is NULL when the transaction has none: see `without_label`."""
     known = labels.select("txn_id", F.col("business_date").alias("txn_date"), "is_sar", "pattern_id")
     one = alerts.select("alert_id", *RULE, "is_shadow", "account_key", "business_date", F.explode("txn_ids").alias("txn_id"))
-    wanted = known.join(F.broadcast(one.select("txn_id").distinct()), "txn_id", "left_semi")      # IBM has hundreds of millions of labels: do not shuffle them all
+    # IBM has hundreds of millions of labels: do not shuffle them all. A number takes a tenth of the memory of the id; two ids with one number do no harm, the last join looks at the id
+    numbers = one.select(F.xxhash64("txn_id").alias("_number")).distinct()
+    wanted = known.withColumn("_number", F.xxhash64("txn_id")).join(F.broadcast(numbers), "_number", "left_semi").drop("_number")
     return one.join(wanted, "txn_id", "left")
 
 
-def days_without_alerts(alerts: DataFrame, transactions: DataFrame) -> list[date]:
-    """Days with a transaction and no alert. Where the rules run day by day and raise hundreds of alerts a day, such a day was not run."""
-    days = transactions.select("business_date").distinct().join(alerts.select("business_date").distinct(), "business_date", "left_anti")
-    return sorted(r["business_date"] for r in days.collect())
+def with_variant(df: DataFrame) -> DataFrame:
+    """The data set of IBM that an account is of: the second part of `IBM|<variant>|<bank>|<id>`."""
+    return df.withColumn("variant", F.split("account_key", r"\|")[1])
+
+
+def days_without_alerts(alerts: DataFrame, labels: DataFrame, busy: int) -> list[tuple[str, date]]:
+    """(variant, day) of the days of IBM with `busy` transactions or more and no alert: the rules did not run on them. `labels` is that of `labels_by_variant`.
+    A day with fewer may be silent: the last days of a data set hold only the few transactions that finish what began."""
+    days = labels.groupBy("variant", "business_date").count().where(F.col("count") >= busy)
+    silent = days.join(with_variant(alerts).select("variant", "business_date").distinct(), ["variant", "business_date"], "left_anti")
+    return sorted((r["variant"], r["business_date"]) for r in silent.collect())
 
 
 def labels_by_variant(transactions: DataFrame, labels: DataFrame) -> DataFrame:
@@ -69,9 +78,9 @@ def of_variant(df: DataFrame, variant: str, key: str) -> DataFrame:
     return df.where(F.col(key).startswith(f"IBM|{variant}|" if key == "account_key" else f"{variant}|"))
 
 
-def days_without_accounts(labels: DataFrame, bad_days: DataFrame) -> int:
-    """Days with laundering for which account_label_daily has nobody: that day was not built."""
-    return labels.where("is_sar").select("business_date").distinct().join(bad_days.where("is_sar_day"), "business_date", "left_anti").count()
+def days_without_accounts(labels: DataFrame, bad_days: DataFrame, key: tuple[str, ...] = ("business_date",)) -> int:
+    """Days with laundering for which account_label_daily has nobody: that day was not built. `key` has the data set too where there are several."""
+    return labels.where("is_sar").select(*key).distinct().join(bad_days.where("is_sar_day").select(*key).distinct(), [*key], "left_anti").count()
 
 
 def without_label(found: DataFrame) -> int:

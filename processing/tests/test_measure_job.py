@@ -6,7 +6,7 @@ from pyspark.sql import functions as F
 
 from aml_processing import measure as M, measure_job as J
 
-from test_measure import BOTH, HITS, TRUTH, TXNS, day, frames
+from test_measure import BOTH, FEB, HITS, JAN, TRUTH, TXNS, day, frames
 
 S0 = dt.date(2026, 12, 10)
 SCREENED = dt.date(2025, 1, 1)
@@ -108,7 +108,7 @@ def test_a_screening_that_cannot_be_compared_is_not_written(spark, change):
 
 
 # IBM. HI-Large is what AMLGentex is above, so its numbers must be the same. LI-Large has one transaction and one alert of R4 on each of the same days, the
-# first two laundering, so that no day is without an alert.
+# first two laundering. HI-Large gets an alert of R9 on trial on the days without one: a version on trial changes nothing for the others.
 DAYS = sorted({n for n, _ in TXNS.values()})
 
 
@@ -121,6 +121,7 @@ def ibm_frames(spark):
     key = "IBM|HI-Large|"
     low = [(f"b{n}", "R4", "1", "IBM|LI-Large|m", day(n), [f"t{n}"], False) for n in DAYS]
     low_labels = [(f"t{n}", day(n), i < 2, "LI-Large|c1" if i < 2 else None) for i, n in enumerate(DAYS)]
+    alerts = alerts.unionByName(spark.createDataFrame([(f"q{n}", "R9", "1", "x", day(n), ["n1"], True) for n in (5, 20, 34)], alerts.schema))
     given = {
         "alert_raw": keyed(alerts, "account_key", key).unionByName(spark.createDataFrame(low, alerts.schema)),
         "txn_label": keyed(labels, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame(low_labels, labels.schema)),
@@ -130,6 +131,11 @@ def ibm_frames(spark):
     }
     of = F.when(F.col("txn_id").startswith("t"), "LI-Large").otherwise("HI-Large")
     return {**given, "transaction": given["txn_label"].select("txn_id", "business_date", of.alias("source_partition"))}
+
+
+@pytest.fixture(autouse=True)
+def every_day_is_busy(monkeypatch):
+    monkeypatch.setattr(J, "BUSY_DAY", 1)
 
 
 def ibm_rules(spark, change=None, first=BOTH[0], last=BOTH[1]):
@@ -153,7 +159,7 @@ def test_each_data_set_of_ibm_is_measured_alone_and_by_the_same_rules_as_amlgent
     for name in J.RULE_TABLES["ibm"]:
         rows = written[f"aml_ibm.gold.{name}"]
         assert {r["variant"] for r in rows} == {"HI-Large", "LI-Large"} and {r["source_system"] for r in rows} == {"IBM"}
-        assert totals(rows, "HI-Large") == totals(expected[f"aml_amlgentex.gold.{name}"])
+        assert totals([r for r in rows if "rule_id" not in r or r["rule_id"] != "R9"], "HI-Large") == totals(expected[f"aml_amlgentex.gold.{name}"])
 
 
 def test_the_other_data_set_has_its_own_numbers(spark):
@@ -167,11 +173,37 @@ def test_the_other_data_set_has_its_own_numbers(spark):
     assert (cases["n_true"], cases["n_detected"], cases["detected_by"]) == (1, 1, {"R4": 1})
 
 
+def not_low(given, name, column, days="true"):
+    """The table without the rows of LI-Large on those days."""
+    return {name: given[name].where(f"NOT ({column} AND {days})")}
+
+
+OF_LOW, FEBRUARY = "account_key LIKE 'IBM|LI-Large|%'", "business_date >= '2025-02-01'"
+
+
+def test_a_month_in_which_a_data_set_has_no_transaction_has_no_row(spark):
+    def only_january(given):
+        return {**not_low(given, "alert_raw", OF_LOW, FEBRUARY), **not_low(given, "transaction", "source_partition = 'LI-Large'", FEBRUARY)}
+
+    code, written, _ = ibm_rules(spark, only_january)
+    assert code == 0
+    for rows in written.values():
+        assert {(r["period_start"], r["period_end"]) for r in rows if r["variant"] == "LI-Large"} == {JAN, BOTH}
+        assert {(r["period_start"], r["period_end"]) for r in rows if r["variant"] == "HI-Large"} == {JAN, FEB, BOTH}
+
+
+def test_a_day_with_few_transactions_may_have_no_alert(spark, monkeypatch):
+    monkeypatch.setattr(J, "BUSY_DAY", 100)
+    code, written, _ = ibm_rules(spark, lambda given: not_low(given, "alert_raw", OF_LOW, "business_date = '2025-01-20'"))
+    assert code == 0 and written
+
+
 @pytest.mark.parametrize("change", [
-    lambda given: {"alert_raw": given["alert_raw"].where(F.col("business_date") != F.lit(day(20)))},       # the rules did not run on one day
+    lambda given: not_low(given, "alert_raw", OF_LOW, "business_date = '2025-01-20'"),        # HI-Large has an alert on that day
+    lambda given: not_low(given, "account_label_daily", OF_LOW, "business_date = '2025-01-06'"),      # and a laundering account on this one
     lambda given: {"transaction": given["transaction"].where("false")},
     lambda given: {"txn_label": given["txn_label"].where("txn_id <> 'n2'")},
-], ids=["a day without an alert", "no transaction", "a transaction without a label"])
+], ids=["a day of one data set without an alert", "a day of one data set without accounts", "no transaction", "a transaction without a label"])
 def test_what_cannot_be_measured_of_ibm_is_not_written(spark, change):
     assert ibm_rules(spark, change) == (1, {}, [])
 
