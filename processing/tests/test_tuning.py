@@ -102,7 +102,6 @@ def run_job(spark, mode="try", before=(), the_plan=None, moves=MOVES):
         "transaction": spark.createDataFrame(tx, TRANSACTION), "bank": spark.createDataFrame([(H, "1", "BANK"), (L, "1", "BANK")], BANK),
         "account_counterparty": spark.createDataFrame([(*key, at(n)) for key, n in pairs.items()], SEEN),
         "txn_label": spark.createDataFrame([(i, at(n), c is not None, case(c)) for i, (n, *_, c) in moves.items()], "txn_id string, business_date date, is_sar boolean, pattern_id string"),
-        "account_label_daily": spark.createDataFrame([(account(x), at(n), True) for n, a, b, _, _, c in moves.values() if c for x in (a, b)], "account_key string, business_date date, is_sar_day boolean"),
         "threshold_experiment": spark.createDataFrame(list(before), "experiment_id string, split string, rule_id string, param_set_id string, is_in_use boolean, is_suggested boolean"),
     }
     names, written, recorded = J.tables(), {}, []
@@ -141,6 +140,19 @@ def test_accounts_that_do_not_launder_are_sampled_and_stand_for_the_rest(spark):
     code, rows, _ = run_job(spark, the_plan=plan([ACH2], [("R2", "ach")], one_in=4), moves=moves)
     r = rows[H, "R2", "ach"]
     assert code == 0 and r["tp"] == 1 and (r["n_alerts"] - 1) % 4 == 0 and 120 < r["n_alerts"] < 280
+
+
+def test_what_an_account_sends_to_itself_counts_as_laundering_that_no_rule_finds(spark):
+    code, rows, _ = run_job(spark, moves={**MOVES, "h8": (9, "H|k", "H|k", 50, "ACH", "H|9")})
+    r = rows[H, "R2", "ach"]
+    assert code == 0 and (r["n_sar_txns_found"], r["n_sar_txns"], r["n_cases_found"], r["n_cases"]) == (2, 4, 1, 2)
+
+
+def test_who_launders_only_in_the_holdout_is_an_ordinary_account_before_it(spark):
+    """`z` passes money on in both periods. With next to nobody sampled, it is tried only if the labels of the holdout were read."""
+    moves = {**MOVES, "z1": (10, "H|y", "H|z", 400, "ACH", None), "z2": (11, "H|z", "H|w", 400, "ACH", None), "z3": (25, "H|z", "H|w", 400, "ACH", "H|2")}
+    code, rows, _ = run_job(spark, the_plan=plan(one_in=10**9), moves=moves)
+    assert code == 0 and rows[H, "R2", "ach"]["n_alerts"] == 1
 
 
 def before(tried):

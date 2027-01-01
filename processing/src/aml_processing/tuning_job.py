@@ -26,7 +26,7 @@ RESULT = ("variant string, experiment_id string, split string, rule_id string, p
 
 def tables() -> dict[str, str]:
     return {"transaction": "aml_ibm.silver.transaction", "bank": "aml_ibm.silver.bank", "account_counterparty": "aml_ibm.features.account_counterparty",
-            "txn_label": "aml_labels.ibm.txn_label", "account_label_daily": "aml_labels.ibm.account_label_daily", "threshold_experiment": "aml_ibm.gold.threshold_experiment"}
+            "txn_label": "aml_labels.ibm.txn_label", "threshold_experiment": "aml_ibm.gold.threshold_experiment"}
 
 
 def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_only, plan: T.Plan | None = None, log: Log | None = None) -> int:
@@ -61,18 +61,18 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
     ours = F.split("account_key", r"\|")[1].isin(*plan.variants)
     between = F.col("from_account_key").isNotNull() & F.col("to_account_key").isNotNull() & (F.col("from_account_key") != F.col("to_account_key"))
     bad = read(names["txn_label"]).where(in_reach & F.col("is_sar")).select("txn_id", "business_date", "pattern_id").persist()
-    laundering = read(names["account_label_daily"]).where(in_reach & F.col("is_sar_day") & ours).select("account_key").distinct().persist()
-    everything = read(names["transaction"]).where(in_reach & between & F.col("source_partition").isin(*plan.variants)).select(*COLUMNS)
+    transactions = read(names["transaction"]).where(in_reach & F.col("source_partition").isin(*plan.variants)).select(*COLUMNS)
+    # a label does not say which data set it is of, nor who took part: the transaction does. Also what an account sends to itself, which no rule looks at
+    of = transactions.select("txn_id", "from_account_key", "to_account_key", F.col("source_partition").alias("variant")).join(F.broadcast(bad), "txn_id").persist()
+    laundering = of.select(F.explode(F.array("from_account_key", "to_account_key")).alias("account_key")).where("account_key IS NOT NULL").distinct().persist()
+    everything = transactions.where(between)
     ach = T.touching(everything.where(F.col("payment_type") == R.ACH), laundering, plan.one_in).persist()
     seen = T.tried(read(names["account_counterparty"]).where((F.col("first_date") <= F.lit(period.last)) & ours).select("account_key", "cpty_account_key", "direction", "first_date"),
                    laundering, plan.one_in).persist()
     bank = read(names["bank"]).select("variant", "bank_id", "bank_category").persist()
-    frames = [bad, laundering, ach, seen, bank]
+    frames = [bad, of, laundering, ach, seen, bank]
     try:
-        # the data set of a laundering transaction is in the transaction, and not in the label
-        of = everything.where(in_period).select("txn_id", F.col("source_partition").alias("variant")).join(F.broadcast(bad.where(in_period)), "txn_id").persist()
-        frames.append(of)
-        counts = {r["variant"]: r for r in of.groupBy("variant").agg(F.count("*").alias("n_bad"), F.countDistinct("pattern_id").alias("n_cases")).collect()}
+        counts = {r["variant"]: r for r in of.where(in_period).groupBy("variant").agg(F.count("*").alias("n_bad"), F.countDistinct("pattern_id").alias("n_cases")).collect()}
         log.info("read", laundering_accounts=laundering.count(), ach_transfers=ach.count(), pairs=seen.count(), sets=len(sets),
                  **{f"{k}_{v}".replace("-", "_").lower(): counts[v][k] if v in counts else 0 for v in plan.variants for k in ("n_bad", "n_cases")})
         if any(v not in counts or not counts[v]["n_cases"] for v in plan.variants) or not ach.limit(1).count():
