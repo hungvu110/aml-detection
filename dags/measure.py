@@ -21,14 +21,14 @@ TASK_POD = {"pod_override": k8s.V1Pod(spec=k8s.V1PodSpec(service_account_name=ID
 FIRST, LAST = landing.AMLGENTEX_TX_LOG_DAYS
 
 
-def _job(task_id: str, source: str, arguments: list[str], spark_conf: dict[str, str] = FEW_FILES_CONF) -> SparkKubernetesOperator:
+def _job(task_id: str, source: str, arguments: list[str], spark_conf: dict[str, str] = FEW_FILES_CONF, driver_memory: str = "2g") -> SparkKubernetesOperator:
     return SparkKubernetesOperator(
         task_id=task_id,
         namespace=NAMESPACE,
         template_spec=spark_application(
             name=task_id.replace("_", "-") + "-{{ dag_run.run_after | ds_nodash }}", identity=IDENTITY, main_file="local:///opt/aml/measure.py",
             arguments=[*arguments, "--run-id", "{{ run_id }}"], catalogs=(f"aml_{source}", "aml_labels"), spark_conf=spark_conf,
-            driver_memory="2g", executor_cores=2, executor_memory="3g",
+            driver_memory=driver_memory, executor_cores=2, executor_memory="3g",
         ),
         random_name_suffix=False, get_logs=True, pool="spark", executor_config=TASK_POD,
     )
@@ -66,4 +66,5 @@ with DAG(
     },
     tags=["gold", "uc6", "ibm", IDENTITY],
 ):
-    _job("measure_rules_ibm", "ibm", ["rules", "ibm", "{{ params.first_day }}", "{{ params.last_day }}"], MANY_PARTS_CONF)
+    # three data sets, each with a comparison of its own: with 2g the driver was killed at the quality gate, over the 2.8 GiB of its pod (1 Jan 2027)
+    _job("measure_rules_ibm", "ibm", ["rules", "ibm", "{{ params.first_day }}", "{{ params.last_day }}"], MANY_PARTS_CONF, driver_memory="3g")
