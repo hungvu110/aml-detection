@@ -115,7 +115,6 @@ jobs:
     - aml_<source>.silver.bank
     - aml_<source>.features.account_counterparty
     - aml_labels.<source>.txn_label
-    - aml_labels.<source>.account_label_daily
 - dag: try_thresholds
   sources: [amlgentex]
   tables:
