@@ -27,7 +27,7 @@ STATUSES = ("ACTIVE", "SHADOW")
 CASH = "CASH"
 ACH = "ACH"
 CRYPTO_EXCHANGE = "CRYPTO_EXCHANGE"
-WHOLE = {"window_days", "min_new_counterparties", "min_new_senders", "warm_up_days", "min_deposits", "max_accounts", "min_middlemen", "ach_only"}      # parameters that count something
+WHOLE = {"window_days", "min_new_counterparties", "min_new_senders", "warm_up_days", "min_deposits", "max_accounts", "min_middlemen", "ach_only", "new_pairs_only"}      # parameters that count something
 
 
 class RuleError(ValueError):
@@ -108,10 +108,15 @@ def split_cash(moves: DataFrame, first_seen: DataFrame, first: date, last: date,
 def pass_through(moves: DataFrame, first_seen: DataFrame, first: date, last: date, params: dict) -> DataFrame:
     """R2: money comes in and at least `min_out_share` of it leaves within the window, later or at the same time (in AMLGentex a day is one time). What left
     before the first money came in does not count. The alert is on the day when the share is reached, not again on the days after it. Who sends more than
-    `max_out_share` of what came in is spending money of its own, and is left out; without the parameter nobody is. With `ach_only` only ACH counts, both ways."""
+    `max_out_share` of what came in is spending money of its own, and is left out; without the parameter nobody is. With `ach_only` only ACH counts, both ways. With
+    `new_pairs_only` only what is moved with a counterparty first met within as many days as the window has: rent and wages come from and go to the same accounts again and again."""
     moves = _of_kind(moves, params)
+    if params.get("new_pairs_only"):
+        met = first_seen.groupBy("account_key", "cpty_account_key").agg(F.min("first_date").alias("met"))
+        moves = moves.join(met, ["account_key", "cpty_account_key"]).where(F.datediff("txn_date", "met") < int(params["window_days"])).drop("met")
     inn, out = F.col("direction") == "IN", F.col("direction") == "OUT"
-    able = moves.groupBy("account_key").agg(_sum(inn, F.col("amount")).alias("amount_in")).where(F.col("amount_in") >= params["min_amount_in"])
+    able = (moves.groupBy("account_key").agg(_sum(inn, F.col("amount")).alias("amount_in"), _sum(out, F.col("amount")).alias("amount_out"))
+            .where((F.col("amount_in") >= params["min_amount_in"]) & (F.col("amount_out") >= params["min_amount_in"] * params["min_out_share"])))
     windows = in_windows(_only(moves, able), "txn_date", params["window_days"], first, last)
     windows = windows.withColumn("first_in", F.min(F.when(inn, F.col("txn_ts"))).over(Window.partitionBy(*DAY_KEY))).where(F.col("txn_ts") >= F.col("first_in"))
     sums = windows.groupBy(*DAY_KEY).agg(_sum(inn, F.col("amount")).alias("amount_in"), _sum(out, F.col("amount")).alias("amount_out"),
@@ -186,7 +191,7 @@ RULES: dict[str, tuple[Callable, frozenset]] = {
     "R3": (new_counterparties, frozenset({"window_days", "min_new_counterparties"})),
     "R4": (crypto_exposure, frozenset({"window_days", "min_amount"})),
 }
-OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"})}
+OPTIONAL = {"R2": frozenset({"max_out_share", "ach_only", "new_pairs_only"}), "R3": frozenset({"min_new_senders", "warm_up_days", "ach_only"})}
 HIGH_RISK = {"R5_R2": "R2", "R5_R3": "R3"}            # R5 -> the rule whose thresholds it lowers
 RULES |= {rule_id: RULES[base] for rule_id, base in HIGH_RISK.items()}
 OPTIONAL |= {rule_id: OPTIONAL[base] for rule_id, base in HIGH_RISK.items()}

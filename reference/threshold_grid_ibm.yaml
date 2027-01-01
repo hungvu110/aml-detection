@@ -22,17 +22,31 @@ holdout: { first_day: 2022-10-01, last_day: 2022-11-05 }
 max_alerts_per_day: 1200
 good_enough: 0.01
 one_in: 10
+# The first round (experiment of pull request 158, stopped after 26 sets of R2 when the disk ran low; HI-Large and LI-Large, share of the cases caught, alerts a day):
+#   3 000 USD, 0.8 to 1.25, 14 days   65 and 46 percent   1 532     the longer the window the better, and the smaller the amount
+#   3 000 USD, 0.8 to 1.1,  14 days   61 and 41           1 279
+#   3 000 USD, 0.9 to 1.25,  7 days   51 and 33           1 107     the best of them under the limit
+#   30 000 USD, any                   at most 26 and 3              laundering moves smaller sums
+# So this round looks around the best, and asks one thing more: does it help to count only what is moved with a counterparty met in the same days? Rent and wages
+# come from and go to the same accounts again and again.
+#
 # Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out. Not R4: it needs the
 # banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
 grid:
   R2:                                   # money in then straight out
-    window_days: [5, 7, 14]
-    min_amount_in: [3000, 10000, 30000]
-    min_out_share: [0.8, 0.9]
-    max_out_share: [1.1, 1.25]
-    ach_only: [1]
+    - window_days: [14, 21]
+      min_amount_in: [5000, 10000]
+      min_out_share: [0.8]
+      max_out_share: [1.1, 1.25]
+      ach_only: [1]
+    - window_days: [7, 14, 21]
+      min_amount_in: [1000, 3000, 10000]
+      min_out_share: [0.8]
+      max_out_share: [1.25, 1.5]
+      ach_only: [1]
+      new_pairs_only: [1]
   R3:                                   # many new counterparties
-    window_days: [1, 3, 7]
+    window_days: [3, 7]
     min_new_counterparties: [2, 3, 4]
     min_new_senders: [1000]             # in practice never: to be paid by many is the ordinary day of a shop, and it caught few cases for many alerts
     warm_up_days: [2]

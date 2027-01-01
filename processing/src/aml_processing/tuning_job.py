@@ -3,6 +3,7 @@
 `try` measures every set on the days before the holdout, and suggests the sets that are best together. `confirm` measures what is in use and what was suggested
 on the holdout, once. Writes no alert and changes no threshold. Runs as svc-eval. `try` reads no label of the holdout.
 """
+import gc
 import os
 import time
 from datetime import datetime, timezone
@@ -89,6 +90,10 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
                 if split == DEV:         # of the holdout nothing is said before it is written
                     log.info("set tried", variant=variant, rule=rule.rule_id, params=rule.version, alerts_per_day=f"{found.n_alerts / period.days:.0f}", right=found.tp,
                              precision=f"{found.tp / found.n_alerts:.3f}" if found.n_alerts else "-", cases=len(found.cases), seconds=f"{time.monotonic() - began:.0f}")
+            # Spark removes the files of a shuffle when nobody holds it any more, and Python still does: on 1 Jan 2027, 26 sets left 33 GB behind
+            alerts = None
+            gc.collect()
+            spark.sparkContext._jvm.System.gc()
         suggested = T.chosen(plan, scores, cases) if suggested is None else suggested
         rows = T.rows(plan, split, sets, scores, suggested, cases, n_bad)
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
