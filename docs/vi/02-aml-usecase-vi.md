@@ -240,8 +240,23 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **Chỉ tính tiền chuyển giữa hai tài khoản.** Lương đến từ bên ngoài và chi tiêu hằng ngày đi ra bên ngoài; tính cả chúng thì R2 sinh 2.430 cảnh báo thay vì 177.
 - **R2 không có biến thể theo số dư.** Trong AMLGentex, số dư thay đổi đúng bằng số tiền của từng giao dịch, nên số dư không nói thêm điều gì so với dòng tiền. Bảng `features.account_daily_agg_ext` không được dựng.
 - **Ngưỡng đầu tiên:** R2 là 1.000 tiền vào (một lần chuyển có trung vị 594) và 90% ra trong 2 ngày; R3 là 3 đối tác mới trong một ngày. Ngưỡng được chọn theo số cảnh báo, khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản, **không bao giờ nhìn vào nhãn**. Từ 01/01/2027, R2 có phiên bản thứ hai, do phép thử ngưỡng của UC6 chọn (ở dưới): 2.000 tiền vào và 90% ra trong 5 ngày. Phiên bản đầu vẫn chạy ở trạng thái `SHADOW`: cảnh báo của nó được đánh dấu `is_shadow` và vẫn được đo, còn UC5 bỏ qua chúng. Khi chưa có UC5, ai đọc thẳng `gold.alert_raw` thì lọc `is_shadow = false`.
-- **R5 (01/01/2027) là hai rule, `R5_R2` và `R5_R3`:** R2 và R3 với quy mô hạ 30%, cho khách ở hạng HIGH vào **ngày hôm trước** (hạng của chính ngày đó đã tính cả số tiền gây ra cảnh báo). Cửa sổ và tỷ lệ của R2 giữ nguyên, và cái gì rule gốc đã báo thì không báo lại. `R5_R2` (1.400 tiền vào) thêm 16 cảnh báo trong năm 2025. `R5_R3` (2 đối tác mới, vì 3 hạ 30% là 2,1) sẽ thêm 189, bằng nửa số cảnh báo đang dùng, nên chạy ở trạng thái `SHADOW` cho đến khi UC6 đo xong.
+- **R5 (01/01/2027) là hai rule, `R5_R2` và `R5_R3`:** R2 và R3 với quy mô hạ 30%, cho khách ở hạng HIGH vào **ngày hôm trước** (hạng của chính ngày đó đã tính cả số tiền gây ra cảnh báo). Cửa sổ và tỷ lệ của R2 giữ nguyên, và cái gì rule gốc đã báo thì không báo lại. `R5_R2` (1.400 tiền vào) thêm 16 cảnh báo trong năm 2025. `R5_R3` (2 đối tác mới, vì 3 hạ 30% là 2,1) sẽ thêm 189, bằng nửa số cảnh báo đang dùng, nên chạy ở trạng thái `SHADOW`. Kết quả đo cùng ngày: `R5_R2` đúng 2 trên 16 cảnh báo và bắt thêm một vụ rửa tiền (33 thay vì 32 trên 70); `R5_R3` đúng 6 trên 189. Cả hai được giữ nguyên.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
+
+**Đã viết cho IBM (01/01/2027): R1, R2, R3 và R4,** DAG `detect_rules_ibm`, mỗi lần chạy một ngày, từ 01/08 đến 05/11/2022. Một rule dùng chung mã cho cả hai nguồn, còn ngưỡng và phiên bản thì mỗi nguồn có riêng. Ngưỡng của IBM được chọn theo số tiền và số cảnh báo của HI-Small, **không bao giờ nhìn vào nhãn**, với cùng mục tiêu khoảng một cảnh báo mỗi ngày cho 10.000 tài khoản:
+
+| Rule | IBM, phiên bản 1 (đô la Mỹ) | Cảnh báo mỗi ngày trên HI-Small, từ ngày thứ ba | Vì sao không dùng giá trị ở bảng trên hay của AMLGentex |
+| --- | --- | --- | --- |
+| R1 | 3 lần nhận tiền mặt, mỗi lần từ 8.000 đến dưới 10.000, trong 2 ngày | 0 (tổng cộng 3, đều ở hai ngày đầu) | 5 lần trong một ngày thì không có gì. Trong 5 ngày có 811 tài khoản đủ 5 lần, luôn từ một người trả, mỗi ngày làm việc một lần: đó là thói quen của bộ sinh dữ liệu |
+| R2 | 500.000 tiền vào, 90 đến 110% ra, trong 2 ngày | 22 | Không có mức trên thì phần lớn là tài khoản gửi đi nhiều hơn hẳn số đã nhận |
+| R3 | trả cho 3 tài khoản mới trong một ngày, hoặc được 75 tài khoản mới trả | 16 | 3 ở cả hai chiều là 837 cảnh báo mỗi ngày: nhiều tài khoản lúc nào cũng được rất nhiều người trả |
+| R4 | 5 triệu đến và đi từ sàn tiền số trong một ngày | 13 | Không đặt số tiền thì là 839 mỗi ngày |
+
+- **Cửa sổ tính theo ngày trọn, không theo giờ.** Thời gian đến từng phút của IBM dùng để biết cái gì đến trước: tiền ra buổi sáng không phải là chuyển tiếp của tiền vào buổi chiều.
+- **R1 nhiều khả năng gần như im lặng.** IBM có tiền mặt nhưng hầu như không có tiền mặt bị chia nhỏ. Tiền mặt ở đó đến từ một tài khoản khác, không phải nộp tại quầy.
+- **R3 không sinh cảnh báo trong 2 ngày đầu của mỗi biến thể,** khi đối tác nào cũng là mới.
+- **R4 không có nhánh FATF.** Không ngân hàng nào của IBM ở nước nằm trong danh sách FATF vào những tháng đó. Tài khoản mở ngay tại sàn tiền số thì được bỏ qua.
+- **Bỏ các ngày sau 05/11/2022.** Ở đó chỉ còn ít giao dịch kết thúc những gì đã bắt đầu, nên chúng không nói được nhiều về một rule.
 
 R4 quay lại phạm vi sau khi đo file thật, nhưng **không còn là rule địa lý thuần**. Lý do: `silver.bank` của IBM gán được quốc gia cho 97,7% số tài khoản (59,9% từ tên mang tên nước, 37,8% suy luận từ cách đặt tên kiểu Mỹ, ghi rõ ở cột `bank_country_source`) — độ phủ thừa sức dùng. Nhưng 31 quốc gia xuất hiện trong dữ liệu gần như toàn nền kinh tế lớn, **không có nước nào thuộc danh sách đen FATF**, nên nhánh địa lý sẽ gần như không bắn alert nào.
 

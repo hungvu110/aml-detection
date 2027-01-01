@@ -24,8 +24,8 @@
 # CYCLE with 21 days was suggested too and did not hold (1 of 27 instead of 1 of 13), so graph_patterns.yaml is unchanged; R3 and SCATTER_GATHER were
 # already the best of their sets.
 #
-# Not here: R1 (cash structuring) cannot fire on AMLGentex, where nobody pays cash in: its 871 cash transactions are all money going out, of at most
-# 1118. It comes with IBM, where 10% of the transactions are cash. R4 is for IBM only.
+# Not for AMLGentex: R1 (cash structuring) cannot fire there, for nobody pays cash in: its 871 cash transactions are all money going out, of at most 1118.
+# R4 needs to know what kind of bank an account is at, which only IBM says.
 #
 # R5 (1 Jan 2027) is a rule above with its size 30 percent lower, for the customers whose tier was HIGH the day before (UC1, risk_scorecard.yaml). It does not
 # raise again what the rule itself raised. The window and the share stay: they say what the pattern is, not how big it must be. When its rule gets another
@@ -33,7 +33,22 @@
 #
 #   R5_R2   16 alerts, 14 accounts. In use.
 #   R5_R3  189 alerts, 63 accounts. 30 percent less than 3 counterparties is 2.1, so 2, and who meets many people is also why the customer is HIGH: it would
-#          add half of all alerts in use, so it is on trial (SHADOW) until UC6 has said what it is worth.
+#          add half of all alerts in use, so it is on trial (SHADOW). UC6 then counted 6 right alerts of 189, so it stays there;
+#          R5_R2 has 2 of 16 and one more laundering case.
+#
+# IBM (1 Jan 2027). Amounts are US dollars. Chosen from the amounts and the number of alerts of HI-Small alone (5 million transactions, 500 000 accounts, 1 to
+# 10 Sep 2022); the column of the labels was not loaded. The aim was that of AMLGentex: together about one alert a day for 10 000 accounts, so 50 a day there.
+# Alerts a day from 3 Sep on, when everybody is no longer new, and what the thresholds of AMLGentex or of document 02 would give:
+#
+#   R1   0     3 deposits of 8 000 to 10 000 in 2 days; it finds 3 accounts, all on the first two days. Document 02 (5 in 24 hours) finds nothing, and neither do 3 in a day. Not a longer window: in 5 days
+#              811 accounts have 5 such payments, all from one payer, one each working day. That is a habit of the generator, and not split cash.
+#   R2   22    500 000 in, 90 to 110 percent of it out, in 2 days (document 02: 48 hours). Without the upper end most are businesses that send far more than they
+#              received in those days: 854 a day from 100 000, and 107 with it.
+#   R3   16    an account that pays 3 new ones in a day (13 a day), or is paid by 75 (3). With 3 both ways, as on AMLGentex, it is 837 a day, nearly all of them
+#              accounts that are always paid by many.
+#   R4   13    5 million to and from crypto exchanges in a day. Without a limit it is 839 a day: most accounts that deal with one do so every day.
+#
+# Not for IBM: R5, which needs the risk tiers of UC1. The days after 5 Nov 2022 are not searched (dags/detect_rules.py says why).
 rules:
 - rule_id: R2
   name: Money in then straight out
@@ -83,3 +98,45 @@ rules:
   params:
     window_days: 1
     min_new_counterparties: 2
+- rule_id: R1
+  name: Cash split under the reporting limit
+  source: IBM
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 2
+    min_deposits: 3
+    report_limit: 10000
+    min_limit_share: 0.8
+- rule_id: R2
+  name: Money in then straight out
+  source: IBM
+  version: "1"
+  status: ACTIVE
+  variant: flow
+  params:
+    window_days: 2
+    min_amount_in: 500000
+    min_out_share: 0.9
+    max_out_share: 1.1
+- rule_id: R3
+  name: Many new counterparties
+  source: IBM
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 1
+    min_new_counterparties: 3
+    min_new_senders: 75
+    warm_up_days: 2
+- rule_id: R4
+  name: Large dealings with crypto exchanges
+  source: IBM
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 1
+    min_amount: 5000000

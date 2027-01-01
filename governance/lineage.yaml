@@ -67,6 +67,10 @@ jobs:
     - aml_<source>.features.account_counterparty
     - aml_<source>.gold.customer_risk_daily
     aml_<source>.gold.graph_pattern_hit: [aml_<source>.silver.transaction, aml_<source>.silver.account_edge_daily]
+- dag: detect_rules_<source>
+  sources: [ibm]
+  tables:
+    aml_<source>.gold.alert_raw: [aml_<source>.silver.transaction, aml_<source>.silver.bank, aml_<source>.features.account_counterparty]      # of the rules (UC3)
 - dag: screening
   sources: [amlgentex, ibm]
   tables:

@@ -7,7 +7,9 @@ import yaml
 
 from aml_processing import rules as R
 
-TRANSACTION = "txn_id string, business_date date, from_account_key string, to_account_key string, amount_base decimal(18,4)"
+TRANSACTION = ("txn_id string, business_date date, txn_ts timestamp, source_partition string, from_account_key string, to_account_key string, from_bank string, "
+               "to_bank string, amount_base decimal(18,4), payment_type string")
+BANK = "variant string, bank_id string, bank_category string"
 SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
 R2 = R.Rule("R2", "1", {"window_days": 2, "min_amount_in": 1000, "min_out_share": 0.9}, "flow")
 R3 = R.Rule("R3", "1", {"window_days": 1, "min_new_counterparties": 3})
@@ -20,12 +22,23 @@ def d(day: int) -> dt.date:
     return dt.date(2025, 1, 1) + dt.timedelta(days=day - 1)
 
 
-def raised(spark, rules, tx, first_seen=(), first=1, last=31, risk=None):
-    """tx: (id, day, from, to, amount). first_seen: (account, counterparty, direction, day). risk: (account, day, score, tier). Returns (rule, account, day) -> alert."""
-    transaction = spark.createDataFrame([(i, d(day), frm, to, Decimal(str(amount))) for i, day, frm, to, amount in tx], TRANSACTION)
+def raised(spark, rules, tx, first_seen=(), first=1, last=31, risk=None, crypto=None):
+    """tx: (id, day, from, to, amount[, hour[, payment type]]). first_seen: (account, counterparty, direction, day). risk: (account, day, score, tier).
+    crypto: the accounts whose bank is a crypto exchange; each account has a bank of its own. Returns (rule, account, day) -> alert."""
+    def row(i, day, frm, to, amount, hour=0, kind="TRANSFER"):
+        at = dt.datetime.combine(d(day), dt.time(hour))
+        return i, d(day), at, "p", frm, to, frm and f"bank of {frm}", to and f"bank of {to}", Decimal(str(amount)), kind
+
+    transaction = spark.createDataFrame([row(*t) for t in tx], TRANSACTION)
+    bank = None
+    if crypto is not None:
+        accounts = {a for t in tx for a in t[2:4] if a}
+        # the other variant has a bank with the same number and another category: the numbers mean something inside one variant only
+        bank = spark.createDataFrame([(v, f"bank of {a}", "CRYPTO_EXCHANGE" if (a in crypto) == (v == "p") else "BANK") for a in accounts for v in ("p", "q")], BANK)
     seen = spark.createDataFrame([(a, b, direction, d(day)) for a, b, direction, day in first_seen], SEEN)
     return {(r["rule_id"], r["account_key"], r["business_date"].day): r for r in
-            R.alerts(transaction, seen, rules, d(first), d(last), None if risk is None else spark.createDataFrame([(a, d(day), float(s), t) for a, day, s, t in risk], RISK)).collect()}
+            R.alerts(transaction, seen, rules, d(first), d(last), None if risk is None else spark.createDataFrame([(a, d(day), float(s), t) for a, day, s, t in risk], RISK),
+                     bank).collect()}
 
 
 def test_money_that_comes_in_and_leaves_the_next_day_is_an_alert_with_its_evidence(spark):
@@ -108,6 +121,91 @@ def test_the_id_is_stable_and_differs_by_version(spark):
     assert one["alert_id"] == again["alert_id"] != other["alert_id"] and len(one["alert_id"]) == 32
 
 
+# --- what IBM needs: the hours of its transactions, and limits that fit its accounts -----------------------------------------------------------
+
+CAPPED = R.Rule("R2", "1", {"window_days": 2, "min_amount_in": 1000, "min_out_share": 0.9, "max_out_share": 1.1}, "flow")
+
+
+def test_with_hours_what_left_earlier_on_the_same_day_does_not_count(spark):
+    assert raised(spark, [R2], [("t1", 5, "a", "b", 1000, 9), ("t2", 5, "x", "a", 1000, 15)]) == {}
+    assert list(raised(spark, [R2], [("t1", 5, "x", "a", 1000, 9), ("t2", 5, "a", "b", 1000, 15)])) == [("R2", "a", 5)]
+
+
+def test_an_account_that_sends_far_more_than_it_received_only_has_money_of_its_own(spark):
+    tx = [("t1", 5, "x", "a", 1000), ("t2", 5, "a", "b", 1101)]
+    assert raised(spark, [CAPPED], tx) == {} and list(raised(spark, [R2], tx)) == [("R2", "a", 5)]
+    assert list(raised(spark, [CAPPED], [tx[0], ("t2", 5, "a", "b", 1100)])) == [("R2", "a", 5)]
+
+
+SENDERS = R.Rule("R3", "1", {"window_days": 1, "min_new_counterparties": 2, "min_new_senders": 3})
+
+
+def test_new_senders_can_have_a_limit_of_their_own(spark):
+    """A shop is paid by many new accounts every day; an account that pays many new ones is rare."""
+    def seen(senders, receivers):
+        return ([(f"i{n}", 5, f"s{n}", "a", 10) for n in range(senders)] + [(f"o{n}", 5, "a", f"r{n}", 10) for n in range(receivers)],
+                [("a", f"s{n}", "IN", 5) for n in range(senders)] + [("a", f"r{n}", "OUT", 5) for n in range(receivers)])
+    assert raised(spark, [SENDERS], *seen(2, 1)) == {}
+    assert raised(spark, [SENDERS], *seen(3, 0))["R3", "a", 5]["txn_ids"] == ["i0", "i1", "i2"]
+    assert raised(spark, [SENDERS], *seen(2, 2))["R3", "a", 5]["txn_ids"] == ["o0", "o1"]          # two senders are not enough to be evidence
+
+
+def test_on_the_first_days_of_a_source_everybody_is_new(spark):
+    """`q` begins on day 10: an account key names its source and partition first."""
+    rule = R.Rule("R3", "1", {"window_days": 1, "min_new_counterparties": 2, "warm_up_days": 2})
+    tx, first_seen = [], []
+    for part, day in (("p", 1), ("p", 2), ("p", 3), ("p", 11), ("q", 10), ("q", 11), ("q", 12)):
+        a = f"IBM|{part}|1|a"
+        for n in (1, 2):
+            tx.append((f"{part}{day}{n}", day, a, f"IBM|{part}|1|{day}{n}", 10))
+            first_seen.append((a, f"IBM|{part}|1|{day}{n}", "OUT", day))
+    found = raised(spark, [rule], tx, first_seen)
+    assert sorted((account[4], day) for _, account, day in found) == [("p", 3), ("p", 11), ("q", 12)]
+    assert sorted(day for _, _, day in raised(spark, [rule], tx, first_seen, first=11, last=12)) == [11, 12]     # the start is found when a later day is run alone
+
+
+R1 = R.Rule("R1", "1", {"window_days": 2, "min_deposits": 3, "report_limit": 10000, "min_limit_share": 0.8})
+
+
+def cash(i, day, amount, who="a", kind="CASH"):
+    return i, day, f"payer{i}", who, amount, 12, kind
+
+
+def test_cash_split_under_the_reporting_limit(spark):
+    tx = [cash("t1", 5, 8000), cash("t2", 5, 9999), cash("t3", 6, 9000), cash("t4", 6, 10000), cash("t5", 6, 7999), cash("t6", 6, 9000, kind="WIRE"), cash("t7", 6, 9000, who="b")]
+    [alert] = raised(spark, [R1], tx).values()
+    assert (alert["rule_id"], alert["account_key"], alert["business_date"], alert["txn_ids"]) == ("R1", "a", d(6), ["t1", "t2", "t3"])
+    assert alert["observed_value"] == {"n_deposits": 3.0, "amount_in": 26999.0}
+
+
+@pytest.mark.parametrize("why, tx", [
+    ("one too few", [cash("t1", 5, 9000), cash("t2", 5, 9000)]),
+    ("not within the window", [cash("t1", 5, 9000), cash("t2", 6, 9000), cash("t3", 7, 9000)]),
+    ("cash that goes out", [(f"t{n}", 5, "a", f"b{n}", 9000, 12, "CASH") for n in range(3)]),
+])
+def test_what_is_not_split_cash(spark, why, tx):
+    assert raised(spark, [R1], tx) == {}, why
+
+
+def test_a_day_without_new_cash_does_not_raise_the_same_deposits_again(spark):
+    assert list(raised(spark, [R1], [cash(f"t{n}", 5, 9000) for n in range(3)])) == [("R1", "a", 5)]
+
+
+R4 = R.Rule("R4", "1", {"window_days": 1, "min_amount": 1000})
+
+
+def test_large_dealings_with_a_crypto_exchange_in_both_directions(spark):
+    tx = [("t1", 5, "a", "coin", 600), ("t2", 5, "coin", "a", 400), ("t3", 5, "a", "shop", 5000), ("t4", 5, "b", "coin", 999), ("t5", 5, "coin", "coin2", 9000)]
+    [alert] = raised(spark, [R4], tx, crypto={"coin", "coin2"}).values()                # not the exchanges themselves, whose every transfer is of this kind
+    assert (alert["rule_id"], alert["account_key"], alert["txn_ids"]) == ("R4", "a", ["t1", "t2"])
+    assert alert["observed_value"] == {"amount_in": 400.0, "amount_out": 600.0, "n_transfers": 2.0}
+
+
+def test_r4_without_the_banks_is_an_error_and_not_silence(spark):
+    with pytest.raises(R.RuleError, match="R4"):
+        raised(spark, [R4], [("t1", 5, "a", "coin", 5000)])
+
+
 # --- R5: lower thresholds for a customer of high risk -----------------------------------------------------------------------------------------
 
 SMALL = [("t1", 5, "x", "mule", 800), ("t2", 6, "mule", "boss", 800)]                    # too little for R2, enough for R5
@@ -165,8 +263,16 @@ def test_the_rules_for_high_risk_only_lower_the_size_of_their_rule():
     assert rules["R5_R3"] == {**rules["R3"], "min_new_counterparties": round(rules["R3"]["min_new_counterparties"] * 0.7)}
 
 
-def test_a_rule_of_the_repository_has_one_version_in_use():
-    in_use = [r.rule_id for r in R.load_rules("AMLGENTEX") if not r.is_shadow]
+def test_the_rules_of_ibm():
+    """R1 and R4 need its cash and its banks; R5 needs the risk tiers, which it does not have."""
+    rules = R.load_rules("IBM")
+    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R1", "1", False), ("R2", "1", False), ("R3", "1", False), ("R4", "1", False)]
+    assert R.lookback_days(rules) == 1
+
+
+@pytest.mark.parametrize("source", ["AMLGENTEX", "IBM"])
+def test_a_rule_of_the_repository_has_one_version_in_use(source):
+    in_use = [r.rule_id for r in R.load_rules(source) if not r.is_shadow]
     assert sorted(in_use) == sorted(set(in_use))                 # two would raise the same money twice
 
 
@@ -176,6 +282,7 @@ ENTRY = {"rule_id": "R3", "source": "AMLGENTEX", "version": "1", "status": "ACTI
 @pytest.mark.parametrize("change, says", [
     ({"rule_id": "R9"}, "no such rule"), ({"params": {"window_days": 1}}, "its parameters must be"), ({"status": "OFF"}, "status 'OFF'"),
     ({"params": {"window_days": 1.5, "min_new_counterparties": 3}}, "a whole one"), ({"params": {"window_days": 1, "min_new_counterparties": 0}}, "above 0"),
+    ({"params": {"window_days": 1, "min_new_counterparties": 3, "max_out_share": 2}}, "may be"), ({"params": {"window_days": 1, "min_new_counterparties": 3, "warm_up_days": 1.5}}, "a whole one"),
     ({"source": "IBM"}, "no rule for AMLGENTEX"), (None, "there twice"),
 ])
 def test_a_mistake_in_the_file_stops_the_job(tmp_path, change, says):

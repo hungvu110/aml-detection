@@ -238,8 +238,23 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **Only transfers between two accounts count.** A salary comes from outside and daily spending goes outside, so with them R2 raises 2,430 alerts instead of 177.
 - **R2 has no balance variant.** In AMLGentex a balance changes by exactly the amount of each transaction, so the balance says what the flow says. `features.account_daily_agg_ext` is not built.
 - **First thresholds:** R2, 1,000 in (a transfer has a median of 594) and 90 percent out within 2 days; R3, 3 new counterparties in one day. They were chosen by the number of alerts, about one a day for 10,000 accounts, **never by looking at the labels**. R2 has a second version since 1 January 2027, chosen by the threshold test of UC6 (below): 2,000 in and 90 percent out within 5 days. The first one still runs as `SHADOW`: its alerts are marked `is_shadow` and are measured, and UC5 leaves them out. Until UC5 exists, whoever reads `gold.alert_raw` directly filters on `is_shadow = false`.
-- **R5 (1 January 2027) is two rules, `R5_R2` and `R5_R3`:** R2 and R3 with their size 30 percent lower, for customers who were HIGH **the day before** (the tier of the day itself is made with the money of the alert). The window and the share of R2 stay, and what the rule itself raised is not raised again. `R5_R2` (1,400 in) adds 16 alerts in 2025. `R5_R3` (2 new counterparties, since 30 percent less than 3 is 2.1) would add 189, half of all alerts in use, so it runs as `SHADOW` until UC6 has measured it.
+- **R5 (1 January 2027) is two rules, `R5_R2` and `R5_R3`:** R2 and R3 with their size 30 percent lower, for customers who were HIGH **the day before** (the tier of the day itself is made with the money of the alert). The window and the share of R2 stay, and what the rule itself raised is not raised again. `R5_R2` (1,400 in) adds 16 alerts in 2025. `R5_R3` (2 new counterparties, since 30 percent less than 3 is 2.1) would add 189, half of all alerts in use, so it runs as `SHADOW`. Measured the same day: `R5_R2` has 2 right alerts of 16 and catches one more laundering case (33 instead of 32 of 70); `R5_R3` has 6 of 189. Both stay as they are.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
+
+**Written for IBM (1 January 2027): R1, R2, R3 and R4,** the DAG `detect_rules_ibm`, one day at a time, from 1 August to 5 November 2022. A rule is the same code on both sources, and each source has its own thresholds and versions. Those of IBM were chosen from the amounts and the number of alerts of HI-Small, **never from the labels**, with the same aim of about one alert a day for 10,000 accounts:
+
+| Rule | IBM, version 1 (US dollars) | Alerts a day on HI-Small, from the third day | Why not the value above, or that of AMLGentex |
+| --- | --- | --- | --- |
+| R1 | 3 cash payments of 8,000 to just under 10,000 in 2 days | 0 (3 in all, on the first two days) | 5 in a day find nothing. In 5 days 811 accounts have 5, always from one payer, one each working day: a habit of the generator |
+| R2 | 500,000 in, 90 to 110 percent out, in 2 days | 22 | Without an upper end most are accounts that send far more than they received |
+| R3 | pays 3 new accounts in a day, or is paid by 75 | 16 | 3 in both directions are 837 a day: many accounts are always paid by many |
+| R4 | 5 million to and from crypto exchanges in a day | 13 | Without an amount it is 839 a day |
+
+- **Windows are whole days, not hours.** The time of IBM, in minutes, decides what came first: money that left in the morning is not passed on from what came in the afternoon.
+- **R1 is likely to stay almost silent.** IBM has cash, but hardly any that is split. In it cash comes from another account, not over a counter.
+- **R3 raises nothing on the first 2 days of each variant,** when every counterparty is new.
+- **R4 has no FATF branch.** No bank of IBM is in a country that was on a FATF list in those months. An account that is itself at a crypto exchange is left out.
+- **The days after 5 November 2022 are left out.** A few transactions there only finish what had begun, so they would say little about a rule.
 
 R4 comes back into scope now that the real files have been measured, but it is **no longer a pure geography rule**. The reason: IBM's `silver.bank` can assign a country to 97.7 percent of accounts (59.9 percent from names that carry a country, 37.8 percent inferred from a US naming style, recorded in `bank_country_source`) — coverage is more than sufficient. But the 31 countries present are almost all major economies and **none sits on the FATF black list**, so the geography branch will fire almost never.
 
