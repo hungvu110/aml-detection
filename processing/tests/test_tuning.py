@@ -8,7 +8,7 @@ import yaml
 from aml_processing import rules as R, tuning as T, tuning_job as J
 from aml_processing.experiment import DEV, HOLDOUT, Period
 
-from test_rules import BANK, SEEN, TRANSACTION
+from test_rules import SEEN, TRANSACTION
 
 REPOSITORY = T.load_plan()
 H, L = "HI-Large", "LI-Large"
@@ -22,7 +22,7 @@ def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=
 
 
 def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
-    assert {name for name, _ in REPOSITORY.in_use} <= {"R1", "R2", "R3", "R4"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
+    assert {name for name, _ in REPOSITORY.in_use} == {"R1", "R2", "R3"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
     assert REPOSITORY.periods[HOLDOUT].first - REPOSITORY.periods[DEV].last == dt.timedelta(days=1) and REPOSITORY.variants == (H, L)
     assert REPOSITORY.max_alerts_per_day == 1200
 
@@ -30,6 +30,7 @@ def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apa
 @pytest.mark.parametrize("change", [
     {"holdout": {"first_day": dt.date(2022, 9, 30), "last_day": dt.date(2022, 11, 5)}}, {"grid": {"R9": {"window_days": [2]}}}, {"one_in": 0}, {"variants": []},
     {"grid": {"R3": {"window_days": [1, 1], "min_new_counterparties": [3]}}}, {"grid": {"R4": {"window_days": [1], "min_amount": [5], "ach_only": [1]}}},
+    {"grid": {"R4": {"window_days": [1], "min_amount": [5]}}},                 # needs the banks
 ])
 def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
     with open(T.os.path.join(T.reference_dir(), "threshold_grid_ibm.yaml")) as handle:
@@ -99,7 +100,7 @@ def run_job(spark, mode="try", before=(), the_plan=None, moves=MOVES):
             key = (account(own), account(other), way)
             pairs[key] = min(n, pairs.get(key, 99))
     given = {
-        "transaction": spark.createDataFrame(tx, TRANSACTION), "bank": spark.createDataFrame([(H, "1", "BANK"), (L, "1", "BANK")], BANK),
+        "transaction": spark.createDataFrame(tx, TRANSACTION),
         "account_counterparty": spark.createDataFrame([(*key, at(n)) for key, n in pairs.items()], SEEN),
         "txn_label": spark.createDataFrame([(i, at(n), c is not None, case(c)) for i, (n, *_, c) in moves.items()], "txn_id string, business_date date, is_sar boolean, pattern_id string"),
         "threshold_experiment": spark.createDataFrame(list(before), "experiment_id string, split string, rule_id string, param_set_id string, is_in_use boolean, is_suggested boolean"),

@@ -112,7 +112,6 @@ jobs:
   tables:
     aml_<source>.gold.threshold_experiment:
     - aml_<source>.silver.transaction
-    - aml_<source>.silver.bank
     - aml_<source>.features.account_counterparty
     - aml_labels.<source>.txn_label
 - dag: try_thresholds

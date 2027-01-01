@@ -22,7 +22,8 @@ holdout: { first_day: 2022-10-01, last_day: 2022-11-05 }
 max_alerts_per_day: 1200
 good_enough: 0.01
 one_in: 10
-# Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out.
+# Every combination is run by the code of the detection itself. The versions in use are always tried too, and each rule can also be left out. Not R4: it needs the
+# banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
 grid:
   R2:                                   # money in then straight out
     window_days: [5, 7, 14]

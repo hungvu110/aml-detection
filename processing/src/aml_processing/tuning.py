@@ -30,7 +30,7 @@ class Plan:
     good_enough: float
     one_in: int
     sets: list[R.Rule]                      # the version of each is its id in the experiment
-    in_use: frozenset[Name]
+    in_use: frozenset[Name]                 # without R4, which needs the banks
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,9 @@ def load_plan(path: str | None = None, rules_path: str | None = None) -> Plan:
     names = [(rule.rule_id, rule.version) for rule in sets]
     if len(names) != len(set(names)):
         raise R.RuleError("a set of parameters is there twice")
-    running = [R.Rule(rule.rule_id, set_id(rule.params), rule.params) for rule in R.load_rules("IBM", rules_path) if not rule.is_shadow]
+    if set(said["grid"]) & R.NEEDS_BANKS:
+        raise R.RuleError("a rule that needs the banks is not tried: svc-eval does not read them")
+    running = [R.Rule(rule.rule_id, set_id(rule.params), rule.params) for rule in R.load_rules("IBM", rules_path) if not rule.is_shadow and rule.rule_id not in R.NEEDS_BANKS]
     sets += [rule for rule in running if (rule.rule_id, rule.version) not in names]
     return Plan(hashlib.sha256(text).hexdigest()[:12], tuple(said["variants"]), periods, said["max_alerts_per_day"], said["good_enough"], int(said["one_in"]), sets,
                 frozenset((rule.rule_id, rule.version) for rule in running))
