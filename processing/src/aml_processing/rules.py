@@ -75,7 +75,7 @@ def in_windows(df: DataFrame, column: str, days: int, first: date, last: date) -
     """One row for each day `business_date` of the range whose window (that day and the `days - 1` before it) holds the row. Only the days of the range are made:
     one day of IBM with a window of 35 would else make 35 rows of each and throw away 34."""
     begins, ends_on = F.greatest(F.col(column), F.lit(first)), F.least(F.date_add(F.col(column), int(days) - 1), F.lit(last))
-    return df.where(begins <= ends_on).withColumn("business_date", F.explode(F.sequence(begins, ends_on)))
+    return df.where(F.col(column).isNotNull() & (begins <= ends_on)).withColumn("business_date", F.explode(F.sequence(begins, ends_on)))
 
 
 def _only(df: DataFrame, accounts: DataFrame) -> DataFrame:
@@ -217,6 +217,7 @@ def load_rules(source_system: str, path: str | None = None, known: dict[str, tup
     with open(path or os.path.join(reference_dir(), "rules.yaml")) as handle:
         entries = yaml.safe_load(handle)["rules"]
     found: dict[tuple[str, str], Rule] = {}
+    seen: set[tuple[str, str]] = set()          # also the retired ones: an id must never mean two sets of thresholds
     for entry in entries:
         name = f"{entry['rule_id']} version {entry['version']}"
         params = entry["params"]
@@ -225,8 +226,9 @@ def load_rules(source_system: str, path: str | None = None, known: dict[str, tup
             raise RuleError(f"{name}: status {entry['status']!r} is not one of {STATUSES}")
         if entry["source"] != source_system:
             continue
-        if (entry["rule_id"], entry["version"]) in found:
+        if (entry["rule_id"], entry["version"]) in seen:
             raise RuleError(f"{name}: there twice for {source_system}")
+        seen.add((entry["rule_id"], entry["version"]))
         if entry["status"] == "RETIRED":
             continue
         found[entry["rule_id"], entry["version"]] = Rule(entry["rule_id"], entry["version"], dict(params), entry.get("variant"), entry["status"] == "SHADOW")
