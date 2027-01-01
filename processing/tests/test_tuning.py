@@ -56,9 +56,20 @@ def test_a_rule_can_have_several_grids(tmp_path):
 
 
 def test_the_repository_keeps_what_runs_and_chooses_other_rules_beside_it(tmp_path):
-    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R6", "R7"}
-    with pytest.raises(R.RuleError, match="has no grid"):
-        T.load_plan(changed(tmp_path, grid={"R3": {"window_days": [1], "min_new_counterparties": [3]}}))
+    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R2", "R6", "R7"}
+    with pytest.raises(R.RuleError, match="true or false"):
+        T.load_plan(changed(tmp_path, keep_in_use="yes"))
+
+
+def test_the_price_list_has_the_cheapest_way_to_each_share_and_no_limit():
+    """Of 4 cases in each data set: `sharp` finds 2 for 100 alerts a day, R3 another one for 50, and `wide` 3 for 900. Two data sets, so each costs twice as much."""
+    wide, sharp, three = R.Rule("R2", "wide", {}), R.Rule("R2", "sharp", {}), R.Rule("R3", "x", {})
+    each = {("R2", "wide"): T.Found(18000, 1800, frozenset(), frozenset("abc")), ("R2", "sharp"): T.Found(2000, 1000, frozenset(), frozenset("ab")), ("R3", "x"): T.Found(1000, 1000, frozenset(), frozenset("d"))}
+    scores = {(name, v): f for name, f in each.items() for v in (H, L)}
+    prices = T.price_list(plan([wide, sharp, three], [("R2", "sharp")], 10, keep=True), scores, {H: 4, L: 4})
+    assert [(p.recall, p.per_day, p.names) for p in prices] == [(0.25, 100, (("R3", "x"),)), (0.5, 200, (("R2", "sharp"),)), (0.75, 300, (("R2", "sharp"), ("R3", "x"))), (1.0, 1900, (("R2", "wide"), ("R3", "x")))]
+    assert prices[2].precision == pytest.approx(2 / 3) and prices[2].by_variant == {H: 0.75, L: 0.75}
+    assert len(T.price_list(plan([wide, sharp, three], ()), scores, {H: 4, L: 4}, step=0.3)) == 2
 
 
 def test_what_runs_stays_when_it_is_kept():

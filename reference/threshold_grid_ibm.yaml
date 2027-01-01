@@ -25,7 +25,8 @@ hard_alerts_per_day: 1500
 alerts_per_extra_case: 50
 good_enough: 0.01
 one_in: 10
-keep_in_use: true                       # R2 and R3 stay at version 2, which was confirmed on the holdout; R6 and R7 are chosen beside them, and may look at it once
+keep_in_use: true                       # R2 and R3 stay at version 2, which was confirmed on the holdout; R6 and R7 are chosen beside them, and may look at it once.
+                                        # The other sets of R2 below are for the price list only
 # The first round (experiment of pull request 158, stopped after 26 sets of R2 when the disk ran low; HI-Large and LI-Large, share of the cases caught, alerts a day):
 #   3 000 USD, 0.8 to 1.25, 14 days   65 and 46 percent   1 532     the longer the window the better, and the smaller the amount
 #   3 000 USD, 0.8 to 1.1,  14 days   61 and 41           1 279
@@ -49,16 +50,45 @@ keep_in_use: true                       # R2 and R3 stay at version 2, which was
 # On the first 27 days of August every counterparty is new within the window, because the data begins there: R6 and R7 raise more alerts on them than later.
 # Without an amount it is 394 and 640 a day. One transfer for each counterparty, or new ones only, did not help.
 #
+# The fourth round (pull request 162) tried R6 and R7 beside R2 and R3, 18 sets. R6 with 3 receivers of 5 000 USD or more: 73.0 and 53.5 percent of the cases in place
+# of 68.2 and 49.5, for 118 alerts a day more, 24 for each case. R7 was not worth its alerts: 4 payers of 5 000 or more are 382 a day, 16 and 6 percent right.
+#
+# This round has two questions. Is there a better R6 between 3 000 USD (1 341 alerts a day) and 5 000 (118)? And what would more recall cost: the owner wants
+# 85 percent and the trade-off for it. So R2 is also tried down to 1 000 USD and R7 down to 2 payers. They go into the price list, which has no limit.
+#
 # Every combination is run by the code of the detection itself. The versions in use are always tried too. A rule that is not kept can also be left out. Not R4: it needs the
 # banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
 grid:
+  R2:                                   # for the price list only
+    - window_days: [35]
+      min_amount_in: [1000, 3000, 5000]
+      min_out_share: [0.7]
+      max_out_share: [1.5]
+      ach_only: [1]
+    - window_days: [35]
+      min_amount_in: [5000]
+      min_out_share: [0.8]
+      max_out_share: [1.25]
+      ach_only: [1]
   R6:                                   # money spread to many over weeks
-    window_days: [28]
-    min_new_counterparties: [3, 4, 5]
-    min_amount: [3000, 5000, 10000]
-    ach_only: [1]
+    - window_days: [28]
+      min_new_counterparties: [3]
+      min_amount: [3000, 4000, 4500, 5000, 7000]
+      ach_only: [1]
+    - window_days: [35]
+      min_new_counterparties: [3]
+      min_amount: [5000]
+      ach_only: [1]
+    - window_days: [28]
+      min_new_counterparties: [2]
+      min_amount: [5000, 10000]
+      ach_only: [1]
   R7:                                   # money gathered from many over weeks
-    window_days: [28]
-    min_new_counterparties: [4, 5, 6]
-    min_amount: [5000, 10000, 20000]
-    ach_only: [1]
+    - window_days: [28]
+      min_new_counterparties: [3, 4]
+      min_amount: [5000]
+      ach_only: [1]
+    - window_days: [28]
+      min_new_counterparties: [2]
+      min_amount: [5000, 10000]
+      ach_only: [1]

@@ -256,7 +256,8 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **R1 is on trial (`SHADOW`):** in 97 days it raised no right alert. R4 was not tried.
 - **Most of the gain comes from looking at ACH only and for weeks.** ACH carries most of the laundering because the data was made so. On real payments expect less.
 
-- **Two rules are tried beside them: R6 and R7,** in the threshold test only. R2 and R3 can see the shape of 62 percent of the cases of HI-Large: none of the fan-ins, and a third of the fan-outs, because those take a month. R6 and R7 look for many new receivers or payers over 28 days, each with a large transfer, since ordinary accounts also meet new people, for small sums. No version of them is in use yet.
+- **Two rules are tried beside them: R6 and R7,** in the threshold test only. R2 and R3 can see the shape of 62 percent of the cases of HI-Large: none of the fan-ins, and a third of the fan-outs, because those take a month. R6 and R7 look for many new receivers or payers over 28 days, each with a large transfer, since ordinary accounts also meet new people, for small sums. No version of them is in use yet. On the large sets R6, with 3 receivers of 5,000 dollars or more, takes the cases caught from 68.2 to 73.0 percent of HI-Large and from 49.5 to 53.5 of LI-Large, for 118 alerts a day more. R7 is not worth its alerts: 16 and 6 percent of them are right.
+- **What more recall would cost** is in the log of `try_thresholds_ibm` as a price list: the cheapest way to each share of the cases, without the limit on alerts.
 
 Version 1, which follows, was the start.
 
