@@ -1,0 +1,306 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: features.ach_transfer_daily
+name: features_ach_transfer_daily
+version: 1.0.0
+status: active
+domain: aml-core
+team:
+  name: aml-platform
+  members:
+  - username: grp_admin
+    role: owner
+  - username: svc-pipeline
+    role: producer
+description:
+  purpose: 'What is known of each ACH transfer at the end of its day: itself, how long the two accounts have known each other, and what each of them sent and received
+    by ACH on the day and in the 28 days before. The model of UC6 scores these rows. No label is here. GRAIN: one ACH transfer between two accounts'
+customProperties:
+- property: catalogs
+  value:
+  - aml_ibm
+- property: kind
+  value: core
+- property: classification
+  value: C2
+schema:
+- name: ach_transfer_daily
+  physicalName: ach_transfer_daily
+  physicalType: table
+  logicalType: object
+  properties:
+  - name: txn_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The transfer, as in silver.transaction'
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: business_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: 'Business day'
+    partitioned: true
+    partitionKeyPosition: 1
+  - name: variant
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The data set of IBM: HI-Large, LI-Large or HI-Small'
+  - name: from_account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The account that sends. To join and to raise an alert, never a feature: a model must not learn accounts'
+  - name: to_account_key
+    logicalType: string
+    physicalType: string
+    required: true
+    description: 'The account that receives. Never a feature, as the one that sends'
+  - name: amount
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'Amount in US dollars'
+  - name: hour_of_day
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Hour of the transfer, 0 to 23'
+  - name: day_of_week
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: '1 is Sunday, 7 is Saturday'
+  - name: is_cross_bank
+    logicalType: boolean
+    physicalType: boolean
+    required: true
+    description: 'The two accounts are at different banks'
+  - name: pair_known_days
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Days since the first transfer of any kind between the two accounts, whichever way it went; 0 when they met on this day'
+  - name: sender_out_n_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the sender sent on the day, also after this transfer'
+  - name: sender_out_amt_today
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the sender sent on the day, also after this transfer'
+  - name: sender_out_cpty_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the sender sent on the day, also after this transfer'
+  - name: sender_out_n_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the sender sent in the 28 days before the day'
+  - name: sender_out_amt_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the sender sent in the 28 days before the day'
+  - name: sender_out_cpty_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the sender sent in the 28 days before the day; the counterparties of each day added up'
+  - name: sender_out_max_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'The largest ACH transfer, in US dollars, that the sender sent in the 28 days before the day'
+  - name: sender_out_days_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Days with an ACH transfer that the sender sent in the 28 days before the day'
+  - name: sender_in_n_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the sender received on the day, also after this transfer'
+  - name: sender_in_amt_today
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the sender received on the day, also after this transfer'
+  - name: sender_in_cpty_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the sender received on the day, also after this transfer'
+  - name: sender_in_n_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the sender received in the 28 days before the day'
+  - name: sender_in_amt_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the sender received in the 28 days before the day'
+  - name: sender_in_cpty_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the sender received in the 28 days before the day; the counterparties of each day added up'
+  - name: sender_in_max_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'The largest ACH transfer, in US dollars, that the sender received in the 28 days before the day'
+  - name: sender_in_days_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Days with an ACH transfer that the sender received in the 28 days before the day'
+  - name: receiver_out_n_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the receiver sent on the day, also after this transfer'
+  - name: receiver_out_amt_today
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the receiver sent on the day, also after this transfer'
+  - name: receiver_out_cpty_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the receiver sent on the day, also after this transfer'
+  - name: receiver_out_n_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the receiver sent in the 28 days before the day'
+  - name: receiver_out_amt_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the receiver sent in the 28 days before the day'
+  - name: receiver_out_cpty_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the receiver sent in the 28 days before the day; the counterparties of each day added up'
+  - name: receiver_out_max_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'The largest ACH transfer, in US dollars, that the receiver sent in the 28 days before the day'
+  - name: receiver_out_days_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Days with an ACH transfer that the receiver sent in the 28 days before the day'
+  - name: receiver_in_n_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the receiver received on the day, also after this transfer'
+  - name: receiver_in_amt_today
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the receiver received on the day, also after this transfer'
+  - name: receiver_in_cpty_today
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the receiver received on the day, also after this transfer'
+  - name: receiver_in_n_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'ACH transfers that the receiver received in the 28 days before the day'
+  - name: receiver_in_amt_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'US dollars by ACH that the receiver received in the 28 days before the day'
+  - name: receiver_in_cpty_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'counterparties by ACH that the receiver received in the 28 days before the day; the counterparties of each day added up'
+  - name: receiver_in_max_before
+    logicalType: number
+    physicalType: double
+    required: true
+    description: 'The largest ACH transfer, in US dollars, that the receiver received in the 28 days before the day'
+  - name: receiver_in_days_before
+    logicalType: integer
+    physicalType: int
+    required: true
+    description: 'Days with an ACH transfer that the receiver received in the 28 days before the day'
+  - name: source_system
+    logicalType: string
+    physicalType: string
+    required: true
+    description: IBM
+    quality:
+    - id: source_system_valid
+      metric: invalidValues
+      arguments:
+        validValues:
+        - IBM
+      mustBe: 0
+      unit: rows
+      dimension: conformity
+      severity: error
+  - name: run_id
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Id of the Airflow run that wrote this row
+  - name: loaded_at
+    logicalType: date
+    physicalType: timestamp
+    required: true
+    description: When the row was written
+  - name: schema_version
+    logicalType: string
+    physicalType: string
+    required: true
+    description: Version of the table definition in code
+  quality:
+  - id: account_keys_exist
+    type: custom
+    engine: aml
+    implementation: 'check: keys_in_parent
+
+
+      columns: [from_account_key, to_account_key]
+
+
+      parent: account
+
+
+      parent_column: account_key
+
+      '
+    severity: error
+  - id: counts_not_negative
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE amount < 0 OR pair_known_days < 0 OR sender_out_n_today < 0 OR sender_out_amt_today < 0 OR sender_out_cpty_today < 0 OR sender_out_n_before < 0 OR sender_out_amt_before < 0 OR sender_out_cpty_before < 0 OR sender_out_max_before < 0 OR sender_out_days_before < 0 OR sender_in_n_today < 0 OR sender_in_amt_today < 0 OR sender_in_cpty_today < 0 OR sender_in_n_before < 0 OR sender_in_amt_before < 0 OR sender_in_cpty_before < 0 OR sender_in_max_before < 0 OR sender_in_days_before < 0 OR receiver_out_n_today < 0 OR receiver_out_amt_today < 0 OR receiver_out_cpty_today < 0 OR receiver_out_n_before < 0 OR receiver_out_amt_before < 0 OR receiver_out_cpty_before < 0 OR receiver_out_max_before < 0 OR receiver_out_days_before < 0 OR receiver_in_n_today < 0 OR receiver_in_amt_today < 0 OR receiver_in_cpty_today < 0 OR receiver_in_n_before < 0 OR receiver_in_amt_before < 0 OR receiver_in_cpty_before < 0 OR receiver_in_max_before < 0 OR receiver_in_days_before < 0
+    mustBe: 0
+    unit: rows
+    dimension: conformity
+    severity: error
+  - id: the_day_holds_the_transfer
+    type: sql
+    query: SELECT COUNT(*) FROM {object} WHERE sender_out_n_today < 1 OR receiver_in_n_today < 1 OR sender_out_amt_today + 0.01 < amount OR receiver_in_amt_today + 0.01 < amount
+    mustBe: 0
+    unit: rows
+    dimension: consistency
+    severity: error

@@ -108,6 +108,9 @@ shares_between_0_and_1:
 every_planted_name_is_accounted_for:
   says: Every planted name was found as a match, found as a review, or missed
   why: A name that is in none of the three would make the recall look better or worse without a trace.
+the_day_holds_the_transfer:
+  says: What the sender sent and the receiver received on the day includes the transfer itself
+  why: The features of the accounts are joined to each transfer; if the join took another account or another day, the model would learn from the wrong numbers.
 the_score_is_the_sum_of_its_parts:
   says: The risk score is the sum of its three parts, and none of them is below zero
   why: The parts are the explanation of the score. If they do not add up, nobody can say why a customer is of high risk.

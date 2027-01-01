@@ -74,7 +74,7 @@ def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one.
     Not the threshold test of UC6: its totals go through the driver, so Spark sees no column behind them (governance/tests/test_column_lineage.py)."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job
+    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
@@ -132,6 +132,13 @@ def run_jobs(spark) -> None:
                   f"VALUES ('a', 'e', DATE'{DAY}', 'TYPO')")
         return measure_job.run_screening(spark, source, DAY, RUN, write=day_writer(measure_job.replace_screening), **common)
 
+    def transfer_features() -> int:
+        """It refuses a month without an ACH transfer."""
+        spark.sql(f"INSERT INTO {local('aml_ibm.silver.transaction')} (txn_id, business_date, source_partition, from_account_key, to_account_key, payment_type) "
+                  f"VALUES ('ach', DATE'{DAY}', 'v', 'ibm|v|1|a', 'ibm|v|1|b', 'ACH')")
+        month = DAY[:7]
+        return transfer_features_job.run(spark, month, RUN, write=day_writer(transfer_features_job.replace_days(*rules_job.period(month))), **common)
+
     for source in ("amlgentex", "ibm"):
         ibm = {"variants": ["HI-Small"], "existing": lambda *args: set()} if source == "ibm" else {}
         jobs = [
@@ -144,6 +151,7 @@ def run_jobs(spark) -> None:
             lambda: screening(source),
             lambda: measured_rules(source),
             lambda: measured_screening(source),
+            *([transfer_features] if source == "ibm" else []),
         ]
         for job in jobs:
             if job() != 0:

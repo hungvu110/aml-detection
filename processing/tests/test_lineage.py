@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, experiment_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, tuning_job
+from aml_processing import daily_job, experiment_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job, tuning_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -15,7 +15,7 @@ DAILY_INPUTS = {
     "features_daily_<source>": {"account_daily_agg": {"transaction", "account_edge_daily", "account_counterparty"},
                                 "account_counterparty": {"account_edge_daily"}},
 }
-TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", "measure_rules_ibm", "try_thresholds", "try_thresholds_ibm", *DAILY_INPUTS}
+TESTED_DAGS = {"silver_static_datasets", "labels_static_datasets", "silver_transaction_<source>", "detect_rules_<source>", "screening", "measure", "measure_rules_ibm", "try_thresholds", "try_thresholds_ibm", "features_ach_ibm", *DAILY_INPUTS}
 
 
 def declared(source: str, dag: str) -> dict[str, set[str]]:
@@ -91,6 +91,11 @@ def test_the_measurement_of_the_rules_of_ibm():
 def test_the_job_of_the_threshold_test():
     names = experiment_job.tables("amlgentex")
     assert declared("amlgentex", "try_thresholds") == {names["threshold_experiment"]: {table for name, table in names.items() if name != "threshold_experiment"}}
+
+
+def test_the_job_of_the_transfer_features():
+    names = transfer_features_job.tables()
+    assert declared("ibm", "features_ach_ibm") == {names["ach_transfer_daily"]: {names["transaction"], names["account_counterparty"]}}
 
 
 def test_the_job_of_the_threshold_test_of_ibm():
