@@ -155,10 +155,10 @@ def test_on_the_first_days_of_a_source_everybody_is_new(spark):
     rule = R.Rule("R3", "1", {"window_days": 1, "min_new_counterparties": 2, "warm_up_days": 2})
     tx, first_seen = [], []
     for part, day in (("p", 1), ("p", 2), ("p", 3), ("p", 11), ("q", 10), ("q", 11), ("q", 12)):
-        a = f"IBM|{part}|1|a"
+        a = f"ibm|{part}|1|a"
         for n in (1, 2):
-            tx.append((f"{part}{day}{n}", day, a, f"IBM|{part}|1|{day}{n}", 10))
-            first_seen.append((a, f"IBM|{part}|1|{day}{n}", "OUT", day))
+            tx.append((f"{part}{day}{n}", day, a, f"ibm|{part}|1|{day}{n}", 10))
+            first_seen.append((a, f"ibm|{part}|1|{day}{n}", "OUT", day))
     found = raised(spark, [rule], tx, first_seen)
     assert sorted((account[4], day) for _, account, day in found) == [("p", 3), ("p", 11), ("q", 12)]
     assert sorted(day for _, _, day in raised(spark, [rule], tx, first_seen, first=11, last=12)) == [11, 12]     # the start is found when a later day is run alone

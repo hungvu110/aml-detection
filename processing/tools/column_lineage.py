@@ -114,7 +114,7 @@ def run_jobs(spark) -> None:
 
     def measured_rules(source: str) -> int:
         """It refuses a period where one of its tables is empty, and an alert on a transaction without a label. The transaction of IBM is the one of `rules`."""
-        account, case = ("IBM|v|1|a", "v|p") if source == "ibm" else ("a", "p")
+        account, case = ("ibm|v|1|a", "v|p") if source == "ibm" else ("a", "p")
         spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
                   f"VALUES ('1', 'R2', '1', '{account}', DATE'{DAY}', array('t'), false)")
         spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.txn_label')} (txn_id, business_date, is_sar) VALUES ('t', DATE'{DAY}', true)")

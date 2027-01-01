@@ -122,6 +122,8 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
             }
         outputs = [(names[name], *_built(name, frame, source, run_id)) for name, frame in results.items()]
         frames += [built for *_, built in outputs]
+        if (measured := M.alerts_measured(outputs[0][2], first, last)) != n_alerts:
+            return _nothing(log, f"the numbers stand for {measured} of the {n_alerts} alerts: some belong to no data set that was measured")
         _say(log, outputs, first, last)
         return _gate_and_write(spark, outputs, source, str(last), last, run_id, n_alerts, names, read, write or replace_periods(first, last), record, log, started)
     finally:

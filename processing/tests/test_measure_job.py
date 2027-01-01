@@ -4,7 +4,7 @@ import datetime as dt
 import pytest
 from pyspark.sql import functions as F
 
-from aml_processing import measure as M, measure_job as J
+from aml_processing import measure as M, measure_job as J, silver_static, silver_transaction
 
 from test_measure import BOTH, FEB, HITS, JAN, TRUTH, TXNS, day, frames
 
@@ -118,16 +118,16 @@ def keyed(df, column, prefix):
 
 def ibm_frames(spark):
     alerts, labels, bad_days, active, cases, _ = frames(spark)
-    key = "IBM|HI-Large|"
-    low = [(f"b{n}", "R4", "1", "IBM|LI-Large|m", day(n), [f"t{n}"], False) for n in DAYS]
+    key = "ibm|HI-Large|"
+    low = [(f"b{n}", "R4", "1", "ibm|LI-Large|m", day(n), [f"t{n}"], False) for n in DAYS]
     low_labels = [(f"t{n}", day(n), i < 2, "LI-Large|c1" if i < 2 else None) for i, n in enumerate(DAYS)]
     alerts = alerts.unionByName(spark.createDataFrame([(f"q{n}", "R9", "1", "x", day(n), ["n1"], True) for n in (5, 20, 34)], alerts.schema))
     given = {
         "alert_raw": keyed(alerts, "account_key", key).unionByName(spark.createDataFrame(low, alerts.schema)),
         "txn_label": keyed(labels, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame(low_labels, labels.schema)),
-        "account_label_daily": keyed(bad_days, "account_key", key).unionByName(spark.createDataFrame([("IBM|LI-Large|m", day(n), True) for n in DAYS[:2]], "account_key string, business_date date, is_sar_day boolean")),
-        "account_daily_agg": keyed(active, "account_key", key).unionByName(spark.createDataFrame([("IBM|LI-Large|m", day(n)) for n in DAYS], active.schema)),
-        "laundering_pattern": keyed(cases, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame([("LI-Large|c1", "IBM|LI-Large|m", "stack", day(5))], cases.schema)),
+        "account_label_daily": keyed(bad_days, "account_key", key).unionByName(spark.createDataFrame([("ibm|LI-Large|m", day(n), True) for n in DAYS[:2]], "account_key string, business_date date, is_sar_day boolean")),
+        "account_daily_agg": keyed(active, "account_key", key).unionByName(spark.createDataFrame([("ibm|LI-Large|m", day(n)) for n in DAYS], active.schema)),
+        "laundering_pattern": keyed(cases, "pattern_id", "HI-Large|").unionByName(spark.createDataFrame([("LI-Large|c1", "ibm|LI-Large|m", "stack", day(5))], cases.schema)),
     }
     of = F.when(F.col("txn_id").startswith("t"), "LI-Large").otherwise("HI-Large")
     return {**given, "transaction": given["txn_label"].select("txn_id", "business_date", of.alias("source_partition"))}
@@ -178,7 +178,7 @@ def not_low(given, name, column, days="true"):
     return {name: given[name].where(f"NOT ({column} AND {days})")}
 
 
-OF_LOW, FEBRUARY = "account_key LIKE 'IBM|LI-Large|%'", "business_date >= '2025-02-01'"
+OF_LOW, FEBRUARY = "account_key LIKE 'ibm|LI-Large|%'", "business_date >= '2025-02-01'"
 
 
 def test_a_month_in_which_a_data_set_has_no_transaction_has_no_row(spark):
@@ -196,6 +196,24 @@ def test_a_day_with_few_transactions_may_have_no_alert(spark, monkeypatch):
     monkeypatch.setattr(J, "BUSY_DAY", 100)
     code, written, _ = ibm_rules(spark, lambda given: not_low(given, "alert_raw", OF_LOW, "business_date = '2025-01-20'"))
     assert code == 0 and written
+
+
+def test_the_data_set_is_read_from_the_keys_that_the_silver_jobs_make(spark):
+    """On 1 Jan 2027 the filter looked for `IBM|` and the keys begin with `ibm|`: every alert was left out, and every recall was 0."""
+    raw = spark.createDataFrame([(v, "HI-Large", "1", "x") for v in ("HI-Large", "LI-Large")], "variant string, other string, bank_id string, account_number string")
+    for key in (silver_static._ibm_key(raw), silver_transaction._ibm_key(F.col("bank_id"), F.col("account_number"))):
+        made = raw.withColumn("account_key", key)
+        for variant in ("HI-Large", "LI-Large"):
+            assert [r["variant"] for r in M.of_variant(made, variant, "account_key").collect()] == [variant]
+        assert M.with_variant(made.withColumnRenamed("variant", "was")).where("was = variant").count() == 2
+
+
+def test_an_alert_that_belongs_to_no_data_set_stops_the_measurement(spark):
+    def one_lost(given):
+        lost = given["alert_raw"].where("alert_id = 'a1'").withColumn("alert_id", F.lit("lost")).withColumn("account_key", F.lit("ibm|Other|1|x"))
+        return {"alert_raw": given["alert_raw"].unionByName(lost)}
+
+    assert ibm_rules(spark, one_lost) == (1, {}, [])
 
 
 @pytest.mark.parametrize("change", [
