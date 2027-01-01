@@ -232,6 +232,8 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 | R2 Tiền vào ra nhanh | Tiền ra ≥ 90% tiền vào và tiền vào ≥ 200 triệu | 2 ngày (AMLGentex) · 48 giờ (IBM) | Pass-through | Có, M1–M3 ngày 04/03 | AMLGentex (biến thể balance), IBM (biến thể flow) |
 | R3 Nhiều đối tác | Chuyển đến hoặc nhận từ ≥ 3 tài khoản mới | 1 ngày (AMLGentex) · 24 giờ (IBM) | Fan-out, fan-in đơn giản | Có, X ngày 03/03 và Y ngày 04/03 | AMLGentex, IBM |
 | R4 Đối tác rủi ro cao | Chuyển đến hoặc nhận từ ngân hàng thuộc danh sách FATF, hoặc ngân hàng có `bank_category = CRYPTO_EXCHANGE` | 1 ngày | Khu vực rủi ro cao, phơi nhiễm tiền số | Không (X không giao dịch với nhóm này) | Chỉ IBM (cần `silver.bank`) |
+| R6 Phân tán dài ngày (đang thử) | Từ 3 tài khoản mới gặp trong cửa sổ, mỗi tài khoản nhận một khoản lớn | 28 ngày | Phân tán trong nhiều tuần | Không | IBM |
+| R7 Gom tiền (đang thử) | Từ 4 tài khoản mới gặp trong cửa sổ, mỗi tài khoản gửi vào một khoản lớn | 28 ngày | Gom tiền trong nhiều tuần | Không | IBM |
 | R5 Khách rủi ro cao | Như R1–R3 nhưng ngưỡng hạ 30% nếu hạng UC1 là cao | Theo rule gốc | Kết hợp | Y bị bắt sớm hơn | Chỉ AMLGentex (cần hạng rủi ro của UC1) |
 
 **Phần đang có (30/12/2026): R2 và R3 trên AMLGentex**, DAG `detect_rules_amlgentex`, mỗi lần chạy một tháng, cảnh báo ghi vào `gold.alert_raw`. Ngưỡng nằm trong `reference/rules.yaml`, một file của repo: pull request chính là bước duyệt ngưỡng, cho đến khi UC6 đề xuất ngưỡng và cần bảng `aml_shared.config.rule_config`. Đo trên dữ liệu thật, các rule khác bảng trên ở những điểm sau:
@@ -255,6 +257,8 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **Kết quả giữ vững trên những ngày để dành.** Các vụ của HI-Large ở đó chỉ còn những giao dịch cuối của 514 vụ bắt đầu trước tháng 10, nên bắt được ít vụ hơn; tỷ lệ giao dịch rửa tiền bắt được thì vẫn như trước.
 - **R1 chuyển sang chạy thử (`SHADOW`):** trong 97 ngày nó không có cảnh báo nào đúng. R4 không được thử.
 - **Phần lớn mức tăng đến từ việc chỉ xét ACH và nhìn lại nhiều tuần.** ACH mang phần lớn giao dịch rửa tiền là do cách tạo dữ liệu. Trên thanh toán thật, kết quả sẽ thấp hơn.
+
+- **Hai rule đang được thử bên cạnh: R6 và R7,** chỉ trong phần thử ngưỡng. R2 và R3 thấy được hình dạng của 62% số vụ HI-Large: không vụ gom tiền nào, và một phần ba số vụ phân tán, vì các vụ này kéo dài cả tháng. R6 và R7 tìm nhiều người nhận hoặc người gửi mới trong 28 ngày, mỗi người với một giao dịch lớn, vì tài khoản bình thường cũng gặp người mới nhưng với số tiền nhỏ. Chưa có phiên bản nào của chúng được dùng.
 
 Phiên bản 1, mô tả dưới đây, là điểm bắt đầu.
 

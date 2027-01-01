@@ -34,6 +34,7 @@ class Plan:
     one_in: int
     sets: list[R.Rule]                      # the version of each is its id in the experiment
     in_use: frozenset[Name]                 # without R4, which needs the banks
+    keep_in_use: bool = False               # what runs stays as it is, and only other rules are chosen beside it
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,14 @@ def load_plan(path: str | None = None, rules_path: str | None = None) -> Plan:
     running = [R.Rule(rule.rule_id, set_id(rule.params), rule.params) for rule in R.load_rules("IBM", rules_path) if not rule.is_shadow and rule.rule_id not in R.NEEDS_BANKS]
     sets += [rule for rule in running if (rule.rule_id, rule.version) not in names]
     return Plan(hashlib.sha256(text).hexdigest()[:12], tuple(said["variants"]), periods, said["max_alerts_per_day"], said["hard_alerts_per_day"], said["alerts_per_extra_case"], said["good_enough"], int(said["one_in"]), sets,
-                frozenset((rule.rule_id, rule.version) for rule in running))
+                frozenset((rule.rule_id, rule.version) for rule in running), _keeps(said, running))
+
+
+def _keeps(said: dict, running: list[R.Rule]) -> bool:
+    keep = said.get("keep_in_use", False)
+    if not isinstance(keep, bool) or keep and {rule.rule_id for rule in running} & set(said["grid"]):
+        raise R.RuleError("keep_in_use: a rule that stays as it is has no grid")
+    return keep
 
 
 def _weighted(df: DataFrame, laundering: DataFrame, one_in: int) -> DataFrame:
@@ -125,9 +133,12 @@ def together(names: frozenset[Name], scores: Scores, variant: str) -> Found:
 def chosen(plan: Plan, scores: Scores, cases: dict[str, int]) -> frozenset[Name]:
     """One set of each rule, or none, as reference/threshold_grid_ibm.yaml says it. `cases`: how many there are in each data set."""
     period = plan.periods[DEV]
-    options = {}
+    kept = {rule_id: [(rule_id, version)] for rule_id, version in plan.in_use} if plan.keep_in_use else {}
+    options = dict(kept)
     for rule in plan.sets:
-        options.setdefault(rule.rule_id, [None]).append((rule.rule_id, rule.version))
+        name = (rule.rule_id, rule.version)
+        if rule.rule_id not in kept:
+            options.setdefault(rule.rule_id, [None]).append(name)
     found = []
     for combination in itertools.product(*options.values()):
         names = frozenset(name for name in combination if name)
@@ -141,7 +152,10 @@ def chosen(plan: Plan, scores: Scores, cases: dict[str, int]) -> frozenset[Name]
         best = max(recall for recall, *_ in among)
         return min((f for f in among if f[0] >= best - plan.good_enough), key=lambda f: (f[1], -f[0], f[2]))
 
-    start = pick([f for f in found if f[1] <= plan.max_alerts_per_day])
+    within = [f for f in found if f[1] <= plan.max_alerts_per_day]
+    if not within:
+        raise R.RuleError("what is in use already raises more alerts than the limit: there is no room for another rule")
+    start = pick(within)
     worth_it = [f for f in found if f[1] > plan.max_alerts_per_day and f[0] > start[0] and f[3] > start[3]
                 and (f[1] - start[1]) * period.days <= plan.alerts_per_extra_case * (f[3] - start[3])]
     return frozenset(pick([start, *worth_it])[2])

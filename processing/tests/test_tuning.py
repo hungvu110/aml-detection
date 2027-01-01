@@ -17,8 +17,8 @@ R3 = R.Rule("R3", "two", {"window_days": 1, "min_new_counterparties": 2, "ach_on
 PERIODS = {DEV: Period(dt.date(2022, 8, 1), dt.date(2022, 8, 20)), HOLDOUT: Period(dt.date(2022, 8, 21), dt.date(2022, 8, 31))}
 
 
-def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=0.0, one_in=1, hard=None, per_case=1):
-    return T.Plan("exp1", (H, L), PERIODS, most, hard or most, per_case, good_enough, one_in, list(sets), frozenset(in_use))
+def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=0.0, one_in=1, hard=None, per_case=1, keep=False):
+    return T.Plan("exp1", (H, L), PERIODS, most, hard or most, per_case, good_enough, one_in, list(sets), frozenset(in_use), keep)
 
 
 def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
@@ -41,9 +41,35 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
         T.load_plan(str(path))
 
 
-def test_a_rule_can_have_several_grids():
-    sets = {s.version for s in REPOSITORY.sets if s.rule_id == "R2"}
-    assert any("window_days=35" in v for v in sets) and any("min_out_share=0.7" in v for v in sets) and not any("window_days=35" in v and "min_out_share=0.7" in v for v in sets)
+def changed(tmp_path, **change):
+    with open(T.os.path.join(T.reference_dir(), "threshold_grid_ibm.yaml")) as handle:
+        said = yaml.safe_load(handle)
+    path = tmp_path / "grid.yaml"
+    path.write_text(yaml.safe_dump({**said, **change}))
+    return str(path)
+
+
+def test_a_rule_can_have_several_grids(tmp_path):
+    one = {"window_days": [28], "min_new_counterparties": [3], "min_amount": [1000]}
+    sets = [s for s in T.load_plan(changed(tmp_path, grid={"R6": [one, {**one, "window_days": [7, 14]}]})).sets if s.rule_id == "R6"]
+    assert sorted(s.params["window_days"] for s in sets) == [7, 14, 28]
+
+
+def test_the_repository_keeps_what_runs_and_chooses_other_rules_beside_it(tmp_path):
+    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R6", "R7"}
+    with pytest.raises(R.RuleError, match="has no grid"):
+        T.load_plan(changed(tmp_path, grid={"R3": {"window_days": [1], "min_new_counterparties": [3]}}))
+
+
+def test_what_runs_stays_when_it_is_kept():
+    """R2 in use catches little. Alone the better set would take its place; kept, R3 is put beside it, and it takes its part of the limit."""
+    two, three = [R.Rule("R2", v, {}) for v in ("now", "better")], R.Rule("R3", "x", {})
+    scores = {(name, v): f for v in (H, L) for name, f in ((("R2", "now"), found(100, "a")), (("R2", "better"), found(100, "a", "b", "c")), (("R3", "x"), found(50, "d")))}
+    def best(keep, most):
+        return T.chosen(plan([*two, three], [("R2", "now")], most, keep=keep), scores, {H: 4, L: 4})
+    assert best(False, 400) == {("R2", "better"), ("R3", "x")} and best(True, 400) == {("R2", "now"), ("R3", "x")} and best(True, 250) == {("R2", "now")}
+    with pytest.raises(R.RuleError, match="no room"):
+        best(True, 150)
 
 
 def test_the_limit_looks_at_the_last_days_too():
@@ -187,6 +213,17 @@ def test_the_holdout_is_measured_once_for_what_was_suggested(spark, tried):
     assert {(r["split"], r["n_cases"]) for r in rows.values()} == {(HOLDOUT, 1)} and rows[H, T.ALL, T.SUGGESTED]["n_cases_found"] == 1
     assert run_job(spark, "confirm", [*before(tried), ("another", HOLDOUT, "R2", "any", True, False)]) == (1, {}, [])
     assert run_job(spark, "try", [*before(tried), ("exp1", HOLDOUT, "R2", "any", True, False)]) == (1, {}, [])
+
+
+def test_a_rule_may_look_at_the_holdout_once_beside_what_is_kept(spark):
+    """R2 was there before, and stays as it is. R3 was suggested beside it and was never there, so it may look; the next time it may not."""
+    kept = plan(keep=True)
+    tried_before = [("exp1", DEV, "R2", "any", True, True), ("exp1", DEV, "R3", "two", False, True), ("older", HOLDOUT, "R2", "any", False, True), ("older", HOLDOUT, T.ALL, T.IN_USE, True, False)]
+    code, rows, _ = run_job(spark, "confirm", tried_before, kept)
+    assert code == 0 and {name[1:] for name in rows} == {("R2", "any"), ("R3", "two"), (T.ALL, T.IN_USE), (T.ALL, T.SUGGESTED)}
+    assert run_job(spark, "confirm", [*tried_before, ("older", HOLDOUT, "R3", "one", False, True)], kept) == (1, {}, [])
+    assert run_job(spark, "confirm", tried_before) == (1, {}, [])                                  # the rules in use were free to change
+    assert run_job(spark, "confirm", tried_before[:1], kept) == (1, {}, [])                        # nothing new was suggested
 
 
 def test_there_is_nothing_to_confirm_before_the_sets_were_tried_or_when_another_version_runs(spark, tried):
