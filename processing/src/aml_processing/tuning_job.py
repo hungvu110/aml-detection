@@ -25,7 +25,7 @@ RESULT = ("variant string, experiment_id string, split string, rule_id string, p
 
 
 def tables() -> dict[str, str]:
-    return {"transaction": "aml_ibm.silver.transaction", "bank": "aml_ibm.silver.bank", "account_counterparty": "aml_ibm.features.account_counterparty",
+    return {"transaction": "aml_ibm.silver.transaction", "account_counterparty": "aml_ibm.features.account_counterparty",
             "txn_label": "aml_labels.ibm.txn_label", "threshold_experiment": "aml_ibm.gold.threshold_experiment"}
 
 
@@ -69,8 +69,7 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
     ach = T.touching(everything.where(F.col("payment_type") == R.ACH), laundering, plan.one_in).persist()
     seen = T.tried(read(names["account_counterparty"]).where((F.col("first_date") <= F.lit(period.last)) & ours).select("account_key", "cpty_account_key", "direction", "first_date"),
                    laundering, plan.one_in).persist()
-    bank = read(names["bank"]).select("variant", "bank_id", "bank_category").persist()
-    frames = [bad, of, laundering, ach, seen, bank]
+    frames = [bad, of, laundering, ach, seen]
     try:
         counts = {r["variant"]: r for r in of.where(in_period).groupBy("variant").agg(F.count("*").alias("n_bad"), F.countDistinct("pattern_id").alias("n_cases")).collect()}
         log.info("read", laundering_accounts=laundering.count(), ach_transfers=ach.count(), pairs=seen.count(), sets=len(sets),
@@ -83,7 +82,7 @@ def run(spark, mode: str, run_id: str, read=None, write=None, record=in_the_log_
         scores: T.Scores = {}
         for rule in sets:
             began = time.monotonic()
-            alerts = R.alerts(ach if rule.params.get("ach_only") else everything, seen, [rule], period.first, period.last, None, bank if rule.rule_id in R.NEEDS_BANKS else None,
+            alerts = R.alerts(ach if rule.params.get("ach_only") else everything, seen, [rule], period.first, period.last,
                               only=lambda df: T.tried(df, laundering, plan.one_in))
             for variant, found in T.score(alerts, bad, laundering, plan, period).items():
                 scores[(rule.rule_id, rule.version), variant] = found
