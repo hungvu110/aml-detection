@@ -94,6 +94,8 @@ def run_jobs(spark) -> None:
 
     def rules(source: str) -> int:
         spark.sql(f"INSERT INTO {local(f'aml_{source}.silver.transaction')} (business_date) VALUES (DATE'{DAY}')")      # it refuses a month without a transaction
+        if source == "ibm":      # nor banks without a crypto exchange
+            spark.sql(f"INSERT INTO {local('aml_ibm.silver.bank')} (variant, bank_id, bank_category) VALUES ('v', '1', 'CRYPTO_EXCHANGE')")
         month = DAY[:7]
         return rules_job.run(spark, source, month, RUN, write=day_writer(rules_job.replace_alerts(*rules_job.period(month))), **common)
 
@@ -137,7 +139,7 @@ def run_jobs(spark) -> None:
             lambda: transaction_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **ibm, **common),
             lambda: daily_job.run(spark, source, DAY, RUN, write=day_writer(transaction_job.replace_day), **common),
             lambda: features_job.run(spark, source, DAY, RUN, write=day_writer(features_job.write_features), **common),
-            *([lambda: risk(source), lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else []),
+            *([lambda: risk(source), lambda: rules(source), lambda: graph(source)] if source == "amlgentex" else [lambda: rules(source)]),
             lambda: screening(source),
             *([lambda: measured_rules(source)] if source == "amlgentex" else []),
             lambda: measured_screening(source),

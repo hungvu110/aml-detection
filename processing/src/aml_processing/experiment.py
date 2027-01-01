@@ -58,12 +58,12 @@ def load_grid(path: str | None = None, rules_path: str | None = None, patterns_p
     periods = {split: Period(said[split.lower()]["first_day"], said[split.lower()]["last_day"]) for split in (DEV, HOLDOUT)}
     if not periods[DEV].first <= periods[DEV].last < periods[HOLDOUT].first <= periods[HOLDOUT].last:
         raise R.RuleError("the holdout must come after the days the thresholds are chosen on")
-    known = {**R.RULES, **G.PATTERNS}
+    known, optional = {**R.RULES, **G.PATTERNS}, {**R.OPTIONAL, **G.OPTIONAL}
     sets = []
     for rule_id, values in said["grid"].items():
         for combination in itertools.product(*values.values()):
             params = {name: value for name, value in zip(values, combination) if value is not None}
-            R.check_params(f"{rule_id} {params}", rule_id, params, known, G.OPTIONAL)
+            R.check_params(f"{rule_id} {params}", rule_id, params, known, optional)
             G.check_limits(f"{rule_id} {params}", params)
             sets.append(R.Rule(rule_id, set_id(params), params))
     names = [(rule.rule_id, rule.version) for rule in sets]

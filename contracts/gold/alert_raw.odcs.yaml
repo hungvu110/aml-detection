@@ -16,9 +16,10 @@ description:
   purpose: 'The raw alerts, before UC5 groups them into cases. Each row says which rule and version raised it, what was observed, the thresholds and the
     transactions: enough to explain the alert without running anything again. GRAIN: one rule version on one account on one day; for UC4 one hit of graph_pattern_hit'
 customProperties:
-- property: catalogs          # aml_ibm joins with the rules of IBM
+- property: catalogs
   value:
   - aml_amlgentex
+  - aml_ibm
 - property: kind
   value: output
 - property: classification

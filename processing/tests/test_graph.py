@@ -8,7 +8,7 @@ import yaml
 from aml_processing import graph as G
 from aml_processing.rules import Rule, RuleError
 
-TRANSACTION = "txn_id string, business_date date, from_account_key string, to_account_key string, amount_base decimal(18,4)"
+TRANSACTION = "txn_id string, business_date date, from_account_key string, to_account_key string, amount_base decimal(18,4), txn_ts timestamp, payment_type string"
 EDGE = "business_date date, src_account_key string, dst_account_key string, first_ts timestamp, last_ts timestamp, amount_base_sum decimal(18,4)"
 CYCLE = Rule("CYCLE", "1", {"window_days": 14, "max_accounts": 5})
 SCATTER = Rule("SCATTER_GATHER", "1", {"window_days": 14, "min_middlemen": 2})
@@ -23,7 +23,7 @@ def frames(spark, tx):
     rows, edges = [], {}
     for i, day, src, dst, amount, *hour in tx:
         when = dt.datetime.combine(d(day), dt.time(hour[0] if hour else 0))
-        rows.append((i, d(day), src, dst, Decimal(str(amount))))
+        rows.append((i, d(day), src, dst, Decimal(str(amount)), when, "TRANSFER"))
         first, last, total = edges.get((day, src, dst), (when, when, Decimal(0)))
         edges[day, src, dst] = (min(first, when), max(last, when), total + Decimal(str(amount)))
     return (spark.createDataFrame(rows, TRANSACTION),

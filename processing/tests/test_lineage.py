@@ -60,6 +60,8 @@ def test_the_jobs_of_the_tiers_the_rules_and_the_graph():
     assert declared("amlgentex", "detect_rules_<source>") == {risk["customer_risk_daily"]: {risk["account_profile"], risk["account_edge_daily"]},
                                                               rules["alert_raw"]: {rules["transaction"], rules["account_counterparty"], rules["customer_risk_daily"], *of_the_graph},
                                                               graph["graph_pattern_hit"]: of_the_graph}
+    ibm = rules_job.tables("ibm")
+    assert declared("ibm", "detect_rules_<source>") == {ibm["alert_raw"]: {ibm["transaction"], ibm["bank"], ibm["account_counterparty"]}}
 
 
 @pytest.mark.parametrize("source", SOURCES)

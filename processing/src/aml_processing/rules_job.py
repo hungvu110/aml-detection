@@ -2,9 +2,11 @@
 
     detect_rules.py <source> <YYYY-MM or YYYY-MM-DD> --run-id <id>
 
-Reads the silver `transaction`, the first-seen pairs `features.account_counterparty` and the risk tiers `gold.customer_risk_daily` (UC1, for R5), runs the rules of reference/rules.yaml, opens the quality
-gate, and replaces the alerts of the rules in the period. Running a period again gives the same alerts, and removes those of a version that is gone.
-A month at a time, because a year of history day by day is 365 Spark jobs that each last longer to start than to run.
+Reads the silver `transaction`, the first-seen pairs `features.account_counterparty`, for AMLGentex the risk tiers `gold.customer_risk_daily` (UC1, for
+R5) and for IBM the banks `silver.bank` (for R4), runs the rules of reference/rules.yaml, opens the quality gate, and replaces the alerts of the rules in
+the period. Running a period again gives the same alerts, and removes those of a version that is gone.
+AMLGentex a month at a time, because a year day by day is 365 Spark jobs that each last longer to start than to run. IBM a day at a time: a day has up to
+7 million transactions, and a month would not fit in the one executor of a job.
 
 Runs as svc-detect, which cannot read a label (doc 06 s4.2). The alerts of UC2 and UC4 are in the same table and are left alone. The results of the gate
 are in the log of the job only: `dq_result` is written by svc-pipeline alone (a golden question of the access policy, doc 14 s10).
@@ -25,14 +27,18 @@ from aml_processing import rules as R, silver_static as S
 from aml_processing.transaction_job import _gate_and_write
 
 CONTRACT = "gold/alert_raw.odcs.yaml"
+# what the rules read of a transaction; kept in memory, so no column more
+COLUMNS = ["txn_id", "business_date", "txn_ts", "source_partition", "from_account_key", "to_account_key", "from_bank", "to_bank", "amount_base", "payment_type"]
 
 
 def tables(source: str) -> dict[str, str]:
-    if source != S.AMLGENTEX:      # IBM comes with its own thresholds and with R1
-        raise SystemExit(f"there is no rule for the source {source!r} yet")
-    return {"transaction": f"aml_{source}.silver.transaction", "account": f"aml_{source}.silver.account",
-            "account_counterparty": f"aml_{source}.features.account_counterparty", "customer_risk_daily": f"aml_{source}.gold.customer_risk_daily",
-            "alert_raw": f"aml_{source}.gold.alert_raw"}
+    if source not in S.SOURCE_SYSTEM:
+        raise SystemExit(f"unknown source {source!r}")
+    names = {"transaction": f"aml_{source}.silver.transaction", "account": f"aml_{source}.silver.account",
+             "account_counterparty": f"aml_{source}.features.account_counterparty", "alert_raw": f"aml_{source}.gold.alert_raw"}
+    if source == S.IBM:            # it declares neither an age nor an income, so it has no risk tiers; only it says what kind of bank an account is at
+        return names | {"bank": f"aml_{source}.silver.bank"}
+    return names | {"customer_risk_daily": f"aml_{source}.gold.customer_risk_daily"}
 
 
 def period(text: str) -> tuple[date, date]:
@@ -79,7 +85,7 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
     log.section("1/6 job")
     log.info("the rules started", source=source, first_day=first, last_day=last, run_id=run_id, rules=",".join(f"{r.rule_id}v{r.version}" for r in rules))
     log.section("2/6 read silver and the first-seen pairs")
-    transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))).persist()
+    transaction = read(names["transaction"]).where(F.col("business_date").between(F.lit(start), F.lit(last))).select(*COLUMNS).persist()
     try:
         source_rows = transaction.where(F.col("business_date") >= F.lit(first)).count()       # not the days before it, or a period that is not loaded would pass
         log.info("silver transactions of the period", first_day=first, rows=source_rows, windows_reach_back_to=start)
@@ -87,16 +93,24 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
             log.section("result: failed, nothing written")
             log.error("no transaction in the period: silver is not loaded, and an empty answer would look like a quiet month")
             return 1
-        risk = read(names["customer_risk_daily"])
-        without = days_without_tiers(risk, read(names["transaction"]), first, last)
-        if without:
-            log.section("result: failed, nothing written")
-            log.error("days without the risk tiers of UC1: R5 would find nobody of high risk", days=len(without), first_missing=without[0])
-            return 1
+        risk = bank = None
+        if "customer_risk_daily" in names:
+            risk = read(names["customer_risk_daily"])
+            without = days_without_tiers(risk, read(names["transaction"]), first, last)
+            if without:
+                log.section("result: failed, nothing written")
+                log.error("days without the risk tiers of UC1: R5 would find nobody of high risk", days=len(without), first_missing=without[0])
+                return 1
+        if "bank" in names:
+            bank = read(names["bank"])
+            if bank.where(F.col("bank_category") == R.CRYPTO_EXCHANGE).isEmpty():
+                log.section("result: failed, nothing written")
+                log.error("no crypto exchange among the banks: silver is not loaded, and R4 would find nothing without a word")
+                return 1
         log.section("3/6 run the rules")
         contract = contract_rules.load(os.path.join(contracts_dir(), CONTRACT))
         columns = [p["name"] for p in contract["schema"][0]["properties"]]
-        found = R.alerts(transaction, read(names["account_counterparty"]), rules, first, last, risk)
+        found = R.alerts(transaction, read(names["account_counterparty"]), rules, first, last, risk, bank)
         built = S.with_control(found, source=source, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None),
                                schema_version=str(contract["version"])).select(*columns).persist()
         try:
@@ -115,7 +129,7 @@ def run(spark, source: str, when: str, run_id: str, read=None, write=None, recor
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("source", choices=[S.AMLGENTEX])
+    parser.add_argument("source", choices=sorted(S.SOURCE_SYSTEM))
     parser.add_argument("period", help="a month 2025-01, or a day 2025-01-05")
     parser.add_argument("--run-id", required=True)
     args = parser.parse_args(argv)

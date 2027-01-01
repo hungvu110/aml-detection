@@ -12,6 +12,10 @@ IBM_VARIANTS = {
 }
 
 
+# The last day on which the large variants of IBM have their ordinary traffic (both are 97 days long). The few transactions of the days after it
+# only finish what had begun, so an alert there says little about a rule.
+IBM_LAST_FULL_DAY = "2022-11-05"
+
 # First and last business_date of amlgentex/tx_log: one file set for each day of 2025.
 AMLGENTEX_TX_LOG_DAYS = ("2025-01-01", "2025-12-31")
 
