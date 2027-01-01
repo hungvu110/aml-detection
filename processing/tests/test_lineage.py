@@ -107,7 +107,7 @@ def test_no_label_feeds_silver_features_or_an_alert():
     made = {(job["dag"], table): inputs for job in yaml.safe_load((ROOT / "governance/lineage.yaml").read_text())["jobs"] for source in job["sources"]
             for table, inputs in declared(source, job["dag"]).items()}
     totals = {table for dag, table in made if dag in ("measure", "measure_rules_ibm", "try_thresholds")}
-    assert len(totals) == 7
+    assert len(totals) == 8
     for (dag, table), inputs in made.items():
         assert not inputs & totals, table
         if not table.startswith("aml_labels.") and table not in totals:
