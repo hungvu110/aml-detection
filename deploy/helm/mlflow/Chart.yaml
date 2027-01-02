@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mlflow
+description: MLflow with sign-in through Keycloak (docs 06, 07, 08) - where the models and their versions are kept
+type: application
+version: 0.1.0
+appVersion: "3.19.0"

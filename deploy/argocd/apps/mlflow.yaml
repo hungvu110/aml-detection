@@ -1,0 +1,28 @@
+# MLflow (doc 08 s7): where the models are kept. Wave 5: it signs people in at Keycloak (wave 4), keeps its records in Postgres (wave 3) and its files in the bucket
+# aml-mlflow. Its two databases and its Keycloak client are made by the provisioners of those charts, which may finish after this one: until then the pod starts again.
+# Needs the Secrets mlflow-db, mlflow-oidc and mlflow-session, and the key mlflow-server in minio-users (all from platform-secrets). The chart is ours; the image tag in
+# deploy/values/mlflow/values.yaml is written by the mlflow-image workflow.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mlflow
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: aml
+  source:
+    repoURL: https://github.com/hungvu110/aml-detection.git
+    targetRevision: main
+    path: deploy/helm/mlflow
+    helm:
+      releaseName: mlflow
+      valueFiles:
+        - ../../values/mlflow/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

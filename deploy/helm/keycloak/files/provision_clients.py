@@ -16,6 +16,8 @@ carries the audience of the scope kc-admin-api, which admin-cli has and a client
 `postLogoutRedirectUris` are the pages Keycloak may send a user back to after the logout (default: the redirect URIs).
 `serviceAccountEmail` is set (verified) on the client's service account: Unity Catalog maps a token to its registered user by
 the e-mail claim, as for the svc-* clients of the realm file (the console's lookup identity, doc 14 s9).
+`mappersOnly`: true is for a client that the realm file made: only its `protocolMappers` are added or updated. Its secret, its
+flows and its roles are not read and not changed, and the job fails when it is not there.
 KEYCLOAK_URL, KEYCLOAK_ADMIN_USER, KEYCLOAK_ADMIN_PASSWORD: the bootstrap admin of the realm master.
 Never prints a secret. Standard library only (python:3.12-alpine).
 """
@@ -123,6 +125,13 @@ def ensure_client(kc: Http, spec: dict, secret: str) -> str:
     return kc.call("GET", f"/admin/realms/{realm}/clients?" + urllib.parse.urlencode({"clientId": client_id}))[0]["id"]
 
 
+def existing_client(kc: Http, realm: str, client_id: str) -> str:
+    found = kc.call("GET", f"/admin/realms/{realm}/clients?" + urllib.parse.urlencode({"clientId": client_id})) or []
+    if not found:
+        raise SystemExit(f"client {client_id} does not exist in realm {realm}: mappersOnly does not make it")
+    return found[0]["id"]
+
+
 def ensure_mappers(kc: Http, realm: str, client_uuid: str, mappers: list[dict]) -> None:
     path = f"/admin/realms/{realm}/clients/{client_uuid}/protocol-mappers/models"
     have = {m["name"]: m for m in kc.call("GET", path) or []}
@@ -177,6 +186,8 @@ def main() -> int:
     wait = int(os.environ.get("WAIT_SECONDS", "1200"))
     secrets = {}
     for spec in specs:
+        if spec.get("mappersOnly"):
+            continue
         secret = wait_for(f"the secret of {spec['clientId']}", lambda s=spec: kube_secret(s["secret"]), wait)
         if not SECRET.match(secret):
             print(f"the secret of {spec['clientId']} must be at least 16 letters and digits", file=sys.stderr)
@@ -185,6 +196,9 @@ def main() -> int:
     kc = Http(os.environ["KEYCLOAK_URL"])
     admin_login(kc, os.environ["KEYCLOAK_ADMIN_USER"], os.environ["KEYCLOAK_ADMIN_PASSWORD"], wait)
     for spec in specs:
+        if spec.get("mappersOnly"):
+            ensure_mappers(kc, spec["realm"], existing_client(kc, spec["realm"], spec["clientId"]), spec["protocolMappers"])
+            continue
         client_uuid = ensure_client(kc, spec, secrets[spec["clientId"]])
         if spec.get("defaultClientScopes"):
             ensure_default_scopes(kc, spec["realm"], client_uuid, spec["defaultClientScopes"])

@@ -689,7 +689,7 @@ The figures below are the **first estimates**, kept for the parts that do not ex
 |---|---|
 | Base: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
 | Airflow (scheduler, API server, triggerer) | 2 GB |
-| MLflow, Kyuubi server (its engine counts as Spark) | 1 GB |
+| MLflow (0.5 GB without its job workers, 2.7 GB with them; measured on 2 January 2027), Kyuubi server (its engine counts as Spark) | 1.3 GB |
 | Spark History Server and its login proxy | 0.5–1 GB |
 | Spark Operator (controller and webhook) | 0.2–0.5 GB |
 | Monitoring (Prometheus, Grafana) | 1.5–2 GB |

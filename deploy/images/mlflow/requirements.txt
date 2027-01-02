@@ -1,0 +1,9 @@
+# The versions were tried together (documents 06 and 07: what an analyst, a validator and svc-mlops may do). Change them only together with the end-to-end check: the
+# sign-in plugin reads the names of MLflow's own calls, and both change every few days.
+mlflow==3.19.0
+mlflow-oidc-auth==11.18.1
+# 1.10 refuses a Keycloak that the pod reaches at another address than the browser, and the plugin has no setting for it yet: every sign-in of a person fails
+# (https://github.com/mlflow-oidc/mlflow-oidc-auth/issues/582). The plugin itself checks the issuer of every token against OIDC_ISSUER.
+authlib==1.9.12
+boto3>=1.35,<2
+psycopg2-binary>=2.9.10,<3      # named in the addresses of the databases: SQLAlchemy 2.1 would take psycopg 3

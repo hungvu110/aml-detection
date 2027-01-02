@@ -144,13 +144,13 @@ Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện củ
 |---|---|
 | Keycloak | Thêm nhóm `validator`; thêm client máy `svc-mlops` |
 | OPA / MinIO | Holdout chỉ cho `validator`: OPA lọc dòng với `analyst`, MinIO chặn prefix với `svc-mlops` (tài liệu 06, mục 6.5); bucket bằng chứng bật versioning |
-| MLflow | Chỉ `svc-mlops` ghi alias `champion`. Quyền theo alias của MLflow OSS **chưa kiểm chứng**; nếu không có, chặn ở DAG và bằng test G12 |
+| MLflow | Chỉ `svc-mlops` ghi alias `champion`. MLflow không có quyền riêng cho alias: ai đăng ký được phiên bản thì đặt được alias. Vì vậy chỉ `svc-mlops` được sửa mô hình, còn `analyst` nộp qua DAG (đã kiểm chứng 02/01/2027, `deploy/images/mlflow/e2e`) |
 | Airflow | Hai DAG mới: `model_train_submit` (train, gate, nộp) và `model_promote` (thấy bản `VALIDATED` thì kích hoạt). Giám sát dùng DAG sẵn có |
 | Postgres | Schema `model_gov` như mục 4 |
 
 ## 6. Kiểm thử âm
 
-Từ 02/01/2027, CI chạy G1 đến G10 trên Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Trước đó, G1 đến G10 **đã chạy thật trên Postgres 16** với bản mẫu ở mục 4 (19 kiểm tra gồm cả đường đi đúng; tất cả đạt). G11 và G12 chưa chạy.
+Từ 02/01/2027, CI chạy G1 đến G10 trên Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Trước đó, G1 đến G10 **đã chạy thật trên Postgres 16** với bản mẫu ở mục 4 (19 kiểm tra gồm cả đường đi đúng; tất cả đạt). G12 chạy trong CI từ 02/01/2027 (`deploy/images/mlflow/e2e/mlflow_e2e.py`). G11 chưa chạy.
 
 | # | Danh tính | Hành động | Kết quả đúng | Đã chạy |
 |---|---|---|---|---|
@@ -165,7 +165,7 @@ Từ 02/01/2027, CI chạy G1 đến G10 trên Postgres 17 (`deploy/helm/postgre
 | G9 | `svc-mlops` | Kích hoạt bản `DRAFT` hoặc `REJECTED` | Lỗi `transition` | Có |
 | G10 | `svc-mlops` | Gỡ bản quá hạn kiểm định lại | Thành công; cờ chỉ hiện ở view | Có |
 | G11 | `analyst`, `svc-mlops` | Đọc nhãn trong 8 tuần holdout | `analyst`: 0 dòng (lọc dòng OPA); `svc-mlops`: 403 (MinIO) | Chưa |
-| G12 | Người dùng thường | Ghi alias `champion` trên MLflow | Từ chối | Chưa |
+| G12 | Người dùng thường | Ghi alias `champion` trên MLflow | Từ chối | Có |
 
 ## 7. Đã áp dụng vào tài liệu khác (duyệt ngày 10/12/2026)
 
@@ -174,4 +174,4 @@ Từ 02/01/2027, CI chạy G1 đến G10 trên Postgres 17 (`deploy/helm/postgre
 
 ## 8. Chưa kiểm chứng
 
-Quyền theo alias của MLflow OSS; hình dạng input của OPA provider trong UC OSS 0.8; quy định NHNN. Ở dự án một người, "độc lập" nghĩa là độc lập về danh tính và quyền, không phải về con người; nên nói rõ điều này khi trình bày dự án.
+Hình dạng input của OPA provider trong UC OSS 0.8; quy định NHNN. Ở dự án một người, "độc lập" nghĩa là độc lập về danh tính và quyền, không phải về con người; nên nói rõ điều này khi trình bày dự án.

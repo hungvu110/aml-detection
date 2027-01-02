@@ -1,0 +1,52 @@
+# Chart defaults. Environment values live in deploy/values/mlflow/values.yaml, which also holds the image tag that CI rewrites after every image build.
+replicaCount: 1             # 0 switches MLflow off (change it in Git, not with kubectl)
+
+image:
+  repository: ghcr.io/hungvu110/aml-mlflow
+  tag: ""                   # required: set in deploy/values/mlflow/values.yaml
+  pullPolicy: IfNotPresent
+
+# Who may do what (document 06, section 4). Made exactly so at every start by apply_rights.py. Nobody is an administrator.
+#   READ   see it and load a model
+#   EDIT   on experiments: start runs. On models: register a version AND set an alias, because MLflow does not tell these two apart
+# So only svc-mlops has EDIT on models. An analyst who had it could make any version the `champion` (test G12 of document 07).
+rights:
+  groups:                   # of the realm aml; who is in none of them cannot sign in
+    grp_analyst: { experiments: EDIT, models: READ }
+    grp_validator: { experiments: READ, models: READ }
+    grp_mlro: { experiments: READ, models: READ }
+    grp_auditor: { experiments: READ, models: READ }
+  machines:                 # the user name in the token of a Keycloak client
+    service-account-svc-mlops: { experiments: EDIT, models: EDIT }
+
+keycloak:
+  # as in the tokens, and as the browser reaches it
+  issuer: https://keycloak.platform.localhost/realms/aml
+  # as the pod reaches it; Keycloak answers with addresses inside the cluster for what the pod asks, and outside for the browser
+  discoveryUrl: http://keycloak.platform.svc.cluster.local:8080/realms/aml/.well-known/openid-configuration
+  clientId: mlflow          # deploy/values/keycloak/values.yaml, provisionClients
+  secretName: mlflow-oidc
+  secretKey: client-secret
+
+# Two databases, each with a role of its name: what MLflow keeps, and who may do what. Made by the provisioner of deploy/helm/postgres.
+postgres:
+  host: postgres.platform.svc.cluster.local:5432
+  secretName: mlflow-db     # keys mlflow and mlflow_auth
+sessionSecret: { name: mlflow-session, key: secret-key }          # signs the cookie of the browser
+
+minio:
+  endpoint: http://minio.aml.svc.cluster.local:9000
+  bucket: aml-mlflow
+  secretName: minio-users
+  secretKey: mlflow-server  # also the MinIO user and the ServiceAccount: the admission policy minio-secrets refuses any other pair
+
+# With its job workers, which serve features of MLflow for language models, it took 2.7 GB; they are off and it takes about 0.5 GB (measured on 2 January 2027).
+resources:
+  requests: { cpu: 50m, memory: 640Mi }
+  limits: { cpu: "1", memory: 1Gi }
+
+ingress:
+  enabled: false
+  className: traefik
+  host: mlflow.aml.localhost
+  tlsSecret: aml-local-tls  # in the same namespace as the Ingress

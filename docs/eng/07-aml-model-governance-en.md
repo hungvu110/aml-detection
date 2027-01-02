@@ -144,13 +144,13 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 |---|---|
 | Keycloak | Add the `validator` group; add the `svc-mlops` machine client |
 | OPA / MinIO | Holdout only for `validator`: OPA filters rows for `analyst`, MinIO blocks prefixes for `svc-mlops` (document 06, section 6.5); the evidence bucket has versioning on |
-| MLflow | Only `svc-mlops` sets the `champion` alias. Per-alias permissions in MLflow OSS are **not verified**; if they do not exist, block it in the DAG and catch it with test G12 |
+| MLflow | Only `svc-mlops` sets the `champion` alias. MLflow has no right for aliases alone: who may register a version may set one. So only `svc-mlops` may edit models, and an `analyst` submits through the DAG (checked on 2 January 2027, `deploy/images/mlflow/e2e`) |
 | Airflow | Two new DAGs: `model_train_submit` (train, gate, submit) and `model_promote` (activates a `VALIDATED` version). Monitoring uses the existing DAG |
 | Postgres | The `model_gov` schema from section 4 |
 
 ## 6. Negative tests
 
-Since 2 January 2027 CI runs G1 to G10 on Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Before, G1 to G10 **ran for real on Postgres 16** against the sample in section 4 (19 checks including the happy paths; all passed). G11 and G12 have not run yet.
+Since 2 January 2027 CI runs G1 to G10 on Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Before, G1 to G10 **ran for real on Postgres 16** against the sample in section 4 (19 checks including the happy paths; all passed). G12 runs in CI since 2 January 2027 (`deploy/images/mlflow/e2e/mlflow_e2e.py`). G11 has not run yet.
 
 | # | Identity | Action | Correct result | Ran |
 |---|---|---|---|---|
@@ -165,7 +165,7 @@ Since 2 January 2027 CI runs G1 to G10 on Postgres 17 (`deploy/helm/postgres/tes
 | G9 | `svc-mlops` | Activate a `DRAFT` or `REJECTED` version | `transition` error | Yes |
 | G10 | `svc-mlops` | Retire a version overdue for revalidation | Succeeds; the flag only shows in the view | Yes |
 | G11 | `analyst`, `svc-mlops` | Read labels inside the 8-week holdout | `analyst`: 0 rows (OPA row filter); `svc-mlops`: 403 (MinIO) | No |
-| G12 | Regular user | Set the `champion` alias in MLflow | Denied | No |
+| G12 | Regular user | Set the `champion` alias in MLflow | Denied | Yes |
 
 ## 7. Applied to other documents (approved on 10 Dec 2026)
 
@@ -174,4 +174,4 @@ Since 2 January 2027 CI runs G1 to G10 on Postgres 17 (`deploy/helm/postgres/tes
 
 ## 8. Not verified
 
-Per-alias permissions in MLflow OSS; the input shape of the OPA provider in UC OSS 0.8; NHNN regulations. In a one-person project, "independent" means independent in identity and rights, not in people; say so plainly when presenting the project.
+The input shape of the OPA provider in UC OSS 0.8; NHNN regulations. In a one-person project, "independent" means independent in identity and rights, not in people; say so plainly when presenting the project.

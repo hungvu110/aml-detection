@@ -120,7 +120,7 @@ Ký hiệu: **R** đọc, **W** ghi, **RW** cả hai, **P** chỉ đề xuất (
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `investigator` | — | — | — | — | — | — | — | — | — | R case được giao và case chờ soát của nhóm; ghi qua hàm `transition` | — |
 | `mlro` | — | — | — | — | — | R | R | — | A | R mọi case, A STR | R |
-| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (trừ holdout) | P | — | EDIT |
+| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (trừ holdout) | P | — | EDIT experiment, R mô hình |
 | `validator` | — | — | — | R | — | — | R | R (gồm holdout) | R | W (`model_gov` qua `transition`) | READ |
 | `admin` | — | — | — | — | — | — | — | — | sửa qua pull request | — | — |
 | `auditor` | — | — | — | — | R | R | R | — | R | R | R |
@@ -258,7 +258,7 @@ Người dùng và máy cùng đi qua Keycloak theo OIDC (quyết định D1).
 | MinIO | Người không có khoá | Access key gắn policy |
 | Postgres | Qua Case API, truyền danh tính người dùng vào phiên | Role riêng cho từng máy |
 | Airflow | Provider Keycloak (auth manager) | Không áp dụng (scheduler không đọc dữ liệu) |
-| MLflow | Plugin `mlflow-oidc-auth` (nhóm Keycloak) | User riêng cho mỗi máy; cách cấp token cho client máy cần kiểm chứng |
+| MLflow | Plugin `mlflow-oidc-auth` (nhóm Keycloak) | Token của client Keycloak của máy đó, có audience `mlflow` (đã kiểm chứng 02/01/2027). Mỗi máy là một tài khoản ghi trong file quyền |
 | DataHub | OIDC Keycloak; `analyst`, `mlro`, `auditor` đọc; `admin` sửa owner, tag, glossary; `investigator` không có quyền | `svc-metadata` dùng khoá hệ thống của DataHub (`datahub-auth-secrets`), chỉ ghi metadata. Khoá này làm được mọi việc bên trong DataHub, không làm được gì bên ngoài, nên `ValidatingAdmissionPolicy` `datahub-key` chỉ cho pod chạy bằng ServiceAccount của chính DataHub và `svc-metadata` dùng nó |
 | Superset | OIDC Keycloak; `mlro`, `auditor` xem dashboard; chỉ `analyst` có SQL Lab | Không có danh tính máy riêng: truy vấn đi qua Kyuubi bằng tên người dùng đăng nhập (impersonation, chưa kiểm chứng) |
 | Spark History Server | Không có đăng nhập riêng: một `oauth2-proxy` trong cùng pod cho người dùng đăng nhập qua OIDC Keycloak; chỉ `grp_analyst` và `grp_admin` đi qua | `svc-history`: khoá MinIO gắn policy chỉ đọc trên `aml-sparklogs` |
@@ -278,7 +278,7 @@ Phần này nói thẳng những chỗ mà công cụ **không** làm được, 
 | Airflow (provider Keycloak) | User, vai, nhóm và quyền quản trị ngay trong Keycloak; phân quyền theo team | Cô lập bí mật giữa các DAG; provider còn trẻ (bản đầu ghi là alpha) | Mỗi task chạy bằng danh tính riêng; khoá phiên bản provider; kiểm tra trên phiên bản Airflow anh dùng |
 | DataHub | Hiển thị metadata, lineage, kết quả kiểm tra; quyền theo nhóm | Ngăn rò dữ liệu nếu bật profiling hoặc giá trị mẫu: DataHub trở thành đường đọc nhãn và PII không qua OPA | Tắt profiling và giá trị mẫu cho mọi nguồn (G13) |
 | Spark History Server | Hiển thị mọi job đã xong: stage, câu SQL và kế hoạch, cấu hình, bộ nhớ executor | Không có người dùng hay quyền theo từng ứng dụng: ai chạm được cổng là thấy mọi ứng dụng, nên không ẩn được một job khỏi người xem; câu SQL có thể chứa một giá trị gõ vào | Máy chủ chỉ nghe trên loopback, sau một proxy OIDC kiểm tra nhóm; khoá giữ ngoài cấu hình Spark và không dựng SQL từ tên khách hàng (G17–G19) |
-| MLflow (`mlflow-oidc-auth`) | Quyền theo nhóm và theo regex; các mức READ, EDIT, MANAGE, NO_PERMISSIONS | Plugin do cộng đồng duy trì; tách "đăng ký phiên bản" khỏi "đổi alias" nếu cả hai cùng cần `EDIT` (cần kiểm tra lại trên phiên bản anh dùng) | Alias `champion` chỉ do `svc-mlops` đổi, và chỉ cho bản `VALIDATED` trong `model_gov`; cảnh báo khi alias đổi bởi danh tính khác (G12) |
+| MLflow (`mlflow-oidc-auth`) | Quyền theo nhóm và theo regex; các mức READ, EDIT, MANAGE, NO_PERMISSIONS | Plugin do cộng đồng duy trì. Đã kiểm chứng 02/01/2027 (11.18.1 với MLflow 3.19.0): đăng ký phiên bản và đổi alias cần cùng một quyền, `EDIT` trên mô hình | Chỉ `svc-mlops` có `EDIT` trên mô hình; `analyst` có `EDIT` trên experiment và chỉ đọc mô hình. Không ai là quản trị viên: quyền là một file trong Git (`deploy/helm/mlflow/values.yaml`). `champion` chỉ được đặt cho bản `VALIDATED` trong `model_gov` |
 
 Một điểm tôi chỉ phát hiện khi rà lại Airflow: **quyền của DAG là quyền của danh tính máy chạy nó**. Ai sửa được code của DAG chạy bằng `svc-pipeline` thì thừa hưởng quyền đọc nhãn trong bronze. Vì vậy repo DAG phải được bảo vệ như một lớp quyền: nhánh chính khoá, mọi thay đổi qua pull request, `CODEOWNERS` yêu cầu một `admin` khác duyệt, và danh sách người được sửa DAG của máy nhạy cảm tách khỏi danh sách còn lại.
 

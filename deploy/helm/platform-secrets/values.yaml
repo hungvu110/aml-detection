@@ -81,6 +81,11 @@ secrets:
   # the password of the list of the engines; and the key between the driver and its executor
   - { namespace: aml, name: sql-engine-internal, keys: { seal: random, internal: random, zookeeper: random, spark: random } }
 
+  # ---- MLflow (namespace aml, doc 08 s7): the passwords of its two databases (roles of the same names), its Keycloak client, the key that signs its cookie
+  - { namespace: aml, name: mlflow-db, keys: { mlflow: random, mlflow_auth: random } }
+  - { namespace: aml, name: mlflow-oidc, keys: { client-secret: random } }
+  - { namespace: aml, name: mlflow-session, keys: { secret-key: random } }
+
 # A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
 # that signs in with it. The source wins: a copy that differs is set again.
 copies:
@@ -118,6 +123,9 @@ readers:
   # the Keycloak chart's provisioner makes the client `datahub` with this secret
   - { namespace: aml, secret: datahub-oidc, serviceAccount: { namespace: platform, name: keycloak-provisioner } }
   - { namespace: aml, secret: sql-engine-oidc, serviceAccount: { namespace: platform, name: keycloak-provisioner } }
+  # MLflow: its databases and its client
+  - { namespace: aml, secret: mlflow-db, serviceAccount: { namespace: platform, name: postgres-provisioner } }
+  - { namespace: aml, secret: mlflow-oidc, serviceAccount: { namespace: platform, name: keycloak-provisioner } }
 
 resources:
   requests: { cpu: 10m, memory: 48Mi }

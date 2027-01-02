@@ -689,7 +689,7 @@ Các con số dưới đây là **ước lượng ban đầu**, giữ lại cho 
 |---|---|
 | Nền: Postgres, MinIO, Keycloak, UC OSS, OPA | 3–4 GB |
 | Airflow (scheduler, API server, triggerer) | 2 GB |
-| MLflow, Kyuubi server (engine tính vào Spark) | 1 GB |
+| MLflow (0,5 GB khi tắt các tiến trình job, 2,7 GB khi bật; đo ngày 02/01/2027), Kyuubi server (engine tính vào Spark) | 1,3 GB |
 | Spark History Server và proxy đăng nhập | 0,5–1 GB |
 | Spark Operator (controller và webhook) | 0,2–0,5 GB |
 | Giám sát (Prometheus, Grafana) | 1,5–2 GB |
