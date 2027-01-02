@@ -74,7 +74,7 @@ jobs:
 - dag: detect_rules_<source>
   sources: [ibm]
   tables:
-    aml_<source>.gold.alert_raw: [aml_<source>.silver.transaction, aml_<source>.silver.bank, aml_<source>.features.account_counterparty]      # of the rules (UC3)
+    aml_<source>.gold.alert_raw: [aml_<source>.silver.transaction, aml_<source>.silver.bank, aml_<source>.features.account_counterparty, aml_<source>.features.ach_transfer_daily]      # of the rules (UC3), and of the model on trial (DAG score_transfers_ibm), which reads the last table
 - dag: screening
   sources: [amlgentex, ibm]
   tables:

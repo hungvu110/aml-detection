@@ -172,7 +172,7 @@ Grain là câu trả lời cho "một dòng của bảng này là gì". Mọi b�
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | UC1 | Một tài khoản trong một ngày | account\_key, business\_date | không, mỗi tháng một file | AMLGentex |
 | `screening_hit` | UC2 | Một lần khớp giữa tài khoản và thực thể trong danh sách | hit\_id | (không: mỗi lần sàng lọc vài nghìn dòng) | Cả hai |
-| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày, hoặc một pattern đồ thị | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
+| `alert_raw` | UC2–UC4 | Một alert: một rule khớp một tài khoản trong một ngày, hoặc một pattern đồ thị, hoặc một tài khoản gửi mà mô hình giao dịch của IBM chỉ ra trong một ngày | alert\_id | (không: mỗi ngày chỉ có vài alert) | Cả hai |
 | `graph_pattern_hit` | UC4 | Một pattern đồ thị, vào ngày của lần chuyển cuối cùng | hit\_id | (không: mỗi tháng chỉ có khoảng chục dòng) | AMLGentex, IBM sau |
 | `aml_case` | UC5 | Một hồ sơ điều tra | case\_id | opened\_date | AMLGentex |
 | `case_alert` | UC5 | Một alert thuộc một case | case\_id, alert\_id | không | AMLGentex |
@@ -502,7 +502,7 @@ Gold chia ba nhóm: kết quả phát hiện (UC1–UC4), case (UC5) và đo lư
 | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | UC1 | account\_key, business\_date | score\_profile, score\_channel, score\_behavior, risk\_score, risk\_tier (LOW, MEDIUM, HIGH), scorecard\_version | AMLGentex |
 | `screening_hit` | UC2 | hit\_id | business\_date, account\_key, entity\_id, name\_matched, match\_score, list\_snapshot\_date, status (PENDING, CONFIRMED, DISMISSED) | Cả hai |
-| `alert_raw` | UC2, UC3, UC4 | alert\_id | business\_date, account\_key, detector (SCREENING, RULE, GRAPH), rule\_id, rule\_version, variant, observed\_value (MAP), threshold (MAP), txn\_ids (ARRAY), is\_shadow | Cả hai |
+| `alert_raw` | UC2, UC3, UC4 | alert\_id | business\_date, account\_key, detector (SCREENING, RULE, GRAPH, ML), rule\_id, rule\_version, variant, observed\_value (MAP), threshold (MAP), txn\_ids (ARRAY), is\_shadow | Cả hai |
 | `graph_pattern_hit` | UC4 | hit\_id | business\_date, pattern\_type (CYCLE, SCATTER\_GATHER), pattern\_version, account\_key, account\_keys (ARRAY), first\_day, amount\_sent, amount\_arrived, txn\_ids (ARRAY), is\_shadow | AMLGentex, IBM sau |
 
 `alert_raw` không sửa từng dòng: chạy lại một kỳ thì thay các alert của bộ phát hiện đó trong kỳ, và mã alert suy ra từ rule, phiên bản, tài khoản và ngày nên không đổi (30/12/2026); alert của đồ thị mang mã của dòng tương ứng trong `graph_pattern_hit`. Các cạnh của pattern không lưu riêng: `txn_ids` trỏ tới giao dịch, nơi có đủ người gửi, người nhận, số tiền và thời gian. Mỗi alert giữ đủ rule, phiên bản, variant, giá trị đo được, ngưỡng và danh sách giao dịch, đủ để giải trình mà không phải chạy lại. Alert của phiên bản rule đang chạy shadow có `is_shadow = true` và không được UC5 đọc.

@@ -56,7 +56,7 @@ Tám danh tính, mỗi danh tính ứng với một ranh giới dữ liệu khá
 | Danh tính | Việc chạy | Đọc | Ghi |
 |---|---|---|---|
 | `svc-pipeline` | Nạp nguồn, tách nhãn, bronze → silver → features | landing, `bronze`, `reference`, `config` | `bronze`, `silver` (gồm cột PII), `features`, `aml_labels` |
-| `svc-detect` | UC1, UC3, UC4 | `silver` (trừ `account_ext`, bảng chứa tên), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
+| `svc-detect` | UC1, UC3, UC4 và mô hình giao dịch chạy thử | `silver` (trừ `account_ext`, bảng chứa tên), `features`, `config`, `reference`, MLflow (đọc bản `champion`; từ 02/01/2027) | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
 | `svc-screen` | UC2 sàng lọc | `silver` (cột PII không che), `reference`, `config` | `gold.screening_hit` |
 | `svc-case` | UC5 gộp case, xếp hạng; là danh tính duy nhất kết nối Postgres cho Case API | `gold` (khối phát hiện), `silver.transaction`, mô hình `champion` | `gold.aml_case`, `case_alert`, Postgres |
 | `svc-eval` | UC6 đo hiệu quả; đánh giá chéo M1–M4; mô phỏng điều tra viên (chỉ lab) | `gold`, `features`, `aml_labels`, `config`, các giao dịch của `silver` (thử ngưỡng), MLflow (đọc mô hình) | `gold` (khối đo), `aml_analysis`; quyết định `decision_source = 'SIMULATOR'` qua Case API |
@@ -136,7 +136,7 @@ Ghi chú:
 | Danh tính | Landing | Bronze | Silver | PII | Features | Gold: phát hiện | Gold: case | Gold: số đo | Nhãn | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
-| `svc-detect` | — | — | R (trừ `account_ext`) | **—** | RW | W | — | — | **— (che)** | R | — | — |
+| `svc-detect` | — | — | R (trừ `account_ext`) | **—** | RW | W | — | — | **— (che)** | R | — | READ (champion) |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion; chưa có) |
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | qua API | READ (chưa có) |

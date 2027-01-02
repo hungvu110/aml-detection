@@ -56,7 +56,7 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: What raised it, RULE (UC3), GRAPH (UC4) or SCREENING (UC2)
+    description: What raised it, RULE (UC3), GRAPH (UC4), SCREENING (UC2) or ML (the transfer model of IBM)
     quality:
     - id: detector_valid
       metric: invalidValues
@@ -65,6 +65,7 @@ schema:
         - RULE
         - GRAPH
         - SCREENING
+        - ML
       mustBe: 0
       unit: rows
       dimension: conformity
@@ -73,12 +74,12 @@ schema:
     logicalType: string
     physicalType: string
     required: true
-    description: The rule of document 02, for example R2, or the pattern of UC4, for example CYCLE
+    description: The rule of document 02, for example R2, the pattern of UC4, for example CYCLE, or the name of the model
   - name: rule_version
     logicalType: string
     physicalType: string
     required: true
-    description: The version of its thresholds, in reference/rules.yaml or reference/graph_patterns.yaml
+    description: The version of its thresholds, in reference/rules.yaml or reference/graph_patterns.yaml; for a model the version that was approved (model_gov, document 07)
   - name: variant
     logicalType: string
     physicalType: string
@@ -106,7 +107,7 @@ schema:
     logicalType: boolean
     physicalType: boolean
     required: true
-    description: Raised by a version on trial; such an alert never reaches the queue of UC5
+    description: Raised by a version on trial, as every alert of the model is; such an alert never reaches the queue of UC5
   - name: source_system
     logicalType: string
     physicalType: string

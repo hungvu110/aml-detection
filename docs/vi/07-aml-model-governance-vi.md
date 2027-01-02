@@ -43,7 +43,9 @@ Dòng "mô hình lên `champion`: `analyst` đề xuất, `mlro` duyệt" ở b�
 
 **Holdout 8 tuần** (Q3): 8 tuần cuối, không dùng khi huấn luyện hay chọn ngưỡng; chứa nhãn nên thuộc nhóm nhạy cảm nhất (C5), đặt trong catalog nhãn, chỉ validator đọc được. Mỗi chu kỳ kiểm định lại lấy một holdout mới, vì holdout dùng lặp lại sẽ dần bị "lộ".
 
-**Không có** các thứ sau, cố ý: chạy song song (shadow), tự hạ mô hình khi drift, tầng rủi ro (tier), bảng phát hiện/phê duyệt riêng, khoá đối tượng cho bằng chứng. Mỗi thứ là một trạng thái hoặc một bảng nữa; thêm khi có nhu cầu thật.
+**Một mô hình đang chạy thử (02/01/2027).** Mô hình giao dịch của IBM không đạt khi xem holdout (tìm được 78% số vụ, trong khi cần 85%), nhưng chủ dự án vẫn chọn cho nó chạy song song với các luật. Nó ở trạng thái `ACTIVE`, vì chỉ file đã được duyệt mới được chấm điểm, nhưng mọi cảnh báo của nó đều mang cờ `is_shadow` và không ai xử lý chúng. Điều này cố định trong code của job chấm điểm, không thêm trạng thái mới. Muốn cảnh báo của nó có hiệu lực thì phải có quyết định khác, dựa trên những ngày chưa ai xem.
+
+**Không có** các thứ sau, cố ý: trạng thái riêng cho chạy song song (shadow), tự hạ mô hình khi drift, tầng rủi ro (tier), bảng phát hiện/phê duyệt riêng, khoá đối tượng cho bằng chứng. Mỗi thứ là một trạng thái hoặc một bảng nữa; thêm khi có nhu cầu thật.
 
 ## 4. Một bảng, một hàm trên Postgres (đã chạy thử)
 
@@ -148,7 +150,7 @@ Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện củ
 | Keycloak | Thêm nhóm `validator`; thêm client máy `svc-mlops` |
 | OPA / MinIO | Holdout chỉ cho `validator`: OPA lọc dòng với `analyst`, MinIO chặn prefix với `svc-mlops` (tài liệu 06, mục 6.5); bucket bằng chứng bật versioning |
 | MLflow | Chỉ `svc-mlops` ghi alias `champion`. MLflow không có quyền riêng cho alias: ai đăng ký được phiên bản thì đặt được alias. Vì vậy chỉ `svc-mlops` được sửa mô hình, còn `analyst` nộp qua DAG (đã kiểm chứng 02/01/2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Hai DAG mới: `model_train_submit` (đã có cho mô hình giao dịch IBM từ 02/01/2027, kèm báo cáo cạnh file trong MLflow; train, gate, nộp) và `model_promote` (có từ 02/01/2027; kích hoạt một bản `VALIDATED`, do người bấm chạy, để không mô hình nào tự chạy khi chưa ai quyết định). DAG này tính lại hash của file trong MLflow, vì Postgres không thấy được file, và chỉ chuyển `champion` sau khi Postgres đã chấp nhận. Giám sát dùng DAG sẵn có |
+| Airflow | Hai DAG mới: `model_train_submit` (đã có cho mô hình giao dịch IBM từ 02/01/2027, kèm báo cáo cạnh file trong MLflow; train, gate, nộp) và `model_promote` (có từ 02/01/2027; kích hoạt một bản `VALIDATED`, do người bấm chạy, để không mô hình nào tự chạy khi chưa ai quyết định). DAG này tính lại hash của file trong MLflow, vì Postgres không thấy được file, và chỉ chuyển `champion` sau khi Postgres đã chấp nhận. Bản `champion` chấm điểm trong `score_transfers_ibm` (`svc-detect`, chỉ có quyền đọc trong MLflow). Giám sát dùng DAG sẵn có |
 | Postgres | Schema `model_gov` như mục 4 |
 
 ## 6. Kiểm thử âm

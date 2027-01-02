@@ -57,8 +57,12 @@ provisionClients:
         protocolMapper: oidc-group-membership-mapper
         config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
       - *audience-mlflow
-  # The machine that trains and registers models signs in to MLflow with the token that it has already for Unity Catalog, which checks no audience.
+  # The machines that train models (svc-mlops) and score with them (svc-detect) sign in to MLflow with the token that they have already for Unity Catalog, which checks no audience.
   - realm: aml
     clientId: svc-mlops
+    mappersOnly: true
+    protocolMappers: [*audience-mlflow]
+  - realm: aml
+    clientId: svc-detect
     mappersOnly: true
     protocolMappers: [*audience-mlflow]

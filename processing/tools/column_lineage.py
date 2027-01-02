@@ -74,7 +74,9 @@ def run_jobs(spark) -> None:
     """Every job that makes a table from tables, for each source. A new job is added here; the comparison with governance/lineage.yaml finds a missing one.
     Not the threshold test of UC6: its totals go through the driver, so Spark sees no column behind them (governance/tests/test_column_lineage.py)."""
     from aml_governance import gate
-    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job
+    import lightgbm
+    import numpy as np
+    from aml_processing import daily_job, features_job, graph_job, labels_job, measure_job, mlflow_runs, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job, transfer_model, transfer_scoring
 
     gate.run_checks = lambda *args, **kwargs: []          # nothing to check in an empty table; an empty list opens the gate
     common = {"read": lambda name: spark.table(local(name)), "record": lambda rows: None}
@@ -115,8 +117,8 @@ def run_jobs(spark) -> None:
     def measured_rules(source: str) -> int:
         """It refuses a period where one of its tables is empty, and an alert on a transaction without a label. The transaction of IBM is the one of `rules`."""
         account, case = ("ibm|v|1|a", "v|p") if source == "ibm" else ("a", "p")
-        spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
-                  f"VALUES ('1', 'R2', '1', '{account}', DATE'{DAY}', array('t'), false)")
+        spark.sql(f"INSERT INTO {local(f'aml_{source}.gold.alert_raw')} (alert_id, detector, rule_id, rule_version, account_key, business_date, txn_ids, is_shadow) "
+                  f"VALUES ('1', 'RULE', 'R2', '1', '{account}', DATE'{DAY}', array('t'), false)")
         spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.txn_label')} (txn_id, business_date, is_sar) VALUES ('t', DATE'{DAY}', true)")
         spark.sql(f"INSERT INTO {local(f'aml_labels.{source}.account_label_daily')} (account_key, business_date, is_sar_day) VALUES ('{account}', DATE'{DAY}', true)")
         spark.sql(f"INSERT INTO {local(f'aml_{source}.features.account_daily_agg')} (account_key, business_date) VALUES ('{account}', DATE'{DAY}')")
@@ -139,6 +141,17 @@ def run_jobs(spark) -> None:
         month = DAY[:7]
         return transfer_features_job.run(spark, month, RUN, write=day_writer(transfer_features_job.replace_days(*rules_job.period(month))), **common)
 
+    def scored() -> int:
+        """The transfer of `transfer_features`, and a model that learnt from two made-up ones."""
+        names = transfer_model.STORED
+        data = lightgbm.Dataset(np.array([[0.0] * len(names), [1.0] * len(names)]), np.array([0, 1]), feature_name=names)
+        text = lightgbm.train({"objective": "binary", "verbosity": -1, "min_data_in_leaf": 1, "min_data_in_bin": 1}, data, 1).model_to_string().encode()
+
+        class Mlflow:
+            def champion(self, _name):
+                return mlflow_runs.Champion("1", text, {"model_sha256": "x", "transfers_per_day": 1, "variants": ["v"], "learnt_from": {"last_day": "2025-01-01"}})
+        return transfer_scoring.run(spark, DAY, RUN, Mlflow(), write=day_writer(rules_job.replace_alerts(date.fromisoformat(DAY), date.fromisoformat(DAY), transfer_scoring.DETECTOR)), **common)
+
     for source in ("amlgentex", "ibm"):
         ibm = {"variants": ["HI-Small"], "existing": lambda *args: set()} if source == "ibm" else {}
         jobs = [
@@ -151,7 +164,7 @@ def run_jobs(spark) -> None:
             lambda: screening(source),
             lambda: measured_rules(source),
             lambda: measured_screening(source),
-            *([transfer_features] if source == "ibm" else []),
+            *([transfer_features, scored] if source == "ibm" else []),
         ]
         for job in jobs:
             if job() != 0:

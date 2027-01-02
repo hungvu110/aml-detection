@@ -22,6 +22,7 @@ rights:
     grp_auditor: { experiments: READ, models: READ }
   machines:                 # the user name in the token of a Keycloak client
     service-account-svc-mlops: { experiments: EDIT, models: EDIT }
+    service-account-svc-detect: { experiments: READ, models: READ }              # scores with the champion (DAG score_transfers_ibm)
     service-account-access-console: { experiments: READ, models: READ }          # the page on which a validator concludes (doc 07)
 
 keycloak:

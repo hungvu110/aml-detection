@@ -12,7 +12,8 @@ chart renders, under the names of the cluster.
      aml-evidence, where it may read it and not remove it, and concludes as `model_validator`
   8. the code of the DAG model_promote, as `model_mlops`: it refuses what nobody validated and a file that was changed, changes nothing with `activate` off, and then makes
      the version ACTIVE and the champion in MLflow; the second time nothing, and an alias that was not moved yet is moved
-  9. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+  9. svc-detect loads the champion with the code of the scoring job, and may not start a run, replace the file or move the alias
+ 10. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
 Needs docker, helm, psycopg2, psycopg and minio. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
 """
@@ -146,7 +147,7 @@ def env_hosts(server):
     return next(e["value"] for e in server["env"] if e["name"] == "MLFLOW_SERVER_ALLOWED_HOSTS")
 
 
-def to_the_validator(client_secret, given):
+def to_the_validator(client_secret, given, detect):
     """The code of the job and of the DAG, against the real servers."""
     import psycopg2
 
@@ -258,6 +259,12 @@ def to_the_validator(client_secret, given):
     job.call("POST", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion", "version": "1"})          # as it is when a try ends before the alias
     equal("a try that ended before the alias", (promote(True)["champion_before"], champion()), ("1", first["mlflow_version"]))
     equal("model_gov says", state(), "ACTIVE")
+
+    found = mlflow_runs.Mlflow(os.environ["MLFLOW_URI"], lambda: detect.sign.removeprefix("Bearer ")).champion("transfer_model")
+    equal("svc-detect loads the champion", (found.version, found.text, found.manifest["model_sha256"]), ("1", tree, sha))
+    expect("svc-detect starts a run", detect.api("POST", API + "runs/create", {"experiment_id": kept["source"].split("/")[1], "start_time": 1})[0], False)
+    expect("svc-detect replaces the file of the champion", detect.api("PUT", f"/api/2.0/mlflow-artifacts/artifacts/{judged}/model/model.txt", other)[0], False)
+    expect("svc-detect moves champion", detect.api("POST", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion", "version": "1"})[0], False)
     job.store(folder, "model/model.txt", b"another tree\n")
     try:
         submit(True)
@@ -385,8 +392,8 @@ def main(image):
         if client["clientId"] in ("mlflow", "access-console"):
             secret = given[client["secret"]["secret"], "client-secret"]
             keycloak.ensure_mappers(kc, "aml", keycloak.ensure_client(kc, client, secret), client["protocolMappers"])
-        elif client["clientId"] == "svc-mlops":
-            keycloak.ensure_mappers(kc, "aml", keycloak.existing_client(kc, "aml", "svc-mlops"), client["protocolMappers"])
+        elif client["clientId"] in ("svc-mlops", "svc-detect"):
+            keycloak.ensure_mappers(kc, "aml", keycloak.existing_client(kc, "aml", client["clientId"]), client["protocolMappers"])
 
     def machine(name):
         form = {"grant_type": "client_credentials", "client_id": name, "client_secret": people[f"CLIENT_{name.upper().replace('-', '_')}"]}
@@ -474,7 +481,7 @@ def main(image):
     _, page, _ = analyst.ask("GET", f"https://{ML_HOST}/login")
     expect(f"Keycloak asks for the password again: {analyst.way}", 200 if 'name="password"' in page else 500, True)
 
-    to_the_validator(people["CLIENT_SVC_MLOPS"], given)
+    to_the_validator(people["CLIENT_SVC_MLOPS"], given, machine("svc-detect"))
 
     outside = Browser()
     outside.sign_in("investigator1", people["PW_INVESTIGATOR1"])

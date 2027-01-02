@@ -56,7 +56,7 @@ Eight identities, each matching a different data boundary. `svc-mlops` and `svc-
 | Identity | Work it runs | Reads | Writes |
 |---|---|---|---|
 | `svc-pipeline` | Source ingestion, label separation, bronze → silver → features | landing, `bronze`, `reference`, `config` | `bronze`, `silver` (including PII columns), `features`, `aml_labels` |
-| `svc-detect` | UC1, UC3, UC4 | `silver` (not `account_ext`, the table with the names), `features`, `config`, `reference` | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
+| `svc-detect` | UC1, UC3, UC4, and the transfer model on trial | `silver` (not `account_ext`, the table with the names), `features`, `config`, `reference`, MLflow (read the `champion`; since 2 January 2027) | `gold.alert_raw`, `graph_pattern_hit`, `customer_risk_daily` |
 | `svc-screen` | UC2 screening | `silver` (PII columns unmasked), `reference`, `config` | `gold.screening_hit` |
 | `svc-case` | UC5 case grouping and ranking; the only identity that connects to Postgres for the Case API | `gold` (detection block), `silver.transaction`, `champion` model | `gold.aml_case`, `case_alert`, Postgres |
 | `svc-eval` | UC6 effectiveness measurement; cross-domain evaluation of M1–M4; investigator simulation (lab only) | `gold`, `features`, `aml_labels`, `config`, the transactions of `silver` (threshold test), MLflow (read models) | `gold` (measurement block), `aml_analysis`; decisions with `decision_source = 'SIMULATOR'` through the Case API |
@@ -136,7 +136,7 @@ Notes:
 | Identity | Landing | Bronze | Silver | PII | Features | Gold: detection | Gold: case | Gold: measures | Labels | Config | PG | MLflow |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
-| `svc-detect` | — | — | R (not `account_ext`) | **—** | RW | W | — | — | **— (masked)** | R | — | — |
+| `svc-detect` | — | — | R (not `account_ext`) | **—** | RW | W | — | — | **— (masked)** | R | — | READ (champion) |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
 | `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion; not yet) |
 | `svc-eval` | — | — | — | — | R | R | R | W | R | R | via API | READ (not yet) |

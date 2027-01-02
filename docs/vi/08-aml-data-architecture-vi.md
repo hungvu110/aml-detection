@@ -126,6 +126,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 | `aml_weekly` | Tuần | UC6, tải OpenSanctions và sàng lọc lại toàn bộ, OPTIMIZE và VACUUM |
 | `model_train_submit` | Tháng hoặc tay | Train, gate tự động, nộp (tài liệu 07) |
 | `model_promote` | Bấm tay, sau khi có bản `VALIDATED` | Chuyển bản đó sang `ACTIVE` trong `model_gov` và gán alias `champion` (tài liệu 07) |
+| `score_transfers_ibm` | Ngày, trước mắt từ 30/10 đến 05/11/2022 | Bản `champion` chấm điểm giao dịch ACH của IBM ở chế độ chạy thử: cảnh báo trong `gold.alert_raw` được đánh dấu và không ai xử lý |
 | `access_sync` | (dự định, chưa bao giờ được viết) | Lẽ ra sinh và kiểm lệch cấu hình quyền; AML Access Console (tài liệu 14) và các chart trong Git làm thay |
 | `metadata_sync` | Ngày | Đẩy bảng, owner, mức phân loại, lineage, kết quả kiểm tra và thuật ngữ vào DataHub (mục 8.7) |
 
@@ -338,7 +339,7 @@ Dữ liệu là tổng hợp nên không có nghĩa vụ xoá theo Luật 14/202
 Hai điểm thiết kế:
 
 - **Superset phải đi qua Kyuubi, không đọc thẳng Delta.** Nếu Superset có khoá MinIO thì mọi che cột của OPA bị đi vòng. Kyuubi chạy Spark engine theo từng người dùng, nên tên người dùng của Superset phải được truyền xuống (impersonation). Khả năng này của kết nối Superset–Kyuubi **chưa kiểm chứng**; nếu không được, dashboard chỉ dùng bảng tổng hợp C6 qua một danh tính chung chỉ thấy C6.
-- **Không có API scoring.** Điểm của M1 được tính trong UC5 bằng bản `champion` và lưu cùng case. KServe đã được hoãn (P3).
+- **Không có API scoring.** Mô hình giao dịch của IBM chấm điểm trong một job Spark mỗi ngày (mục 3.1). Điểm của M1 được tính trong UC5 bằng bản `champion` và lưu cùng case. KServe đã được hoãn (P3).
 
 ## 6. MLOps
 
@@ -354,7 +355,8 @@ Hai điểm thiết kế:
 | Huấn luyện | Pod Python (LightGBM hoặc XGBoost) | Đọc tập train đã dựng; log run, metric, artifact vào MLflow |
 | Gate tự động | Task trong `model_train_submit` | PR-AUC tối thiểu, kiểm rò nhãn (T13), test dữ liệu |
 | Kiểm định và kích hoạt | Postgres `model_gov` (tài liệu 07) | `SUBMITTED` → `VALIDATED` (validator, holdout 8 tuần) → `ACTIVE` (alias `champion`) |
-| Scoring | UC5, danh tính `svc-case` | Tải mô hình theo alias `champion`, chấm điểm alert, lưu điểm và phiên bản mô hình cùng case |
+| Chấm điểm giao dịch | DAG `score_transfers_ibm`, danh tính `svc-detect` | Mô hình giao dịch của IBM tự tạo cảnh báo, nên chạy cùng khối phát hiện chứ không nằm trong UC5: tải bản `champion`, so file với hash lúc đăng ký, chấm mọi giao dịch ACH trong ngày, ghi các cảnh báo luôn mang cờ `is_shadow` |
+| Chấm điểm alert (M1, chưa có) | UC5, danh tính `svc-case` | Tải mô hình theo alias `champion`, chấm điểm alert, lưu điểm và phiên bản mô hình cùng case |
 | Giám sát | DAG ngày | PSI từng feature (từ `features.feature_stats_daily`), phân bố điểm, alert rate → `gold.model_monitoring` |
 | Đánh giá chéo | UC6 | M1–M4 → `aml_analysis.evaluation.cross_domain_eval` |
 

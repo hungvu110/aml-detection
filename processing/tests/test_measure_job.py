@@ -12,11 +12,17 @@ S0 = dt.date(2026, 12, 10)
 SCREENED = dt.date(2025, 1, 1)
 
 
+def raised_by(given, detector="RULE"):
+    """The alerts of test_measure.py do not say what raised them."""
+    alerts = given["alert_raw"]
+    return {**given, "alert_raw": alerts if "detector" in alerts.columns else alerts.withColumn("detector", F.lit(detector))}
+
+
 def rules(spark, first=BOTH[0], last=BOTH[1], change=None):
     alerts, labels, bad_days, active, cases, normal = frames(spark)
     names = J.rule_tables("amlgentex")
     given = {"alert_raw": alerts, "txn_label": labels, "account_label_daily": bad_days, "account_daily_agg": active, "laundering_pattern": cases, "normal_pattern": normal}
-    given = {names[name]: frame for name, frame in {**given, **(change(given) if change else {})}.items()}
+    given = {names[name]: frame for name, frame in raised_by({**given, **(change(given) if change else {})}).items()}
     written, recorded = {}, []
     code = J.run_rules(spark, "amlgentex", str(first), str(last), "run-1", read=given.__getitem__, write=lambda df, table, _: written.__setitem__(table, df.collect()),
                        record=recorded.append)
@@ -141,7 +147,7 @@ def every_day_is_busy(monkeypatch):
 def ibm_rules(spark, change=None, first=BOTH[0], last=BOTH[1]):
     given = ibm_frames(spark)
     names, written, recorded = J.rule_tables("ibm"), {}, []
-    given = {names[name]: frame for name, frame in {**given, **(change(given) if change else {})}.items()}
+    given = {names[name]: frame for name, frame in raised_by({**given, **(change(given) if change else {})}).items()}
     code = J.run_rules(spark, "ibm", str(first), str(last), "run-1", read=given.__getitem__, write=lambda df, table, _: written.__setitem__(table, df.collect()), record=recorded.append)
     return code, written, recorded
 
@@ -233,3 +239,13 @@ def test_a_source_that_is_not_known_is_refused():
 
 def test_the_labels_are_read_as_far_back_as_the_rules_of_ibm_look():
     assert J.LOOK_BACK.days >= R.lookback_days(R.load_rules("IBM"))
+
+
+def test_the_alerts_of_the_model_are_not_measured_and_hide_no_day_without_the_rules(spark):
+    """LI-Large has one alert a day, of a rule. When it is the model's on one day, the rules did not run there."""
+    def by_the_model(where):
+        return lambda given: {"alert_raw": given["alert_raw"].withColumn("detector", F.when(F.expr(where), "ML").otherwise("RULE"))}
+    assert ibm_rules(spark, by_the_model(f"{OF_LOW} AND business_date = '2025-01-20'"))[:2] == (1, {})
+    extra = ibm_rules(spark, lambda given: {"alert_raw": given["alert_raw"].withColumn("detector", F.lit("RULE")).unionByName(
+        given["alert_raw"].limit(1).withColumn("alert_id", F.lit("m1")).withColumn("rule_id", F.lit("transfer_model")).withColumn("detector", F.lit("ML")))})
+    assert extra[0] == 0 and {r["rule_id"] for r in extra[1]["aml_ibm.gold.rule_performance"]} == {"R2", "R3", "R4", "R9", M.ALL}

@@ -11,6 +11,7 @@ IDENTITIES = ("svc-pipeline", "svc-detect", "svc-screen", "svc-case", "svc-eval"
 SPARK_VERSION = "3.5.2"
 MINIO_ENDPOINT = "http://minio.aml.svc.cluster.local:9000"
 UC_URI = "http://unitycatalog-server.aml.svc.cluster.local:8080"
+MLFLOW_URI = "http://mlflow.aml.svc.cluster.local:5000"
 # In-cluster address of Keycloak; the tokens it issues still carry the public issuer, which is what Unity Catalog checks.
 TOKEN_URL = "http://keycloak.platform.svc.cluster.local:8080/realms/aml/protocol/openid-connect/token"
 

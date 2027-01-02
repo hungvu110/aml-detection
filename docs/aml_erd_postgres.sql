@@ -872,7 +872,7 @@ COMMENT ON TABLE gold.alert_raw IS 'Raw alerts, append only. Holds enough to exp
 COMMENT ON COLUMN gold.alert_raw.alert_id IS 'UUID';
 COMMENT ON COLUMN gold.alert_raw.business_date IS 'The day the alert was raised';
 COMMENT ON COLUMN gold.alert_raw.account_key IS 'The account that was alerted on';
-COMMENT ON COLUMN gold.alert_raw.detector IS 'SCREENING, RULE or GRAPH';
+COMMENT ON COLUMN gold.alert_raw.detector IS 'SCREENING, RULE, GRAPH or ML';
 COMMENT ON COLUMN gold.alert_raw.rule_id IS 'Rule or pattern type';
 COMMENT ON COLUMN gold.alert_raw.rule_version IS 'The parameter version in force when the alert was raised';
 COMMENT ON COLUMN gold.alert_raw.variant IS 'Which variant computes it, e.g. balance or flow';
