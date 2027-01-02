@@ -1,10 +1,12 @@
 """UC6, step 2 of the model of IBM: train it on the ACH transfers and say what it is worth beside the rules (reference/transfer_model.yaml).
 
-    train_transfer_model.py --run-id <id>
+    train_transfer_model.py try --run-id <id>             trained on `train`, judged on `validation`
+    train_transfer_model.py confirm --run-id <id>         what `final` says, judged on the holdout, once
 
 Reads `features.ach_transfer_daily` and `aml_labels.ibm.txn_label`, trains one model on the days of `train`, scores every ACH transfer of `validation`, and logs the
 price of recall: the rules in use alone, and with so many of the best transfers of each day. Writes no table and no model: this is the trial that says whether the
-model is worth a table, an alert and the approval of document 07. It reads no label of the holdout. Runs as svc-mlops, and its log holds totals only.
+model is worth a table, an alert and the approval of document 07. `try` reads no label of the holdout. `confirm` refuses when `looked_at` of the file has a day: no
+table says that it ran, so the file must, and the pull request after the look writes it. Runs as svc-mlops, and its log holds totals only.
 
 Then it asks whether the model learns the pattern or the answers: how much better it is on the days it learnt from, whether it finds the cases it was kept from as well
 as those it knows, what it does for accounts that it never saw launder, whether it fades from day to day, and what changes in `checks` do to it.
@@ -45,7 +47,7 @@ def _stop(log: Log, why: str) -> int:
     return 1
 
 
-def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list[R.Rule] | None = None, log: Log | None = None, said: dict | None = None) -> int:
+def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, rules: list[R.Rule] | None = None, log: Log | None = None, said: dict | None = None) -> int:
     """`said` takes the results, for the tests."""
     said = {} if said is None else said
     log = log or Log(spark, name="aml.processing")
@@ -53,12 +55,17 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     spark.conf.set("spark.sql.execution.arrow.pyspark.enabled", "true")
     names, setup = tables(), setup or M.load_setup()
+    is_last_look, final = mode == "confirm", setup.final
+    if is_last_look:
+        if final.looked_at:
+            return _stop(log, f"the holdout was looked at on {final.looked_at}: a second look would choose the model with it")
+        setup = M.for_the_holdout(setup)
     rules = [r for r in rules or R.load_rules("IBM") if r.params.get("ach_only") and not r.is_shadow]
     days, first, last = setup.validation.days, setup.validation.first, setup.validation.last
     history_from = first - timedelta(days=R.lookback_days(rules))
 
     log.section("1/5 job")
-    log.info("the trial of the transfer model started", run_id=run_id, learns=f"{setup.train.first}..{setup.train.last}", judged=f"{setup.validation.first}..{setup.validation.last}",
+    log.info("the trial of the transfer model started", mode=mode, run_id=run_id, learns=f"{setup.train.first}..{setup.train.last}", judged=f"{setup.validation.first}..{setup.validation.last}",
              rules=",".join(f"{r.rule_id}v{r.version}" for r in rules))
     ours = F.col("variant").isin(*setup.variants)
     features = read(names["ach_transfer_daily"]).where(ours)
@@ -73,16 +80,17 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
         bad = int(rows["is_sar"].sum())
         if not bad or bad == len(rows):
             return _stop(log, f"{bad} of the {len(rows)} transfers to learn from are laundering: there is nothing to tell apart")
-        models = {"model": M.Check(), **setup.checks}
+        models = {"model": M.Check(drop=final.drop) if is_last_look else M.Check(), **setup.checks}
         fitted = {name: M.fit(rows, setup, check) for name, check in models.items()}
         model = fitted["model"]
-        ap_learnt = M.average_precision(rows["is_sar"].to_numpy(dtype=bool), model.predict(M.matrix(rows)), rows["weight"].to_numpy())
+        ap_learnt = M.average_precision(rows["is_sar"].to_numpy(dtype=bool), model.predict(M.matrix(rows, models["model"].features)), rows["weight"].to_numpy())
         log.info("trained", transfers=len(rows), laundering=bad, rounds=setup.rounds, seconds=f"{time.monotonic() - started:.0f}")
-        gain = sorted(zip(model.feature_importance("gain"), M.FEATURES), reverse=True)
+        gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)
         whole = sum(g for g, _ in gain) or 1
         log.info("what it looks at", **{name: f"{g / whole:.3f}" for g, name in gain[:12]})
         del rows
         known = labelled.where(F.col("business_date").between(F.lit(setup.train.first), F.lit(setup.train.last)) & F.col("is_sar") & ~F.col("is_held"))
+        learnt_from = {r["pattern_id"] for r in known.where("pattern_id IS NOT NULL").select("pattern_id").distinct().collect()}
         launderers = {r[0] for r in known.select(F.explode(F.array("from_account_key", "to_account_key"))).distinct().collect()}
 
         log.section("3/5 run the rules on the same days")
@@ -101,13 +109,16 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
         for n in range(days):
             day = first + timedelta(days=n)
             one = (labelled.where(F.col("business_date") == F.lit(day)).select("txn_id", "variant", "from_account_key", "to_account_key", *M.FEATURES, "is_sar", "pattern_id", "is_held").toPandas())
-            was_learnt = (one["is_sar"] & one["pattern_id"].notna() & ~one["is_held"]).to_numpy(dtype=bool)
+            in_a_case = one["is_sar"] & one["pattern_id"].notna()
+            # after the days it learnt from new cases begin, which it has never seen either; in a trial the days are too close for many, and only the held ones are judged
+            kept_from_it = (in_a_case & ~one["pattern_id"].isin(learnt_from)) if is_last_look else one["is_held"]
+            was_learnt = (in_a_case & ~kept_from_it).to_numpy(dtype=bool)
             truth.append(one["is_sar"].to_numpy(dtype=bool))
             learnt.append(was_learnt)
             strangers.append((~one["from_account_key"].isin(launderers) & ~one["to_account_key"].isin(launderers)).to_numpy(dtype=bool))
             where.append(one["variant"].map({v: i for i, v in enumerate(setup.variants)}).to_numpy(dtype=np.int8))
             when.append(np.full(len(one), n, dtype=np.int16))
-            for kind, rows_of in (("held", one["is_held"]), ("learnt", was_learnt)):
+            for kind, rows_of in (("held", kept_from_it), ("learnt", was_learnt)):
                 for variant, case in one.loc[rows_of, ["variant", "pattern_id"]].drop_duplicates().itertuples(index=False):
                     cases[kind][variant].add(case)
             ids = one["txn_id"].to_numpy(dtype=str)
@@ -127,6 +138,8 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
                  average_precision_unseen=f"{M.average_precision(everything[unseen], score[unseen]):.3f}",
                  **{f"held_cases_{v}".replace("-", "_").lower(): len(held[v]) for v in setup.variants})
 
+        if is_last_look:
+            return _last_look(log, final, setup, kept["model"], raised, hit, held, days, said)
         log.section("5/5 the price of recall")
         in_use = sorted({rule.rule_id for rule in rules})
         for beside in dict.fromkeys([(), *[(rule_id,) for rule_id in in_use], tuple(in_use)]):          # no rule, each of them, and all
@@ -161,14 +174,45 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
         labels.unpersist()
 
 
+def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> int:
+    """The answer of the holdout: what was fixed before, beside the rules in use today, and whether it passes."""
+    log.section("5/5 the last look")
+    n_cases = {v: len(cases) for v, cases in held.items()}
+
+    def together(shares: dict[str, float]) -> float:
+        return sum(shares[v] * n for v, n in n_cases.items()) / sum(n_cases.values())
+
+    def of(beside: tuple[str, ...]) -> tuple[set, dict[str, set]]:
+        return {(account, day) for rule_id, account, day in raised if rule_id in beside}, {v: {case for rule_id, variant, case in hit if rule_id in beside and variant == v} for v in setup.variants}
+
+    in_use = tuple(sorted({rule_id for rule_id, *_ in raised}))
+    accounts, cases = of(in_use)
+    rules_alone = {v: len(cases[v] & held[v]) / len(held[v]) for v in setup.variants}
+    log.info("rules alone", rules=" + ".join(in_use), alerts_per_day=f"{len(accounts) / days:.0f}", both=f"{together(rules_alone):.3f}", **_named(rules_alone))
+    for v, (looked_at, right) in M.right_by_variant(best, final.transfers_per_day).items():
+        log.info("transfers looked at", variant=v, per_day=f"{looked_at / days:.0f}", right=f"{right:.3f}")
+    for beside in dict.fromkeys([(), final.beside]):
+        accounts, cases = of(beside)
+        [step] = M.steps(best, accounts, cases, held, setup)
+        share = together(step.recall)
+        log.info("with the model", rules=" + ".join(beside) or "no rule", transfers_per_day=step.transfers_per_day, alerts_per_day=f"{len(accounts) / days + step.new_alerts_per_day:.0f}",
+                 right_transfers=f"{step.right:.3f}", right_unseen=f"{step.right_unseen:.3f}", both=f"{share:.3f}", **_named(step.recall))
+    said["passes"] = share >= final.least_cases and step.right >= final.least_right
+    said["last look"] = (share, step)
+    log.info("the answer", passes=said["passes"], cases=f"{share:.3f}", least_cases=final.least_cases, right=f"{step.right:.3f}", least_right=final.least_right)
+    log.section("result: finished")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("mode", choices=["try", "confirm"])
     parser.add_argument("--run-id", required=True)
     args = parser.parse_args(argv)
     spark = SparkSession.builder.getOrCreate()
     log = Log(spark, name="aml.processing")
     try:
-        return run(spark, args.run_id, log=log)
+        return run(spark, args.mode, args.run_id, log=log)
     except Exception as error:  # the traceback follows from Python; this line is the one to grep
         log.section("result: failed")
         log.error("the trial of the transfer model failed", error_type=type(error).__name__, error=error)

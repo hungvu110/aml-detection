@@ -13,7 +13,8 @@ from aml_processing.experiment import Period
 
 H, L = "HI-Large", "LI-Large"
 SETUP = M.Setup((H, L), Period(dt.date(2022, 8, 29), dt.date(2022, 8, 31)), Period(dt.date(2022, 9, 1), dt.date(2022, 9, 2)), Period(dt.date(2022, 9, 3), dt.date(2022, 9, 4)), 2, 3, (2, 10, 40), 30,
-                {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3}, {"no_clock": M.Check(drop=("hour_of_day", "day_of_week")), "one_set": M.Check(learn_from=(H,), rounds=10)})
+                {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3}, {"no_clock": M.Check(drop=("hour_of_day", "day_of_week")), "one_set": M.Check(learn_from=(H,), rounds=10)},
+                M.Final(dt.date(2022, 9, 2), ("hour_of_day", "day_of_week"), 40, ("R2",), 0.85, 0.7, None))
 SCHEMA = ("txn_id string, business_date date, variant string, from_account_key string, to_account_key string, "
           + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.FEATURES))
 LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string"
@@ -28,7 +29,8 @@ def test_the_file_of_the_repository_keeps_the_days_apart_and_no_account_is_a_fea
 
 
 @pytest.mark.parametrize("change", [{"validation": {"first_day": dt.date(2022, 9, 15), "last_day": dt.date(2022, 9, 30)}}, {"held_one_in": 1}, {"variants": []}, {"transfers_per_day": [0]},
-                                    {"checks": {"x": {"drop": ["from_account_key"]}}}, {"checks": {"x": {"learn_from": ["HI-Small"]}}}, {"checks": {"x": {}}}, {"checks": {"x": {"leaves": 3}}}])
+                                    {"checks": {"x": {"drop": ["from_account_key"]}}}, {"checks": {"x": {"learn_from": ["HI-Small"]}}}, {"checks": {"x": {}}}, {"checks": {"x": {"leaves": 3}}},
+                                    {"final": {"learn_until": dt.date(2022, 10, 1), "drop": [], "transfers_per_day": 1, "beside": [], "least_cases": 1, "least_right": 1, "looked_at": None}}])
 def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
     with open(M.os.path.join(M.reference_dir(), "transfer_model.yaml")) as handle:
         said = yaml.safe_load(handle)
@@ -113,16 +115,31 @@ def test_the_held_cases_are_not_learnt_from_in_any_way(spark, made):
     assert {r["business_date"] for r in labelled.where(F.col("txn_id").isin([r["txn_id"] for r in rows])).collect()} == {dt.date(2022, 8, n) for n in (29, 30, 31)}
 
 
-def run_job(spark, made, **change):
+class Heard:
+    """What the job logs. The real log goes through the JVM, where a test does not see it."""
+    def __init__(self):
+        self.text = ""
+
+    def section(self, title):
+        self.text += f"{title}\n"
+
+    def info(self, message, **fields):
+        self.text += f"{message}: {' '.join(f'{k}={v}' for k, v in fields.items())}\n"
+
+    error = info
+
+
+def run_job(spark, made, mode="try", setup=SETUP, log=None, **change):
     features, labels, _ = made
     asked, said, names = [], {}, J.tables()
     given = {names["ach_transfer_daily"]: features, names["txn_label"]: labels, names["account_counterparty"]: spark.createDataFrame([], SEEN), **change}
-    code = J.run(spark, "run-1", read=lambda name: asked.append(name) or given[name], setup=SETUP, rules=[RULE], said=said)
+    code = J.run(spark, mode, "run-1", read=lambda name: asked.append(name) or given[name], setup=setup, rules=[RULE], said=said, log=log or Heard())
     return code, said, asked
 
 
-def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_quiet_one(spark, made, capfd):
-    code, said, asked = run_job(spark, made)
+def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_quiet_one(spark, made):
+    log = Heard()
+    code, said, asked = run_job(spark, made, log=log)
     assert code == 0 and set(asked) == set(J.tables().values())
     few, some, many = said["R2"]
     alone = said["no rule"][-1]
@@ -132,8 +149,8 @@ def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_
     assert few.right == some.right == 1.0 and many.right == 1.0                                                   # 40 laundering transfers a day, and they come first
     assert many.recall == {H: 1.0, L: 1.0} and many.recall_of_model[L] == 1.0 and many.recall_of_model[H] < 1.0    # not the quiet case: only the rule points at it
     assert few.recall[H] < some.recall[H] <= many.recall[H] or few.recall[L] < some.recall[L]
-    text = "".join(capfd.readouterr())
-    assert "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
+    text = log.text
+    assert "with the model" in text and "day after day" in text and "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
 
 
 def test_the_same_rows_give_the_same_model_in_any_order(spark, made):
@@ -148,3 +165,31 @@ def test_without_laundering_or_with_a_day_missing_there_is_no_answer(spark, made
     assert run_job(spark, made, **{names["txn_label"]: labels.where("false")})[:2] == (1, {})
     for gone in ("business_date = DATE'2022-09-02'", "business_date = DATE'2022-08-29' AND variant = 'LI-Large'"):       # a day that is judged, and one to learn from
         assert run_job(spark, made, **{names["ach_transfer_daily"]: features.where(f"NOT ({gone})")})[:2] == (1, {})
+
+
+def test_what_was_fixed_looks_at_the_holdout(spark, made):
+    """The holdout is 3 and 4 September. The model learns until the 2nd. Case `late` begins on the 3rd: nobody held it back, and the model knows nothing of it."""
+    features, labels, _ = made
+    late = labels.where(f"pattern_id = '{H}|3' AND business_date >= DATE'2022-09-03'").select("txn_id")
+    relabelled = labels.join(late.withColumn("is_late", F.lit(True)), "txn_id", "left").withColumn("pattern_id", F.when(F.col("is_late"), f"{H}|late").otherwise(F.col("pattern_id"))).drop("is_late")
+    log = Heard()
+    code, said, _ = run_job(spark, made, "confirm", log=log, **{J.tables()["txn_label"]: relabelled})
+    share, step = said["last look"]
+    assert code == 0 and said["passes"] is True and share == 1.0 and (step.transfers_per_day, step.right) == (40, 1.0)
+    kept_back = held(spark, [f"{H}|{n}" for n in range(20) if n != 3])
+    assert f"held_cases_hi_large={len(kept_back) + 1}" in log.text and "passes=True" in log.text and "late" not in log.text and "ibm|" not in log.text
+
+
+def test_it_does_not_pass_when_too_few_are_right_and_it_does_not_look_twice(spark, made):
+    many = dataclasses.replace(SETUP, final=dataclasses.replace(SETUP.final, transfers_per_day=120))           # 40 a day are laundering
+    code, said, _ = run_job(spark, made, "confirm", many)
+    assert code == 0 and said["passes"] is False and said["last look"][0] == 1.0
+    looked = dataclasses.replace(SETUP, final=dataclasses.replace(SETUP.final, looked_at=dt.date(2027, 1, 2)))
+    assert run_job(spark, made, "confirm", looked) == (1, {}, [])
+
+
+def test_the_trial_reads_no_label_of_the_holdout(spark, made):
+    """With wrong labels on those days the trial says the same."""
+    features, labels, _ = made
+    wrong = labels.unionByName(features.where("business_date >= DATE'2022-09-03' AND txn_id LIKE '%o%'").select("txn_id", "business_date", F.lit(True).alias("is_sar"), F.lit(f"{H}|1").alias("pattern_id")))
+    assert run_job(spark, made)[1] == run_job(spark, made, **{J.tables()["txn_label"]: wrong})[1]
