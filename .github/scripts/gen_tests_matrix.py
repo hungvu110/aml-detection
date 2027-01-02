@@ -21,8 +21,8 @@ PROCESSING = {"cov": "aml_processing", "java": True, "amlgentex": False, "paths"
 
 PARTS = {
     "processing-measure": ["test_measure*.py"],
-    "processing-rules": ["test_rules*.py", "test_graph*.py"],
-    "processing-trials": ["test_tuning.py", "test_experiment*.py", "test_transfer_*.py"],
+    "processing-rules": ["test_rules*.py"],
+    "processing-trials": ["test_graph*.py", "test_tuning.py", "test_experiment*.py", "test_transfer_*.py"],
 }
 
 # name: tests (pytest arguments), cov (module), java (Spark tests), amlgentex (needs the AMLGentex checkout), paths (that trigger it)
