@@ -120,7 +120,7 @@ Legend: **R** read, **W** write, **RW** both, **P** propose only (written in a n
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `investigator` | — | — | — | — | — | — | — | — | — | R assigned cases and team cases awaiting review; writes through the `transition` function | — |
 | `mlro` | — | — | — | — | — | R | R | — | A | R all cases, A STR | R |
-| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (except holdout) | P | — | EDIT experiments, R models |
+| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (except holdout) | P | — | EDIT own experiments, R models |
 | `validator` | — | — | — | R | — | — | R | R (including holdout) | R | W (`model_gov` through `transition`) | READ |
 | `admin` | — | — | — | — | — | — | — | — | edit via pull request | — | — |
 | `auditor` | — | — | — | — | R | R | R | — | R | R | R |
@@ -138,8 +138,8 @@ Notes:
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
 | `svc-detect` | — | — | R (not `account_ext`) | **—** | RW | W | — | — | **— (masked)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
-| `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
-| `svc-eval` | — | — | — | — | R | R | R | W | R | R | via API | READ |
+| `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion; not yet) |
+| `svc-eval` | — | — | — | — | R | R | R | W | R | R | via API | READ (not yet) |
 | `svc-mlops` | — | — | — | — | R | — | — | W (`model_monitoring`) | R (except holdout) | R | W (`model_gov` through `transition`) | EDIT + alias |
 | `svc-metadata` | — | — | — | — | — | — | — | — | — | — | — | — |
 | `svc-history` | — | — | — | — | — | — | — | — | — | — | — | — |
