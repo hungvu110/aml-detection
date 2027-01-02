@@ -7,7 +7,7 @@ the accounts are never among them: a model that learns accounts has learnt the a
 LightGBM is imported where it is used, so that the other jobs do not need it.
 """
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import NamedTuple
 
@@ -41,6 +41,18 @@ class Check:
 
 
 @dataclass(frozen=True)
+class Final:
+    """What looks at the holdout, once."""
+    learn_until: date
+    drop: tuple[str, ...]
+    transfers_per_day: int
+    beside: tuple[str, ...]                 # the rules that stay beside the model
+    least_cases: float
+    least_right: float
+    looked_at: date | None
+
+
+@dataclass(frozen=True)
 class Setup:
     variants: tuple[str, ...]
     train: Period
@@ -52,6 +64,7 @@ class Setup:
     rounds: int
     settings: dict[str, float]
     checks: dict[str, Check] = field(default_factory=dict)
+    final: Final | None = None
 
 
 class Scored(NamedTuple):
@@ -83,7 +96,20 @@ def load_setup(path: str | None = None) -> Setup:
     if said["source"] != "IBM" or not said["variants"] or any(not isinstance(n, int) or n < 1 for n in numbers) or said["held_one_in"] < 2:
         raise ModelError("source, variants, held_one_in, ordinary_one_in, rounds or transfers_per_day is not understood")
     return Setup(tuple(said["variants"]), train, validation, holdout, said["held_one_in"], said["ordinary_one_in"], tuple(sorted(said["transfers_per_day"])), said["rounds"], dict(said["settings"]),
-                 {name: _check(name, change, said["variants"]) for name, change in said.get("checks", {}).items()})
+                 {name: _check(name, change, said["variants"]) for name, change in said.get("checks", {}).items()}, _final(said["final"], train, holdout))
+
+
+def _final(said: dict, train: Period, holdout: Period) -> Final:
+    final = Final(said["learn_until"], tuple(said["drop"]), said["transfers_per_day"], tuple(said["beside"]), said["least_cases"], said["least_right"], said["looked_at"])
+    if not train.first < final.learn_until < holdout.first or not set(final.drop) <= set(FEATURES) or final.transfers_per_day < 1 or not 0 < final.least_cases <= 1 or not 0 < final.least_right <= 1:
+        raise ModelError("final is not understood, or it learns from the days it is judged on")
+    return final
+
+
+def for_the_holdout(setup: Setup) -> Setup:
+    """The same setup, with the days and the numbers of `final`: one model, one cut, nothing to choose from."""
+    final = setup.final
+    return replace(setup, train=Period(setup.train.first, final.learn_until), validation=setup.holdout, transfers_per_day=(final.transfers_per_day,), checks={})
 
 
 def _check(name: str, change: dict, variants: list[str]) -> Check:
@@ -148,6 +174,15 @@ def average_precision(is_sar: np.ndarray, score: np.ndarray, weight: np.ndarray 
     if not hits.sum():
         return float("nan")
     return float((np.cumsum(hits) / np.cumsum(each) * hits).sum() / hits.sum())
+
+
+def right_by_variant(scored: dict[date, list[Scored]], per_day: int) -> dict[str, tuple[int, float]]:
+    """data set -> how many of the best transfers are of it, and the share of them that is laundering."""
+    each: dict[str, list[bool]] = {}
+    for best in scored.values():
+        for t in best[:per_day]:
+            each.setdefault(t.variant, []).append(t.is_sar)
+    return {v: (len(found), _share(found)) for v, found in sorted(each.items())}
 
 
 def found_cases(scored: dict[date, list[Scored]], per_day: int, wanted: dict[str, set[str]]) -> dict[str, float]:
