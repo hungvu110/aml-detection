@@ -193,3 +193,21 @@ def test_only_a_client_that_says_so_may_ask_with_a_password(module):
     engine = module.client_representation({"realm": "aml", "clientId": "kyuubi", "passwordSignIn": True}, "s" * 16, None)
     assert (engine["directAccessGrantsEnabled"], engine["standardFlowEnabled"], engine["serviceAccountsEnabled"]) == (True, False, False)
     assert module.client_representation(SPEC, "s" * 16, None)["directAccessGrantsEnabled"] is False
+
+
+def test_a_client_of_the_realm_file_gets_its_mapper_and_nothing_else(module, monkeypatch):
+    """svc-mlops: a second audience in its token. Its secret is in use by Unity Catalog, so it must stay what it is."""
+    kc = FakeKeycloak()
+    audience = {"name": "audience-mlflow", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "mlflow", "access.token.claim": True}}
+    spec = {"realm": "aml", "clientId": "airflow", "mappersOnly": True, "protocolMappers": [audience]}
+    before = dict(kc.clients["other"])
+    monkeypatch.setattr(module, "Http", lambda base: kc)
+    monkeypatch.setattr(module, "admin_login", lambda *a: None)
+    monkeypatch.setattr(module, "kube_secret", lambda ref: pytest.fail("its secret was read"))
+    for name, value in {"PROVISION": json.dumps([spec]), "KEYCLOAK_URL": "http://kc", "KEYCLOAK_ADMIN_USER": "a", "KEYCLOAK_ADMIN_PASSWORD": "b"}.items():
+        monkeypatch.setenv(name, value)
+    assert module.main() == 0 and module.main() == 0
+    assert kc.clients["other"] == before and [m["config"] for m in kc.mappers["other"]] == [{"included.client.audience": "mlflow", "access.token.claim": "true"}]
+    monkeypatch.setenv("PROVISION", json.dumps([{**spec, "clientId": "not-there"}]))
+    with pytest.raises(SystemExit, match="does not exist"):
+        module.main()

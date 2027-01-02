@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.minio.secretKey }}
+  labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: aml }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mlflow-rights
+  labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: aml }
+data:
+  rights.json: {{ .Values.rights | toJson | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: aml, app.kubernetes.io/version: {{ .Chart.AppVersion | quote }} }
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy: { type: Recreate }        # two of them do not fit beside a Spark job, and a new version changes the tables
+  selector:
+    matchLabels: { app.kubernetes.io/name: mlflow }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: aml }
+      annotations:
+        aml/rights: {{ .Values.rights | toJson | sha256sum }}         # a change of the rights starts the pod again, which applies them
+    spec:
+      serviceAccountName: {{ .Values.minio.secretKey }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false       # the Service is called mlflow: Kubernetes would set MLFLOW_PORT, MLFLOW_SERVICE_HOST and more
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: rights
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set (deploy/values/mlflow/values.yaml)" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, /app/apply_rights.py]
+          env:
+            {{- include "mlflow.authDatabase" . | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: rights, mountPath: /etc/mlflow, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: mlflow
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 5000 }
+          env:
+            {{- include "mlflow.authDatabase" . | nindent 12 }}
+            - name: TRACKING_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.postgres.secretName }}, key: mlflow } }
+            - { name: MLFLOW_BACKEND_STORE_URI, value: "postgresql+psycopg2://mlflow:$(TRACKING_DB_PASSWORD)@{{ .Values.postgres.host }}/mlflow" }
+            - { name: MLFLOW_ARTIFACTS_DESTINATION, value: "s3://{{ .Values.minio.bucket }}" }
+            - { name: MLFLOW_S3_ENDPOINT_URL, value: {{ .Values.minio.endpoint | quote }} }
+            - { name: AWS_ACCESS_KEY_ID, value: {{ .Values.minio.secretKey | quote }} }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.minio.secretName }}, key: {{ .Values.minio.secretKey }} } }
+            - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+            - { name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false" }
+            - { name: MLFLOW_SERVER_ALLOWED_HOSTS, value: "{{ .Values.ingress.host }},mlflow.{{ .Release.Namespace }}.svc.cluster.local:5000" }
+            - { name: MLFLOW_SERVER_CORS_ALLOWED_ORIGINS, value: "https://{{ .Values.ingress.host }}" }
+            # sign-in
+            - { name: OIDC_DISCOVERY_URL, value: {{ .Values.keycloak.discoveryUrl | quote }} }
+            - { name: OIDC_ISSUER, value: {{ .Values.keycloak.issuer | quote }} }
+            - { name: OIDC_CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }} }
+            - { name: OIDC_AUDIENCE, value: {{ .Values.keycloak.clientId | quote }} }          # a token that was made for another application is refused
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.keycloak.secretName }}, key: {{ .Values.keycloak.secretKey }} } }
+            - { name: OIDC_REDIRECT_URI, value: "https://{{ .Values.ingress.host }}/callback" }
+            - { name: OIDC_PROVIDER_DISPLAY_NAME, value: Keycloak }
+            - { name: OIDC_USERNAME_FIELD, value: preferred_username }
+            - { name: OIDC_GROUP_NAME, value: {{ keys .Values.rights.groups | sortAlpha | join "," | quote }} }
+            - { name: OIDC_ADMIN_GROUP_NAME, value: nobody-is-an-administrator }             # no such group: the rights come from the file
+            - name: SECRET_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.sessionSecret.name }}, key: {{ .Values.sessionSecret.key }} } }
+            # rights: what the file does not give is refused, and who may not edit models makes none
+            - { name: DEFAULT_MLFLOW_PERMISSION, value: NO_PERMISSIONS }
+            - { name: RESTRICT_RESOURCE_CREATION, value: "true" }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: *locked
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: rights
+          configMap: { name: mlflow-rights }
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }      # an artifact passes through here

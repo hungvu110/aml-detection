@@ -21,3 +21,10 @@ provision:
     statementTimeout: 10s
     connect: [airflow]
     password: { namespace: monitoring, secret: postgres-monitoring, key: password }
+  # MLflow (doc 08 s7): what it keeps, and who may do what in it. Two databases, because its sign-in plugin has migrations of its own.
+  - name: mlflow
+    connectionLimit: 25
+    password: { namespace: aml, secret: mlflow-db, key: mlflow }
+  - name: mlflow_auth
+    connectionLimit: 25
+    password: { namespace: aml, secret: mlflow-db, key: mlflow_auth }

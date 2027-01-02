@@ -1,0 +1,255 @@
+"""End-to-end check of MLflow: mlflow_e2e.py <image>. A real Keycloak with the realm of the cluster, Postgres and MinIO, and the image started with the environment that the
+chart renders, under the names of the cluster.
+
+  1. the chart's provisioner makes the client `mlflow` and puts its audience into the tokens of svc-mlops
+  2. apply_rights.py makes the rights, and the second time nothing
+  3. svc-mlops, with its own token: an experiment, a run, a file in MinIO through MLflow, a model version, and the alias `champion`
+  4. analyst1, validator1, auditor1 sign in through Keycloak's form: each may do what document 06 says and no more; G12 of document 07: none of them moves `champion`
+  5. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+
+Needs docker and helm. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
+"""
+import html
+import http.client
+import importlib.util
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[4]
+HELM = REPO / "deploy/helm"
+NET, KC_PORT, ML_PORT = "mlf-e2e", 18481, 15001
+KC_HOST, ML_HOST = "keycloak.platform.localhost", "mlflow.aml.localhost"
+KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2"
+API = "/api/2.0/mlflow/"
+failures = []
+
+
+def sh(*command, check=True, given=None):
+    done = subprocess.run(command, capture_output=True, text=True, input=given)
+    if check and done.returncode:
+        raise SystemExit(f"{' '.join(command[:4])} ...: {done.stderr[-800:]}")
+    return done.stdout.strip()
+
+
+def start(name, image, *args, env=None, alias=None, command=()):
+    sh("docker", "run", "-d", "--name", f"mlf-e2e-{name}", "--network", NET, *(["--network-alias", alias] if alias else []),
+       *[part for k, v in (env or {}).items() for part in ("-e", f"{k}={v}")], *args, image, *command)
+
+
+def wait(what, test, seconds=180):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if test():
+                return
+        except (OSError, http.client.HTTPException):
+            pass
+        time.sleep(2)
+    raise SystemExit(f"{what} did not happen in {seconds} s")
+
+
+def expect(what, got, wanted):
+    """`wanted`: True for done, False for refused (401 or 403), never anything else."""
+    good = got < 300 if wanted else got in (401, 403)
+    print(f"{'ok ' if good else 'BAD'} {what}: {got}")
+    if not good:
+        failures.append(what)
+
+
+class Browser:
+    """Follows redirects between the two public names, which are ports of this machine here, and keeps the cookies."""
+    PORTS = {KC_HOST: KC_PORT, ML_HOST: ML_PORT}
+
+    def __init__(self, token=None):
+        self.cookies, self.token = {KC_HOST: {}, ML_HOST: {}}, token
+
+    def ask(self, method, url, body=None, form=None, follow=True):
+        for _ in range(12):
+            at = urllib.parse.urlsplit(url)
+            headers = {"Host": at.netloc, "X-Forwarded-Proto": "https", "Accept": "*/*"}
+            if self.cookies[at.netloc]:
+                headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies[at.netloc].items())
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
+            data = None
+            if form is not None:
+                data, headers["Content-Type"] = urllib.parse.urlencode(form), "application/x-www-form-urlencoded"
+            elif isinstance(body, bytes):
+                data = body
+            elif body is not None:
+                data, headers["Content-Type"] = json.dumps(body), "application/json"
+            line = http.client.HTTPConnection("127.0.0.1", self.PORTS[at.netloc], timeout=60)
+            line.request(method, (at.path or "/") + (f"?{at.query}" if at.query else ""), data, headers)
+            answer = line.getresponse()
+            text = answer.read().decode(errors="replace")
+            for cookie in answer.headers.get_all("Set-Cookie") or []:
+                name, _, value = cookie.split(";")[0].partition("=")
+                self.cookies[at.netloc][name] = value
+            if not follow or answer.status not in (301, 302, 303, 307):
+                return answer.status, text, url
+            url, method, body, form = urllib.parse.urljoin(url, answer.headers["Location"]), "GET", None, None
+        raise SystemExit("too many redirects")
+
+    def api(self, method, path, body=None):
+        code, text, _ = self.ask(method, f"https://{ML_HOST}{path}", body, follow=False)
+        try:
+            return code, json.loads(text)
+        except ValueError:
+            return code, text[:200]
+
+    def sign_in(self, user, password):
+        _, page, _ = self.ask("GET", f"https://{ML_HOST}/login")
+        form = re.search(r'action="([^"]+)"', page)
+        if not form:
+            raise SystemExit(f"no sign-in form for {user}: {page[:300]}")
+        return self.ask("POST", html.unescape(form.group(1)), form={"username": user, "password": password, "credentialId": ""})
+
+
+def container_env(container, given):
+    """The environment of the chart. `given`: (Secret, key) -> value; $(NAME) is replaced as Kubernetes does."""
+    env = {}
+    for entry in container["env"]:
+        ref = entry.get("valueFrom", {}).get("secretKeyRef")
+        env[entry["name"]] = given[ref["name"], ref["key"]] if ref else re.sub(r"\$\((\w+)\)", lambda m: env[m.group(1)], entry["value"])
+    return env
+
+
+def main(image):
+    docs = [d for d in yaml.safe_load_all(sh("helm", "template", "mlflow", str(HELM / "mlflow"), "-n", "aml", "-f", str(REPO / "deploy/values/mlflow/values.yaml"))) if d]
+    pod = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
+    rights = next(d for d in docs if d["kind"] == "ConfigMap")["data"]["rights.json"]
+    given = {("mlflow-db", "mlflow"): secrets.token_hex(12), ("mlflow-db", "mlflow_auth"): secrets.token_hex(12), ("mlflow-oidc", "client-secret"): secrets.token_hex(16),
+             ("mlflow-session", "secret-key"): secrets.token_hex(16), ("minio-users", "mlflow-server"): secrets.token_hex(12)}
+    sh("docker", "network", "create", NET)
+
+    realm = (HELM / "keycloak/files/aml-realm.json").read_text()
+    people = {name: secrets.token_hex(12) for name in set(re.findall(r"\$\{([A-Z0-9_]+)\}", realm))}
+    admin = secrets.token_hex(12)
+    sh("docker", "create", "--name", "mlf-e2e-keycloak", "--network", NET, "--network-alias", "keycloak.platform.svc.cluster.local", "-p", f"127.0.0.1:{KC_PORT}:8080",
+       *[part for k, v in {**people, "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": admin, "KC_HOSTNAME": f"https://{KC_HOST}",
+                           "KC_HOSTNAME_BACKCHANNEL_DYNAMIC": "true", "KC_PROXY_HEADERS": "xforwarded", "KC_HTTP_ENABLED": "true"}.items() for part in ("-e", f"{k}={v}")],
+       KEYCLOAK, "start-dev", "--import-realm")
+    folder = Path(tempfile.mkdtemp())
+    folder.chmod(0o755)
+    (folder / "aml-realm.json").write_text(realm)
+    sh("docker", "cp", f"{folder}/.", "mlf-e2e-keycloak:/opt/keycloak/data/import")           # the folder is not in the image
+    sh("docker", "start", "mlf-e2e-keycloak")
+    start("postgres", "postgres:17-alpine", env={"POSTGRES_PASSWORD": "ci"}, alias="postgres.platform.svc.cluster.local")
+    chart = yaml.safe_load((REPO / "deploy/values/minio/values.yaml").read_text())
+    root = secrets.token_hex(12)
+    start("minio", f"{chart['image']['repository']}:{chart['image']['tag']}", env={"MINIO_ROOT_USER": "root", "MINIO_ROOT_PASSWORD": root},
+          alias="minio.aml.svc.cluster.local", command=("server", "/tmp/data"))
+
+    wait("Postgres", lambda: "accepting" in sh("docker", "exec", "mlf-e2e-postgres", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False))
+    for name in ("mlflow", "mlflow_auth"):
+        for sql in (f"CREATE ROLE {name} LOGIN PASSWORD '{given['mlflow-db', name]}'", f"CREATE DATABASE {name} OWNER {name}"):
+            sh("docker", "exec", "mlf-e2e-postgres", "psql", "-U", "postgres", "-qc", sql)
+    mc = ("docker", "exec", "mlf-e2e-minio", "mc", "--config-dir", "/tmp/mc")
+    wait("MinIO", lambda: not subprocess.run([*mc, "alias", "set", "l", "http://127.0.0.1:9000", "root", root], capture_output=True).returncode)
+    sh(*mc, "mb", "l/aml-mlflow")
+    statements = next(p for p in chart["policies"] if p["name"] == "mlflow-server")["statements"]          # the rights that the server has in the cluster
+    policy = {"Version": "2012-10-17", "Statement": [{"Effect": s.get("effect", "Allow"), "Action": s["actions"], "Resource": s["resources"]} for s in statements]}
+    sh("docker", "exec", "mlf-e2e-minio", "sh", "-c", "printf '%s' \"$0\" > /tmp/policy.json", json.dumps(policy))
+    sh(*mc, "admin", "user", "add", "l", "mlflow-server", given["minio-users", "mlflow-server"])
+    sh(*mc, "admin", "policy", "create", "l", "mlflow-server", "/tmp/policy.json")
+    sh(*mc, "admin", "policy", "attach", "l", "mlflow-server", "--user", "mlflow-server")
+
+    base = f"http://127.0.0.1:{KC_PORT}"
+    wait("Keycloak", lambda: urllib.request.urlopen(f"{base}/realms/aml/.well-known/openid-configuration", timeout=5).status == 200, 240)
+    spec = importlib.util.spec_from_file_location("provision_clients", HELM / "keycloak/files/provision_clients.py")
+    keycloak = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(keycloak)
+    kc = keycloak.Http(base)
+    keycloak.admin_login(kc, "admin", admin, 60)
+    for client in yaml.safe_load((REPO / "deploy/values/keycloak/values.yaml").read_text())["provisionClients"]:
+        if client["clientId"] == "mlflow":
+            keycloak.ensure_mappers(kc, "aml", keycloak.ensure_client(kc, client, given["mlflow-oidc", "client-secret"]), client["protocolMappers"])
+        elif client["clientId"] == "svc-mlops":
+            keycloak.ensure_mappers(kc, "aml", keycloak.existing_client(kc, "aml", "svc-mlops"), client["protocolMappers"])
+
+    def machine(name):
+        form = {"grant_type": "client_credentials", "client_id": name, "client_secret": people[f"CLIENT_{name.upper().replace('-', '_')}"]}
+        with urllib.request.urlopen(f"{base}/realms/aml/protocol/openid-connect/token", urllib.parse.urlencode(form).encode(), timeout=15) as answer:
+            return Browser(json.load(answer)["access_token"])
+
+    locked = ("--read-only", "--tmpfs", "/tmp:uid=10001,gid=10001", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
+    init = pod["initContainers"][0]
+    for turn, line in enumerate(("machine service-account-svc-mlops made", "nothing to change"), 1):
+        # the file of the ConfigMap comes through standard input: a folder of this machine cannot be mounted everywhere
+        said = sh("docker", "run", "--rm", "-i", "-e", "RIGHTS=/dev/stdin", "--name", "mlf-e2e-rights", "--network", NET, *locked, "--memory", init["resources"]["limits"]["memory"].replace("Mi", "m"),
+                  *[p for k, v in container_env(init, given).items() for p in ("-e", f"{k}={v}")], image, *init["command"], given=rights)
+        expect(f"the rights, time {turn}: {line}", 200 if line in said else 500, True)
+    server = pod["containers"][0]
+    start("mlflow", image, *locked, "--memory", server["resources"]["limits"]["memory"].replace("Gi", "g"), "-p", f"127.0.0.1:{ML_PORT}:5000", env=container_env(server, given))
+    wait("MLflow", lambda: Browser().api("GET", "/health")[0] == 200)
+
+    ops = machine("svc-mlops")
+    code, made = ops.api("POST", API + "experiments/create", {"name": "transfer_model"})
+    expect("svc-mlops makes an experiment", code, True)
+    experiment = made["experiment_id"]
+    code, made = ops.api("POST", API + "runs/create", {"experiment_id": experiment, "start_time": 1})
+    expect("svc-mlops starts a run", code, True)
+    run = made["run"]["info"]["run_id"]
+    file = f"/api/2.0/mlflow-artifacts/artifacts/{experiment}/{run}/artifacts/model/model.txt"
+    expect("svc-mlops stores a file", ops.api("PUT", file, b"tree\n")[0], True)
+    stored = sh(*mc, "find", "l/aml-mlflow", "--name", "model.txt", check=False)
+    expect("the file is in MinIO", 200 if stored.endswith("model.txt") else 500, True)
+    version = {"name": "transfer_model", "source": f"mlflow-artifacts:/{experiment}/{run}/artifacts/model", "run_id": run}
+    alias = {"name": "transfer_model", "alias": "champion", "version": "1"}
+    expect("svc-mlops makes the model", ops.api("POST", API + "registered-models/create", {"name": "transfer_model"})[0], True)
+    expect("svc-mlops registers version 1", ops.api("POST", API + "model-versions/create", version)[0], True)
+    expect("svc-mlops sets champion", ops.api("POST", API + "registered-models/alias", alias)[0], True)
+
+    for user, may_run in (("analyst1", True), ("validator1", False), ("auditor1", False)):
+        person = Browser()
+        person.sign_in(user, people[f"PW_{user.upper()}"])
+        code, me = person.api("GET", API + "users/current")
+        expect(f"{user} signed in, not as an administrator", 200 if code == 200 and me["username"] == user and not me["is_admin"] else 500, True)
+        expect(f"{user} sees the model", person.api("GET", API + "registered-models/get?name=transfer_model")[0], True)
+        expect(f"{user} loads the file", person.api("GET", file)[0], True)
+        expect(f"{user} starts a run", person.api("POST", API + "runs/create", {"experiment_id": experiment, "start_time": 1})[0], may_run)
+        expect(f"{user} moves champion (G12)", person.api("POST", API + "registered-models/alias", alias)[0], False)
+        expect(f"{user} takes champion away", person.api("DELETE", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion"})[0], False)
+        expect(f"{user} registers a version", person.api("POST", API + "model-versions/create", version)[0], False)
+        expect(f"{user} makes a model of their own", person.api("POST", API + "registered-models/create", {"name": f"of_{user}"})[0], False)
+        expect(f"{user} gives themselves a right", person.api("POST", f"{API}permissions/users/{user}/registered-models/transfer_model", {"permission": "MANAGE"})[0], False)
+
+    outside = Browser()
+    outside.sign_in("investigator1", people["PW_INVESTIGATOR1"])
+    search = API + "experiments/search?max_results=5"
+    expect("investigator1 is in no group of MLflow", outside.api("GET", search)[0], False)
+    expect("the token of another machine", machine("svc-eval").api("GET", search)[0], False)
+    expect("no token", Browser().api("GET", search)[0], False)
+    print("memory:", sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", "mlf-e2e-mlflow"))
+
+
+if __name__ == "__main__":
+    def clean():
+        names = sh("docker", "ps", "-aq", "--filter", "name=^mlf-e2e-", check=False).split()
+        if names:
+            sh("docker", "rm", "-f", *names, check=False)
+        sh("docker", "network", "rm", NET, check=False)
+    clean()
+    try:
+        main(sys.argv[1])
+    except BaseException:
+        failures.append("it stopped")
+        raise
+    finally:
+        if failures:
+            done = subprocess.run(["docker", "logs", "--tail", "60", "mlf-e2e-mlflow"], capture_output=True, text=True)
+            print(done.stdout + done.stderr)
+        clean()
+    print(f"{len(failures)} failures: {failures}" if failures else "all good")
+    sys.exit(1 if failures else 0)

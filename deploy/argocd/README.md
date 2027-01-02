@@ -44,6 +44,7 @@ deploy/argocd/
     spark-history.yaml    Spark History Server      wave 5
     unity-catalog.yaml    Unity Catalog (OCI chart)  wave 5
     datahub-store.yaml    PostgreSQL and OpenSearch of DataHub  wave 5
+    mlflow.yaml           MLflow (models)           wave 5
     unity-catalog-ui.yaml  Unity Catalog web UI     wave 6
     airflow.yaml          Airflow                   wave 6
     datahub.yaml          DataHub (metadata catalogue)  wave 6

@@ -1,0 +1,78 @@
+name: mlflow-image
+# The image of MLflow with its sign-in plugin (docs 06, 07, 08), and its end-to-end check with a real Keycloak, Postgres and MinIO: who may read, register a version and
+# set the alias `champion`. After a merge the image that passed the check is pushed to GHCR and its tag is written into deploy/values/mlflow/values.yaml, which Argo CD
+# then rolls out. A pull request only builds and checks.
+on:
+  pull_request:
+    paths: ["deploy/images/mlflow/**", "deploy/helm/mlflow/**", "deploy/values/mlflow/**", "deploy/helm/keycloak/files/**", "deploy/values/keycloak/values.yaml", ".github/workflows/mlflow-image.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/images/mlflow/**", ".github/workflows/mlflow-image.yml"]
+concurrency:
+  group: mlflow-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  IMAGE_NAME: aml-mlflow
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: meta
+        run: |
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: deploy/images/mlflow
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=mlflow
+          cache-to: type=gha,scope=mlflow,mode=max
+      - uses: astral-sh/setup-uv@v3
+      - name: End to end
+        run: uv run --no-project --python 3.12 --with pyyaml python -u deploy/images/mlflow/e2e/mlflow_e2e.py ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name == 'push'
+        run: docker push ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+
+  bump-tag:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # needs a token that may push to main; with branch protection use a PR or a deploy key
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Write the new tag
+        run: yq -i '.image.tag = strenv(TAG)' deploy/values/mlflow/values.yaml
+      - name: Commit and push
+        run: |
+          git diff --quiet && { echo "tag already ${TAG}"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/values/mlflow/values.yaml
+          git commit -m "chore(deploy): mlflow image ${TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

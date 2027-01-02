@@ -39,3 +39,24 @@ provisionClients:
     clientId: kyuubi
     secret: { namespace: aml, secret: sql-engine-oidc, key: client-secret }
     passwordSignIn: true
+  # MLflow (doc 08 s7): the sign-in of its pages. The claim `groups` decides who gets in and what they may do (deploy/helm/mlflow/values.yaml, rights). The audience
+  # is in the tokens of its own sign-in too: it takes no token that was made for another application.
+  - realm: aml
+    clientId: mlflow
+    secret: { namespace: aml, secret: mlflow-oidc, key: client-secret }
+    redirectUris: ["https://mlflow.aml.localhost/callback"]
+    postLogoutRedirectUris: ["https://mlflow.aml.localhost/oidc/ui/auth"]
+    webOrigins: ["https://mlflow.aml.localhost"]
+    protocolMappers:
+      - name: groups
+        protocolMapper: oidc-group-membership-mapper
+        config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
+      - &audience-mlflow
+        name: audience-mlflow
+        protocolMapper: oidc-audience-mapper
+        config: { included.client.audience: mlflow, id.token.claim: false, access.token.claim: true }
+  # The machine that trains and registers models signs in to MLflow with the token that it has already for Unity Catalog, which checks no audience.
+  - realm: aml
+    clientId: svc-mlops
+    mappersOnly: true
+    protocolMappers: [*audience-mlflow]

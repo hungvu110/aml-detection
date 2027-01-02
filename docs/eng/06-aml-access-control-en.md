@@ -120,7 +120,7 @@ Legend: **R** read, **W** write, **RW** both, **P** propose only (written in a n
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `investigator` | — | — | — | — | — | — | — | — | — | R assigned cases and team cases awaiting review; writes through the `transition` function | — |
 | `mlro` | — | — | — | — | — | R | R | — | A | R all cases, A STR | R |
-| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (except holdout) | P | — | EDIT |
+| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (except holdout) | P | — | EDIT experiments, R models |
 | `validator` | — | — | — | R | — | — | R | R (including holdout) | R | W (`model_gov` through `transition`) | READ |
 | `admin` | — | — | — | — | — | — | — | — | edit via pull request | — | — |
 | `auditor` | — | — | — | — | R | R | R | — | R | R | R |
@@ -258,7 +258,7 @@ People and machines both go through Keycloak using OIDC (decision D1).
 | MinIO | People have no keys | Access key bound to a policy |
 | Postgres | Through the Case API, passing the user identity into the session | A separate role per machine |
 | Airflow | Keycloak provider (auth manager) | Not applicable (the scheduler reads no data) |
-| MLflow | `mlflow-oidc-auth` plugin (Keycloak groups) | A separate user per machine; how to issue tokens to machine clients needs verification |
+| MLflow | `mlflow-oidc-auth` plugin (Keycloak groups) | The token of its Keycloak client, with the audience `mlflow` (checked on 2 January 2027). Each machine is an account that the rights file names |
 | DataHub | Keycloak OIDC; `analyst`, `mlro`, `auditor` read; `admin` edits owners, tags, glossary; `investigator` has no access | `svc-metadata` uses DataHub's system key (`datahub-auth-secrets`) and writes metadata only. The key can do everything inside DataHub, nothing outside it, so the `ValidatingAdmissionPolicy` `datahub-key` lets only pods under DataHub's own ServiceAccounts and `svc-metadata` use it |
 | Superset | Keycloak OIDC; `mlro`, `auditor` view dashboards; only `analyst` has SQL Lab | No machine identity of its own: queries go through Kyuubi under the logged-in user name (impersonation, not verified) |
 | Spark History Server | No login of its own: an `oauth2-proxy` in the same pod signs people in through Keycloak OIDC; only `grp_analyst` and `grp_admin` pass | `svc-history`: a MinIO key bound to a read-only policy on `aml-sparklogs` |
@@ -278,7 +278,7 @@ This section says plainly what the tools **cannot** do, so that nobody trusts a 
 | Airflow (Keycloak provider) | Users, roles, groups and admin rights managed in Keycloak; per-team permissions | Isolate secrets between DAGs; the provider is young (its first release was alpha) | Each task runs under its own identity; pin the provider version; test on the Airflow version you use |
 | DataHub | Shows metadata, lineage and check results; rights by group | Prevent data leaks if profiling or sample values are on: DataHub becomes a path to labels and PII that bypasses OPA | Turn profiling and sample values off for every source (G13) |
 | Spark History Server | Shows every finished job: stages, SQL text and plans, configuration, executor memory | Has no users or per-application rights: whoever reaches the port sees every application, so a job cannot be hidden from a viewer; SQL text can hold a literal | The server listens on the loopback only, behind an OIDC proxy that checks the group; credentials stay out of Spark configuration and no SQL is built from customer names (G17–G19) |
-| MLflow (`mlflow-oidc-auth`) | Rights by group and by regex; levels READ, EDIT, MANAGE, NO_PERMISSIONS | A community-maintained plugin; separating "register a version" from "change an alias" if both need `EDIT` (re-check on your version) | The `champion` alias is changed only by `svc-mlops`, and only for a `VALIDATED` version in `model_gov`; alert when the alias is changed by another identity (G12) |
+| MLflow (`mlflow-oidc-auth`) | Rights by group and by regex; levels READ, EDIT, MANAGE, NO_PERMISSIONS | A community-maintained plugin. Checked on 2 January 2027 (11.18.1 with MLflow 3.19.0): registering a version and changing an alias need the same right, `EDIT` on the model | Only `svc-mlops` has `EDIT` on models; an `analyst` has it on experiments and reads models. Nobody is an administrator: the rights are a file in Git (`deploy/helm/mlflow/values.yaml`). `champion` is set only for a `VALIDATED` version in `model_gov` |
 
 One point I found only when re-reviewing Airflow: **a DAG's rights are the rights of the machine identity that runs it**. Whoever can edit the code of a DAG that runs as `svc-pipeline` inherits the right to read labels in bronze. So the DAG repo must be protected as a rights layer: locked main branch, every change through a pull request, `CODEOWNERS` requiring another `admin` to approve, and the list of people allowed to edit sensitive machines' DAGs kept separate from the rest.
 
