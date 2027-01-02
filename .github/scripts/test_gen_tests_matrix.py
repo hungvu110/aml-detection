@@ -30,6 +30,10 @@ class PickTest(unittest.TestCase):
     def test_processing_alone(self):
         self.assertEqual(names(["processing/tests/test_static_job.py"]), [*SPARK_JOBS])
 
+    def test_a_threshold_or_a_setting_of_the_model_tests_the_jobs_that_read_it(self):
+        self.assertEqual(names(["reference/rules.yaml"]), [*SPARK_JOBS])
+        self.assertEqual(names(["reference/transfer_model.yaml", "docs/eng/02-aml-usecase-en.md"]), [*SPARK_JOBS])
+
     def test_libs_test_the_packages_that_use_them(self):
         self.assertEqual(names(["libs/common/src/aml_common/names.py"]), ["common", "datagen", *SPARK_JOBS])
 
