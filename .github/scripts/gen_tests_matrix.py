@@ -15,8 +15,15 @@ from __future__ import annotations
 import json
 import sys
 
-# The Spark tests of processing take longer than a job may, so two jobs share them: the measurement of UC6, and every other file. What one leaves out the other runs.
+# The Spark tests of processing are most of the time of CI, and each job runs its tests one after the other on one core. So several jobs share them: each part has its
+# files, and `processing` runs every file that is in no part, so that a new file is never left out.
 PROCESSING = {"cov": "aml_processing", "java": True, "amlgentex": False, "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/"]}
+
+PARTS = {
+    "processing-measure": ["test_measure*.py"],
+    "processing-rules": ["test_rules*.py", "test_graph*.py"],
+    "processing-trials": ["test_tuning.py", "test_experiment*.py", "test_transfer_*.py"],
+}
 
 # name: tests (pytest arguments), cov (module), java (Spark tests), amlgentex (needs the AMLGentex checkout), paths (that trigger it)
 PACKAGES: dict[str, dict] = {
@@ -27,8 +34,8 @@ PACKAGES: dict[str, dict] = {
                    "paths": ["governance/", "contracts/"]},
     "ingestion": {"tests": "ingestion", "cov": "aml_ingestion", "java": True, "amlgentex": False,
                   "paths": ["ingestion/", "governance/", "contracts/"]},
-    "processing": {"tests": "processing --ignore-glob=*/test_measure*.py", **PROCESSING},
-    "processing-measure": {"tests": "processing/tests/test_measure*.py", **PROCESSING},
+    "processing": {"tests": " ".join(["processing", *(f"--ignore-glob=*/{glob}" for globs in PARTS.values() for glob in globs)]), **PROCESSING},
+    **{name: {"tests": " ".join(f"processing/tests/{glob}" for glob in globs), **PROCESSING} for name, globs in PARTS.items()},
     # its tests read deploy/helm/opa/files/data.json (the seed) and golden.json
     "access-console": {"tests": "access-console", "cov": "aml_access_console", "java": False, "amlgentex": False,
                        "paths": ["access-console/", "deploy/helm/opa/"]},

@@ -1,5 +1,5 @@
 name: gen-tests
-# The Python tests of the workspace, one parallel job per package (.github/scripts/gen_tests_matrix.py):
+# The Python tests of the workspace, one parallel job per package and four for the Spark tests of processing (.github/scripts/gen_tests_matrix.py):
 #   - a pull request tests only the packages it changes, and those that depend on them; a pull request that changes only
 #     docs/, deploy/ or *.md tests nothing (the job `acceptance` still reports, so the check is always there);
 #   - a push to main tests every package, the safety net if a dependency of the matrix is missing.
@@ -17,6 +17,8 @@ env:
   # AMLGentex pins scipy==1.14.0, which has wheels only up to Python 3.12. On a newer default interpreter uv
   # builds scipy from source and fails (no OpenBLAS). 3.11 is also what the project is developed on.
   UV_PYTHON: "3.11"
+  # Spark tests: a pull request runs them without adaptive planning, which is much faster; main runs them as the cluster does (processing/tests/conftest.py)
+  AML_TEST_ADAPTIVE: ${{ github.event_name == 'push' }}
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -46,7 +48,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20      # the slowest package takes about 6; a test that hangs would hold the runner for 6 hours
+    timeout-minutes: 20      # the slowest job takes about 12 on main; a test that hangs would hold the runner for 6 hours
     strategy:
       fail-fast: false
       matrix:
