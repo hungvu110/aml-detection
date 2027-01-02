@@ -8,15 +8,18 @@ chart renders, under the names of the cluster.
   5. after a new start nobody has an access token or a right of their own; signing out ends the session at Keycloak too
   6. the way of a model to its validator (document 07): a job stores the file, the DAG's code makes the version and submits it with the login `model_developer` that the
      provisioner made; the second time nothing; a file that was changed is refused; that login validates nothing, and `model_mlops` activates nothing that is not validated
-  7. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+  7. the validator concludes with the code of the page (access-console): the console reads MLflow with its own token, which may only read, keeps the conclusion in
+     aml-evidence, which it may not read back, and concludes as `model_validator`; then, and only then, `model_mlops` can activate that file
+  8. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
-Needs docker, helm and psycopg2. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
+Needs docker, helm, psycopg2, psycopg and minio. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
 """
 import base64
 import hashlib
 import html
 import http.client
 import importlib.util
+import io
 import json
 import os
 import re
@@ -35,7 +38,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[4]
 HELM = REPO / "deploy/helm"
-NET, KC_PORT, ML_PORT, PG_PORT = "mlf-e2e", 18481, 15001, 15433
+NET, KC_PORT, ML_PORT, PG_PORT, S3_PORT = "mlf-e2e", 18481, 15001, 15433, 15900
 KC_HOST, ML_HOST = "keycloak.platform.localhost", "mlflow.aml.localhost"
 KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2"
 API = "/api/2.0/mlflow/"
@@ -49,8 +52,9 @@ def sh(*command, check=True, given=None):
     return done.stdout.strip()
 
 
-def start(name, image, *args, env=None, alias=None, command=()):
+def start(name, image, *args, env=None, alias=None, command=(), ports=None):
     sh("docker", "run", "-d", "--name", f"mlf-e2e-{name}", "--network", NET, *(["--network-alias", alias] if alias else []),
+       *[part for here, there in (ports or {}).items() for part in ("-p", f"127.0.0.1:{here}:{there}")],
        *[part for k, v in (env or {}).items() for part in ("-e", f"{k}={v}")], *args, image, *command)
 
 
@@ -151,7 +155,7 @@ def to_the_validator(client_secret, given):
     spec.loader.exec_module(mlflow_runs)
 
     sh("docker", "cp", f"{HELM}/postgres/files/.", "mlf-e2e-postgres:/tmp/provision")
-    files = {"names": "model_developer\nmodel_mlops\n"}
+    files = {"names": "model_developer\nmodel_mlops\nmodel_validator\n"}
     for entry in yaml.safe_load((REPO / "deploy/values/postgres/values.yaml").read_text())["provision"]:
         if entry["name"] in files["names"].split():
             given["model-gov-db", entry["name"]] = secrets.token_hex(12)
@@ -207,6 +211,12 @@ def to_the_validator(client_secret, given):
     equal("the version in MLflow says where its approval is", (tags["model_gov_version"], tags["triggered_by"], kept["run_id"]), ("1", "admin1", run))
     _, folder = train()
     equal("the whole DAG again", submit(True), {"submitted": False, "model_sha256": sha, "same_as": [1]})
+    change = "SELECT model_gov.transition('transfer_model', 1, '{}', p_sha => '{}', p_report => 'r')"
+    refused("model_developer validates", "model_developer", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
+    refused("model_developer activates", "model_developer", "role_mlops", change.format("ACTIVE", sha), "permission denied to set role")
+    refused("model_mlops validates", "model_mlops", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
+    refused("model_mlops activates what nobody validated", "model_mlops", "role_mlops", change.format("ACTIVE", sha), "transition SUBMITTED -> ACTIVE not allowed")
+    conclude(given, run, sha, equal)
     job.store(folder, "model/model.txt", b"another tree\n")
     try:
         submit(True)
@@ -214,11 +224,71 @@ def to_the_validator(client_secret, given):
     except model_submit.SubmitError as error:
         equal("a file that was changed", "refused" if "not the file that was trained" in str(error) else str(error), "refused")
 
-    change = "SELECT model_gov.transition('transfer_model', 1, '{}', p_sha => '{}', p_report => 'r')"
-    refused("model_developer validates", "model_developer", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
-    refused("model_developer activates", "model_developer", "role_mlops", change.format("ACTIVE", sha), "permission denied to set role")
-    refused("model_mlops validates", "model_mlops", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
-    refused("model_mlops activates what nobody validated", "model_mlops", "role_mlops", change.format("ACTIVE", sha), "transition SUBMITTED -> ACTIVE not allowed")
+
+def conclude(given, run, sha, equal):
+    """The code behind the page Model approval of the access console."""
+    import psycopg
+
+    sys.path.insert(0, str(REPO / "access-console/src"))
+    from aml_access_console import audit_export, models
+
+    def token(name="access-console", secret=given["access-console-keycloak", "client-secret"]):
+        form = {"grant_type": "client_credentials", "client_id": name, "client_secret": secret}
+        with urllib.request.urlopen(os.environ["UC_OAUTH_TOKEN_URL"], urllib.parse.urlencode(form).encode(), timeout=15) as answer:
+            return json.load(answer)["access_token"]
+
+    def gov(login="model_validator"):
+        return models.Approvals(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password=given["model-gov-db", login])
+
+    def stopped(what, act, words):
+        try:
+            act()
+            equal(what, "it was done", "stopped")
+        except models.ApprovalError as error:
+            equal(what, "stopped" if words in str(error) else str(error), "stopped")
+
+    reader = Browser(token())
+    expect("the console starts a run", reader.api("POST", API + "runs/create", {"experiment_id": "1", "start_time": 1})[0], False)
+    expect("the console sets champion", reader.api("POST", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion", "version": "1"})[0], False)
+    submissions = models.Submissions(os.environ["MLFLOW_URI"], token)
+    stopped("a run without a report", lambda: submissions.get(run), "MLflow answered 500")          # what it says of a file that is not there
+    job_folder = json.loads(urllib.request.urlopen(urllib.request.Request(f"{os.environ['MLFLOW_URI']}{API}runs/get?run_id={run}", headers={"Authorization": f"Bearer {token()}"})).read())
+    place = job_folder["run"]["info"]["artifact_uri"].removeprefix("mlflow-artifacts:").lstrip("/")
+    spec = importlib.util.spec_from_file_location("mlflow_runs", REPO / "processing/src/aml_processing/mlflow_runs.py")
+    mlflow_runs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mlflow_runs)
+    mlflow_runs.Mlflow(os.environ["MLFLOW_URI"]).store(place, "report.md", "# It did not pass: 78,2 % của các vụ\n".encode())
+    seen = submissions.get(run)
+    equal("the page takes the hash of the file itself", (seen.model_sha256, "78,2 % của các vụ" in seen.report), (sha, True))
+
+    writer = audit_export.MinioWriter(f"http://127.0.0.1:{S3_PORT}", "aml-evidence", "access-console", given["minio-users", "access-console"])
+    conclusion = {"model": "transfer_model", "version": 1, "decision": "VALIDATED", "reason": "vì chạy thử", "validator": "validator1", "artifact_sha256": sha}
+    address = models.Evidence(writer).put(conclusion)
+    kept = sh("docker", "exec", "mlf-e2e-minio", "mc", "--config-dir", "/tmp/mc", "cat", address.replace("s3://", "l/"))
+    equal("the conclusion is in aml-evidence", json.loads(kept), conclusion)
+    path = address.removeprefix("s3://aml-evidence/")
+    for what, act in (("the console reads it back", lambda: writer.client.get_object("aml-evidence", path)), ("the console removes it", lambda: writer.client.remove_object("aml-evidence", path)),
+                      ("the console writes elsewhere in the bucket", lambda: writer.client.put_object("aml-evidence", "x", io.BytesIO(b"x"), 1))):
+        try:
+            act()
+            expect(what, 200, False)
+        except Exception as error:  # noqa: BLE001
+            expect(f"{what}: {getattr(error, 'code', error)}", 403 if getattr(error, "code", "") == "AccessDenied" else 500, False)
+
+    equal("what waits for a validator", [(v["version"], v["status"], v["developer"]) for v in gov().versions()], [(1, "SUBMITTED", "analyst1")])
+    stopped("the developer concludes", lambda: gov().conclude("analyst1", "transfer_model", 1, "VALIDATED", address), "not allowed")
+    stopped("the validator activates", lambda: gov().conclude("validator1", "transfer_model", 1, "ACTIVE", address), "not allowed")
+    stopped("without a login", lambda: models.Approvals(host="127.0.0.1", password="").versions(), "no login")
+    stopped("with the login of the developers", lambda: gov("model_developer").versions(), "did not answer (InsufficientPrivilege)")
+    gov().conclude("validator1", "transfer_model", 1, "VALIDATED", address)
+    [after] = gov().versions()
+    equal("concluded", (after["status"], after["validator"], after["report_uri"], after["artifact_sha256"]), ("VALIDATED", "validator1", address, sha))
+    stopped("a second conclusion", lambda: gov().conclude("validator1", "transfer_model", 1, "REJECTED", address), "not allowed")
+    with psycopg.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user="model_mlops", password=given["model-gov-db", "model_mlops"]) as connection:
+        connection.execute("SET ROLE role_mlops")
+        connection.execute("SELECT set_config('app.user_id', 'svc-mlops', false)")
+        connection.execute("SELECT model_gov.transition('transfer_model', 1, 'ACTIVE', p_sha => %s)", (sha,))
+        equal("now it can be made active", connection.execute("SELECT status FROM model_gov.model_version").fetchone()[0], "ACTIVE")
 
 
 def main(image):
@@ -227,7 +297,8 @@ def main(image):
     rights = next(d for d in docs if d["kind"] == "ConfigMap")["data"]["rights.json"]
     rights = json.loads(rights)
     given = {("mlflow-db", "mlflow"): secrets.token_hex(12), ("mlflow-db", "mlflow_auth"): secrets.token_hex(12), ("mlflow-oidc", "client-secret"): secrets.token_hex(16),
-             ("mlflow-session", "secret-key"): secrets.token_hex(16), ("minio-users", "mlflow-server"): secrets.token_hex(12)}
+             ("mlflow-session", "secret-key"): secrets.token_hex(16), ("minio-users", "mlflow-server"): secrets.token_hex(12),
+             ("minio-users", "access-console"): secrets.token_hex(12), ("access-console-keycloak", "client-secret"): secrets.token_hex(16)}
     sh("docker", "network", "create", NET)
 
     realm = (HELM / "keycloak/files/aml-realm.json").read_text()
@@ -246,7 +317,7 @@ def main(image):
     chart = yaml.safe_load((REPO / "deploy/values/minio/values.yaml").read_text())
     root = secrets.token_hex(12)
     start("minio", f"{chart['image']['repository']}:{chart['image']['tag']}", env={"MINIO_ROOT_USER": "root", "MINIO_ROOT_PASSWORD": root},
-          alias="minio.aml.svc.cluster.local", command=("server", "/tmp/data"))
+          alias="minio.aml.svc.cluster.local", command=("server", "/tmp/data"), ports={S3_PORT: 9000})
 
     wait("Postgres", lambda: "accepting" in sh("docker", "exec", "mlf-e2e-postgres", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False))
     for name in ("mlflow", "mlflow_auth"):
@@ -254,13 +325,14 @@ def main(image):
             sh("docker", "exec", "mlf-e2e-postgres", "psql", "-U", "postgres", "-qc", sql)
     mc = ("docker", "exec", "mlf-e2e-minio", "mc", "--config-dir", "/tmp/mc")
     wait("MinIO", lambda: not subprocess.run([*mc, "alias", "set", "l", "http://127.0.0.1:9000", "root", root], capture_output=True).returncode)
-    sh(*mc, "mb", "l/aml-mlflow")
-    statements = next(p for p in chart["policies"] if p["name"] == "mlflow-server")["statements"]          # the rights that the server has in the cluster
-    policy = {"Version": "2012-10-17", "Statement": [{"Effect": s.get("effect", "Allow"), "Action": s["actions"], "Resource": s["resources"]} for s in statements]}
-    sh("docker", "exec", "mlf-e2e-minio", "sh", "-c", "printf '%s' \"$0\" > /tmp/policy.json", json.dumps(policy))
-    sh(*mc, "admin", "user", "add", "l", "mlflow-server", given["minio-users", "mlflow-server"])
-    sh(*mc, "admin", "policy", "create", "l", "mlflow-server", "/tmp/policy.json")
-    sh(*mc, "admin", "policy", "attach", "l", "mlflow-server", "--user", "mlflow-server")
+    sh(*mc, "mb", "l/aml-mlflow", "l/aml-evidence")
+    for user in ("mlflow-server", "access-console"):          # the rights that they have in the cluster
+        statements = next(p for p in chart["policies"] if p["name"] == user)["statements"]
+        policy = {"Version": "2012-10-17", "Statement": [{"Effect": s.get("effect", "Allow"), "Action": s["actions"], "Resource": s["resources"]} for s in statements]}
+        sh("docker", "exec", "mlf-e2e-minio", "sh", "-c", "printf '%s' \"$0\" > /tmp/policy.json", json.dumps(policy))
+        sh(*mc, "admin", "user", "add", "l", user, given["minio-users", user])
+        sh(*mc, "admin", "policy", "create", "l", user, "/tmp/policy.json")
+        sh(*mc, "admin", "policy", "attach", "l", user, "--user", user)
 
     base = f"http://127.0.0.1:{KC_PORT}"
     wait("Keycloak", lambda: urllib.request.urlopen(f"{base}/realms/aml/.well-known/openid-configuration", timeout=5).status == 200, 240)
@@ -270,8 +342,9 @@ def main(image):
     kc = keycloak.Http(base)
     keycloak.admin_login(kc, "admin", admin, 60)
     for client in yaml.safe_load((REPO / "deploy/values/keycloak/values.yaml").read_text())["provisionClients"]:
-        if client["clientId"] == "mlflow":
-            keycloak.ensure_mappers(kc, "aml", keycloak.ensure_client(kc, client, given["mlflow-oidc", "client-secret"]), client["protocolMappers"])
+        if client["clientId"] in ("mlflow", "access-console"):
+            secret = given[client["secret"]["secret"], "client-secret"]
+            keycloak.ensure_mappers(kc, "aml", keycloak.ensure_client(kc, client, secret), client["protocolMappers"])
         elif client["clientId"] == "svc-mlops":
             keycloak.ensure_mappers(kc, "aml", keycloak.existing_client(kc, "aml", "svc-mlops"), client["protocolMappers"])
 

@@ -17,6 +17,11 @@ provisionClients:
       - name: groups
         protocolMapper: oidc-group-membership-mapper
         config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
+      # its service account reads MLflow for the page Model approval (doc 07)
+      - &audience-mlflow
+        name: audience-mlflow
+        protocolMapper: oidc-audience-mapper
+        config: { included.client.audience: mlflow, id.token.claim: false, access.token.claim: true }
     serviceAccountRoles:
       realm-management: [view-users, query-groups, view-clients]
     # Its e-mail is the console's lookup identity in Unity Catalog (registered user, deploy/values/unity-catalog/values.yaml):
@@ -51,10 +56,7 @@ provisionClients:
       - name: groups
         protocolMapper: oidc-group-membership-mapper
         config: { claim.name: groups, full.path: false, id.token.claim: true, access.token.claim: true, userinfo.claim: true }
-      - &audience-mlflow
-        name: audience-mlflow
-        protocolMapper: oidc-audience-mapper
-        config: { included.client.audience: mlflow, id.token.claim: false, access.token.claim: true }
+      - *audience-mlflow
   # The machine that trains and registers models signs in to MLflow with the token that it has already for Unity Catalog, which checks no audience.
   - realm: aml
     clientId: svc-mlops

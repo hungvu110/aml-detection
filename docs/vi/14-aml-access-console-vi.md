@@ -202,6 +202,7 @@ persistence_directory: /var/opa      # một volume nhỏ (PVC opa-bundles), đ�
 | Lịch sử | Các phiên bản, ai sửa và lý do, diff giữa hai phiên bản bất kỳ, Rollback |
 | Audit quyết định | Decision log, tìm theo user, resource, kết quả và thời gian |
 | Rà soát quyền | Ai đọc được C3, C4 và C5, qua grant nào và group Keycloak nào; chữ ký hằng quý của MLRO, đặt trên các bảng (người khác được nhắc đăng nhập bằng tài khoản MLRO); CSV (đã xây ở phase 4b, mục 16.5) |
+| Model approval (02/01/2027, tài liệu 07) | Bản mà người xây đã nộp: báo cáo, và file trong MLflow có còn đúng là bản đó không; kết luận của người kiểm định, kèm lý do. `grp_validator` chỉ thấy trang này; quản trị viên và kiểm toán chỉ đọc |
 
 Thanh trên cùng luôn hiện revision mà console đang phục vụ và lần OPA kéo nó gần nhất ("serving v2.m1 · OPA pulled 4 s ago"). Console thấy từng lần OPA kéo bundle, và từ phase 4a báo cáo trạng thái của OPA cho biết thêm revision mà nó đang chạy ("· runs v2.m1").
 

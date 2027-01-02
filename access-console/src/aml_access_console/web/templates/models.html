@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Model approval</h1>
+<p class="muted">A model runs only after a validator, who is not its developer, has concluded (doc 07). A conclusion here makes no model active.</p>
+{% if problem %}<div class="flag">{{ problem }}</div>{% endif %}
+
+<table><tr><th>Model</th><th>Version</th><th>Status</th><th>Developer</th><th>Validator</th><th>Concluded</th><th>File</th></tr>
+{% for v in versions %}<tr>
+  <td><a href="/ui/models?model={{ v.model_id | urlencode }}&amp;version={{ v.version }}"><b>{{ v.model_id }}</b></a></td><td>{{ v.version }}</td>
+  <td>{% if v.status == 'SUBMITTED' %}<span class="badge">waits for a validator</span>{% elif v.status == 'REJECTED' %}<span class="no">REJECTED</span>{% else %}<span class="ok">{{ v.status }}</span>{% endif %}</td>
+  <td>{{ v.developer }}</td><td>{{ v.validator or '—' }}</td><td>{{ v.validated_at or '—' }}</td><td class="mono">{{ (v.artifact_sha256 or '')[:12] }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No version was submitted yet.</td></tr>{% endfor %}
+</table>
+
+{% if chosen %}
+<h2>{{ chosen.model_id }}, version {{ chosen.version }}</h2>
+{% if unread %}<div class="flag">{{ unread }}. Without the report and the file nobody can conclude.</div>
+{% elif submission and not same_file %}<div class="flag"><b>The file in MLflow is not the one that was submitted.</b> Submitted: <span class="mono">{{ chosen.artifact_sha256 }}</span>. Now: <span class="mono">{{ submission.model_sha256 }}</span>. Nobody can conclude on it.</div>
+{% elif submission %}<div class="card"><span class="ok">The file in MLflow is the one that was submitted.</span>
+  <div class="muted">Its hash was taken again for this page: <span class="mono">{{ submission.model_sha256 }}</span></div></div>{% endif %}
+{% if chosen.report_uri %}<div class="card">{{ chosen.validator }} concluded on {{ chosen.validated_at }}. The reason is kept in <span class="mono">{{ chosen.report_uri }}</span></div>{% endif %}
+
+{% if submission %}
+<h2>What the developer says</h2>
+<div class="card">{{ report }}</div>
+{% endif %}
+
+{% if may_now %}
+<fieldset><legend>Your conclusion, {{ user.name }}</legend>
+  <form method="post" action="/ui/models/conclude">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="model" value="{{ chosen.model_id }}"><input type="hidden" name="version" value="{{ chosen.version }}">
+    <input type="hidden" name="model_sha" value="{{ submission.model_sha256 }}"><input type="hidden" name="report_sha" value="{{ submission.report_sha256 }}">
+    <label>Why (kept with the conclusion, {{ least }} to {{ most }} characters)<textarea name="reason" rows="4" cols="90" required minlength="{{ least }}" maxlength="{{ most }}">{{ reason }}</textarea></label>
+    <p class="muted">A conclusion is final for this version.</p>
+    <button name="decision" value="VALIDATED">Validate: it may run</button>
+    <button name="decision" value="REJECTED" class="btn red">Reject</button>
+  </form>
+</fieldset>
+{% elif can_conclude and own %}<div class="flag">You are the developer of this version. Another validator must conclude.</div>
+{% elif not can_conclude and chosen.status == 'SUBMITTED' %}<p class="muted">A member of grp_validator who is not in grp_admin concludes.</p>{% endif %}
+{% endif %}
+{% endblock %}

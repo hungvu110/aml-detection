@@ -7,7 +7,7 @@ The one instance of doc 08 section 4.1 ("one instance, several databases"). Char
 |---|---|---|---|
 | `keycloak` | `keycloak` | Keycloak | `keycloak` |
 | `aml_access` | `aml_access` | AML Access Console (doc 14) | none: Secret `aml/access-console-db`, made by the console chart (provisioner Job) |
-| `aml_ops` | `aml_ops`, without a login | The operational store of doc 03: the schema `model_gov`, the approval of models (doc 07 s4). The logins `model_developer` and `model_mlops` may take one role each | `aml/model-gov-db`, a key for each login |
+| `aml_ops` | `aml_ops`, without a login | The operational store of doc 03: the schema `model_gov`, the approval of models (doc 07 s4). The logins `model_developer`, `model_mlops` and `model_validator` (the access console) may take one role each | `aml/model-gov-db`, a key for each login |
 
 The superuser is `postgres`; its password is the key `password` of the Secret `postgres-admin`. Both Secrets come from `deploy/helm/platform-secrets` and are not in Git.
 

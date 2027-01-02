@@ -85,8 +85,8 @@ secrets:
   - { namespace: aml, name: mlflow-db, keys: { mlflow: random, mlflow_auth: random } }
   - { namespace: aml, name: mlflow-oidc, keys: { client-secret: random } }
   - { namespace: aml, name: mlflow-session, keys: { secret-key: random } }
-  # the logins of the approval of models (doc 07), for the DAGs that run as svc-mlops
-  - { namespace: aml, name: model-gov-db, keys: { model_developer: random, model_mlops: random } }
+  # the logins of the approval of models (doc 07), for the DAGs that run as svc-mlops, and for the page of the validator in the access console
+  - { namespace: aml, name: model-gov-db, keys: { model_developer: random, model_mlops: random, model_validator: random } }
 
 # A client secret is made once, in platform (Keycloak imports it into the realm), and copied to the namespace of the application
 # that signs in with it. The source wins: a copy that differs is set again.

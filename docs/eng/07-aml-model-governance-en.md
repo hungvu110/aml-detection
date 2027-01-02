@@ -56,7 +56,7 @@ The same pattern as the case lifecycle in document 06 (section 7.3): roles only 
 - **Forms are checked:** a hash is 64 hexadecimal digits, a report is not empty, and every step says who makes it.
 - **The MLflow `run_id`** is frozen with the hash (`mlflow_run_id`), and a run is submitted once. So is a file, until it is `REJECTED`.
 
-**The logins** are `model_developer` and `model_mlops`, each a member of one role (`deploy/values/postgres/values.yaml`); that of the validator comes with the way to conclude. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
+**The logins** are `model_developer` and `model_mlops`, each a member of one role (`deploy/values/postgres/values.yaml`), and `model_validator`, which only the AML Access Console has. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;

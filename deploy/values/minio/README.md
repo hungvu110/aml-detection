@@ -106,7 +106,7 @@ One bucket per security group, so that policies stay simple to write and verify.
 | `aml-config`   | `aml_shared.*`                                     |                                        | none yet (empty: the fx rates ship in the image) |
 | `aml-audit`    | Access logs                                        | Object lock on (versioning is implied), default retention GOVERNANCE 5 years | `access-console` (put only, under `access-console/`) |
 | `aml-mlflow`   | MLflow artifacts                                   |                                        | `mlflow-server`                              |
-| `aml-evidence` | Model validation reports                           | Versioning on                          | `validator-app`                              |
+| `aml-evidence` | The conclusions of the validators (doc 07)                          | Versioning on                          | `access-console`; `validator-app` is not used                             |
 | `aml-sparklogs` | Spark event logs, folder `events/` (doc 08 s3.6) | Unversioned on purpose (`versioning: unchanged`, see the note in `values.yaml`); lifecycle: expire after 14 days (only `events/eventlog_v2_*`); marker `events/.keep` | The six job identities (below) |
 
 Prefix layout follows the sample of doc 06 s7.2: `aml-lake/{silver,features,ml,aml_analysis}/...`, `aml-lake/gold/<table>/...`
@@ -150,7 +150,7 @@ test G18 checks they hold no secrets). `svc-history` is read-only. The 14-day cl
 | --------------- | -------------------------------------------------------------------------------- | ----------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `mlflow-server` | Doc 06 s6.2: the MLflow server has its own key limited to `aml-mlflow`           | `aml-mlflow`                        | RW `aml-mlflow`       | none                                                                                                                                       |
 | `validator-app` | Doc 06 s6.2: the validator stores reports through an app                         | `aml-evidence` (including versions) | put on `aml-evidence` | delete of objects and versions                                                                                                             |
-| `access-console` | Doc 14 s8: the console's hourly copy to `aml-audit` (locked 5 years, GOVERNANCE) | none (reads only the bucket's default retention) | put on `aml-audit/access-console/*` | read, list, delete, and changing the lock or the bucket |
+| `access-console` | Doc 14 s8: the console's hourly copy to `aml-audit` (locked 5 years, GOVERNANCE) | none (reads only the bucket's default retention) | put on `aml-audit/access-console/*` and `aml-evidence/model-validation/*` | read, list, delete, and changing the lock or the bucket |
 | `minio-admin`   | Root (doc 06 `infraAdmin`/`iamAdmin`), used by the console and the bootstrap job | everything                          | everything            | none                                                                                                                                       |
 
 The AML Access Console writes `aml-audit` as `access-console` (doc 14 s8). Not created yet: accounts for the other log sources of doc 06 s8.2 (MinIO audit, Keycloak), and none for the `auditor` role

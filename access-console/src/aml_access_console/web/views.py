@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 
 from aml_access_console.policy import PolicyContent, canonical_json, who
 
-ADMIN_GROUP, AUDITOR_GROUP, MLRO_GROUP = "grp_admin", "grp_auditor", "grp_mlro"
+ADMIN_GROUP, AUDITOR_GROUP, MLRO_GROUP, VALIDATOR_GROUP = "grp_admin", "grp_auditor", "grp_mlro", "grp_validator"
 
 
 def console_role(groups: list[str]) -> str | None:
     """doc 14 s10: grp_admin edits (and presses Sync now), grp_auditor reads, grp_mlro sees and signs the access review only
-    (phase 4b), anyone else gets nothing."""
+    (phase 4b), grp_validator the approval of models only (doc 07), anyone else gets nothing."""
     names = {g.lstrip("/") for g in groups or []}
     if ADMIN_GROUP in names:
         return "admin"
@@ -20,6 +20,8 @@ def console_role(groups: list[str]) -> str | None:
         return "auditor"
     if MLRO_GROUP in names:
         return "mlro"
+    if VALIDATOR_GROUP in names:
+        return "validator"
     return None
 
 

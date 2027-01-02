@@ -36,6 +36,10 @@ Configuration (environment):
   ACCESS_CONSOLE_AUDIT_ACCESS_KEY, _SECRET_KEY       the console's MinIO user (its secret: Secret minio-users,
                                                      key access-console)
   ACCESS_CONSOLE_AUDIT_SECONDS                       default 3600
+  ACCESS_CONSOLE_MLFLOW_URL                          turns on the page Model approval (doc 07): http://mlflow.aml.svc.cluster.local:5000. It reads as the service
+                                                     account of the client above, and writes the conclusions with the MinIO user above
+  ACCESS_CONSOLE_MODEL_GOV_HOST, _DATABASE, _USER, _PASSWORD      Postgres: aml_ops, as model_validator
+  ACCESS_CONSOLE_EVIDENCE_BUCKET                     default aml-evidence
 """
 
 from __future__ import annotations
@@ -121,6 +125,29 @@ def _ask_opa(opa_url: str):
     return ask
 
 
+def _model_approval(token_url: str, client_id: str, client_secret: str):
+    """The page Model approval (doc 07), when ACCESS_CONSOLE_MLFLOW_URL is set."""
+    address = os.environ.get("ACCESS_CONSOLE_MLFLOW_URL")
+    if not address:
+        return None
+    from aml_access_console import audit_export, models
+    from aml_access_console.web.resources import CatalogUnavailable, _call
+
+    def token() -> str:
+        try:
+            answer = _call("POST", token_url, form={"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret})
+        except CatalogUnavailable as error:
+            raise models.ApprovalError(f"Keycloak gave the console no token: {error}") from None
+        return answer["access_token"]
+
+    writer = audit_export.MinioWriter(os.environ.get("ACCESS_CONSOLE_AUDIT_URL", "http://minio.aml.svc:9000"), os.environ.get("ACCESS_CONSOLE_EVIDENCE_BUCKET", "aml-evidence"),
+                                      os.environ.get("ACCESS_CONSOLE_AUDIT_ACCESS_KEY", "access-console"), os.environ.get("ACCESS_CONSOLE_AUDIT_SECRET_KEY", ""))
+    return models.ModelApproval(
+        models.Approvals(host=os.environ["ACCESS_CONSOLE_MODEL_GOV_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_DATABASE", "aml_ops"),
+                         user=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_USER", "model_validator"), password=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_PASSWORD", "")),
+        models.Submissions(address, token), models.Evidence(writer))
+
+
 def _ui_settings():
     public = os.environ.get("ACCESS_CONSOLE_PUBLIC_URL")
     if not public:
@@ -143,16 +170,17 @@ def _ui_settings():
     opa = os.environ.get("ACCESS_CONSOLE_OPA_BINARY", "/usr/local/bin/opa")
     policy_dir = Path(os.environ.get("ACCESS_CONSOLE_POLICY_DIR", "/policy"))
     uc_url = os.environ.get("ACCESS_CONSOLE_UC_URL")
+    token_url = f"{keycloak.rstrip('/')}/realms/{realm}/protocol/openid-connect/token"
     # The Resources page reads Unity Catalog as the service account of this same client: the lookup identity (doc 14 s9).
-    reader = UnityCatalogReader(uc_url, f"{keycloak.rstrip('/')}/realms/{realm}/protocol/openid-connect/token",
-                                client_id, client_secret) if uc_url else None
+    reader = UnityCatalogReader(uc_url, token_url, client_id, client_secret) if uc_url else None
     return UiSettings(oidc=Oidc(config),
                       session_key=Path(os.environ["ACCESS_CONSOLE_SESSION_KEY_FILE"]).read_text().strip(),
                       cookie_secure=os.environ.get("ACCESS_CONSOLE_COOKIE_SECURE", "true").lower() != "false",
                       ask_opa=_ask_opa(os.environ.get("ACCESS_CONSOLE_OPA_URL", "http://opa.aml.svc:8181")),
                       golden=OpaGolden(opa, policy_dir, Path(os.environ.get("ACCESS_CONSOLE_GOLDEN_DIR", "/app/golden"))),
                       tree=TreeCache(reader), matrix=OpaMatrix(opa, policy_dir), policy_dir=policy_dir,
-                      lockout=MachineLockout(opa, policy_dir), review=OpaReview(opa, policy_dir))
+                      lockout=MachineLockout(opa, policy_dir), review=OpaReview(opa, policy_dir),
+                      models=_model_approval(token_url, client_id, client_secret))
 
 
 def _archive(store: Store):

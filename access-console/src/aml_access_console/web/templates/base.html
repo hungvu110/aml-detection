@@ -69,6 +69,10 @@
   <nav>
     <a href="/ui/review" class="on">Access review</a>
   </nav>
+  {% elif user and user.role == 'validator' %}
+  <nav>
+    <a href="/ui/models" class="on">Model approval</a>
+  </nav>
   {% elif user and user.role %}
   <nav>
     <a href="/ui" class="{{ 'on' if page == 'overview.html' }}">Overview</a>
@@ -78,6 +82,7 @@
     <a href="/ui/history" class="{{ 'on' if page == 'history.html' }}">History</a>
     <a href="/ui/audit" class="{{ 'on' if page == 'audit.html' }}">Decision audit</a>
     <a href="/ui/review" class="{{ 'on' if page == 'review.html' }}">Access review</a>
+    <a href="/ui/models" class="{{ 'on' if page == 'models.html' }}">Model approval</a>
     <a href="/ui/check" class="{{ 'on' if page == 'check.html' }}">Access check</a>
     {% if user.role == 'admin' %}<a href="/ui/draft" class="{{ 'on' if page == 'draft.html' }}">Review &amp; Apply</a>{% endif %}
   </nav>

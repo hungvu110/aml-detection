@@ -20,5 +20,5 @@ its own MinIO user `access-console`, which may only put objects there (`audit_ex
 
     uv run --package aml-access-console --extra dev python access-console/e2e/audit_e2e.py   # a real MinIO, the chart's image and policy
 
-The pages (doc 14 s9): https://access.aml.localhost, signed in with Keycloak. Only `grp_admin` and `grp_auditor` get in, and `grp_mlro` to the access review only (phase 4b); the
+The pages (doc 14 s9): https://access.aml.localhost, signed in with Keycloak. Only `grp_admin` and `grp_auditor` get in, `grp_mlro` to the access review only (phase 4b), and `grp_validator` to the approval of models only (`/ui/models`, doc 07: `web/models.py`); the
 Ingress opens only `/`, `/ui` and `/auth`.
