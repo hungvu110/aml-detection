@@ -8,7 +8,8 @@ LightGBM is imported where it is used, so that the other jobs do not need it.
 """
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from typing import NamedTuple
 
 import numpy as np
 import yaml
@@ -39,11 +40,20 @@ class Setup:
     settings: dict[str, float]
 
 
+class Scored(NamedTuple):
+    variant: str
+    sender: str
+    is_sar: bool
+    case: str | None
+    is_learnt: bool                         # of a case that the model has learnt from: it may know it again
+
+
 @dataclass(frozen=True)
 class Step:
     """What is caught when so many of the best transfers of each day are looked at, beside the alerts of the rules."""
     transfers_per_day: int
     right: float                            # of those transfers, the share that is laundering
+    right_unseen: float                     # the same without the transfers of cases that the model has learnt from
     new_alerts_per_day: float               # accounts on a day that the rules had not raised
     recall: dict[str, float]                # data set -> share of the held cases that the model or a rule points at
     recall_of_model: dict[str, float]
@@ -63,6 +73,17 @@ def load_setup(path: str | None = None) -> Setup:
 
 def _in(period: Period):
     return F.col("business_date").between(F.lit(period.first), F.lit(period.last))
+
+
+def missing_days(features: DataFrame, variants: tuple[str, ...], first: date, last: date) -> list[tuple[str, date]]:
+    """(data set, day) without a transfer. A month that was not made would leave the rules without their history, and the model without a part of its lessons."""
+    there = {(r["variant"], r["business_date"]) for r in features.where(F.col("business_date").between(F.lit(first), F.lit(last))).select("variant", "business_date").distinct().collect()}
+    return [(v, day) for v in variants for day in (first + timedelta(days=n) for n in range((last - first).days + 1)) if (v, day) not in there]
+
+
+def best_first(score: np.ndarray, txn_id: np.ndarray) -> np.ndarray:
+    """The order from the highest score down; equal scores by their id, so that the same transfers are always the best."""
+    return np.lexsort((txn_id, -score))
 
 
 def with_labels(features: DataFrame, labels: DataFrame, held_one_in: int) -> DataFrame:
@@ -103,15 +124,20 @@ def average_precision(is_sar: np.ndarray, score: np.ndarray) -> float:
     return float((np.cumsum(hits) / np.arange(1, len(hits) + 1) * hits).sum() / hits.sum())
 
 
-def steps(scored: list[tuple], rule_alerts: set[tuple[str, date]], rule_cases: dict[str, set[str]], held_cases: dict[str, set[str]], setup: Setup, days: int) -> list[Step]:
-    """`scored`: (score, variant, sender, day, is_sar, case or None) of the best transfers, the best first. `rule_alerts`: (account, day). `rule_cases` and `held_cases`:
+def _share(found: list[bool]) -> float:
+    return sum(found) / max(1, len(found))
+
+
+def steps(scored: dict[date, list[Scored]], rule_alerts: set[tuple[str, date]], rule_cases: dict[str, set[str]], held_cases: dict[str, set[str]], setup: Setup) -> list[Step]:
+    """`scored`: day -> its best transfers, the best first. So many are looked at on every day: on the day itself nobody knows whether tomorrow has better ones, so a
+    cut over all days together would be too kind. `rule_alerts`: (account, day). `rule_cases` and `held_cases`:
     data set -> cases that the rules point at, and cases that were held back. An alert of the model is the sender on the day: many transfers of one are one alert."""
     found = []
     for per_day in setup.transfers_per_day:
-        top = scored[:per_day * days]
-        cases = {v: {case for _, variant, _, _, bad, case in top if bad and case and variant == v} for v in setup.variants}
-        new = {(sender, day) for _, _, sender, day, _, _ in top} - rule_alerts
+        top = [(day, t) for day, best in scored.items() for t in best[:per_day]]
+        cases = {v: {t.case for _, t in top if t.is_sar and t.case and t.variant == v} for v in setup.variants}
+        new = {(t.sender, day) for day, t in top} - rule_alerts
         share = {v: len((cases[v] | rule_cases[v]) & held_cases[v]) / len(held_cases[v]) for v in setup.variants if held_cases[v]}
         alone = {v: len(cases[v] & held_cases[v]) / len(held_cases[v]) for v in setup.variants if held_cases[v]}
-        found.append(Step(per_day, sum(bool(t[4]) for t in top) / max(1, len(top)), len(new) / days, share, alone))
+        found.append(Step(per_day, _share([t.is_sar for _, t in top]), _share([t.is_sar for _, t in top if not t.is_learnt]), len(new) / len(scored), share, alone))
     return found
