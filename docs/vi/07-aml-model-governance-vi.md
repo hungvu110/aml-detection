@@ -54,9 +54,9 @@ Cùng mẫu với vòng đời case ở tài liệu 06 (mục 7.3): role chỉ c
 - **Thiếu hash thì bị từ chối.** Ở bản mẫu đầu, `svc-mlops` kích hoạt được bản `VALIDATED` mà không đưa hash: so sánh với giá trị thiếu cho ra NULL, và `IF NOT (NULL)` không báo lỗi. G1 đến G10 mới thử hash sai, chưa thử thiếu hash. Bản mẫu cũng đã được sửa (`IS NOT TRUE`).
 - **`model_gov.draft(model_id)`** tạo phiên bản kế tiếp ở trạng thái `DRAFT`, chỉ dành cho `role_developer`. Các vai chỉ có quyền đọc bảng, nên thiếu hàm này thì không phiên bản nào bắt đầu được.
 - **Kiểm tra dạng dữ liệu:** hash là 64 chữ số thập lục phân; báo cáo không được để trống, và bước nào cũng phải khai ai thực hiện.
-- **`run_id` của MLflow** ở bước 2 chưa có cột: sẽ thêm cùng MLflow.
+- **`run_id` của MLflow** được đóng băng cùng hash (`mlflow_run_id`), và mỗi run chỉ nộp được một lần.
 
-Tài khoản đăng nhập đi kèm các job dùng chúng. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
+**Tài khoản đăng nhập** là `model_developer` và `model_mlops`, mỗi cái thuộc đúng một vai (`deploy/values/postgres/values.yaml`); tài khoản của người kiểm định sẽ có cùng cách ghi kết luận. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;
@@ -145,7 +145,7 @@ Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện củ
 | Keycloak | Thêm nhóm `validator`; thêm client máy `svc-mlops` |
 | OPA / MinIO | Holdout chỉ cho `validator`: OPA lọc dòng với `analyst`, MinIO chặn prefix với `svc-mlops` (tài liệu 06, mục 6.5); bucket bằng chứng bật versioning |
 | MLflow | Chỉ `svc-mlops` ghi alias `champion`. MLflow không có quyền riêng cho alias: ai đăng ký được phiên bản thì đặt được alias. Vì vậy chỉ `svc-mlops` được sửa mô hình, còn `analyst` nộp qua DAG (đã kiểm chứng 02/01/2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Hai DAG mới: `model_train_submit` (train, gate, nộp) và `model_promote` (thấy bản `VALIDATED` thì kích hoạt). Giám sát dùng DAG sẵn có |
+| Airflow | Hai DAG mới: `model_train_submit` (đã có cho mô hình giao dịch IBM từ 03/01/2027, kèm báo cáo cạnh file trong MLflow; train, gate, nộp) và `model_promote` (chưa có; thấy bản `VALIDATED` thì kích hoạt). Giám sát dùng DAG sẵn có |
 | Postgres | Schema `model_gov` như mục 4 |
 
 ## 6. Kiểm thử âm

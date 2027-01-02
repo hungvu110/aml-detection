@@ -64,7 +64,7 @@ def state(model, version=1):
 def until(model, status, version=1):
     """A version that has come as far as `status`, each step by who may make it."""
     assert act("developer", "analyst1", f"SELECT model_gov.draft('{model}')") == (True, str(version))
-    steps = {"SUBMITTED": ("developer", "analyst1", {"sha": SHA}), "VALIDATED": ("validator", "validator1", {"report": REPORT}), "ACTIVE": ("mlops", "svc-mlops", {"sha": SHA})}
+    steps = {"SUBMITTED": ("developer", "analyst1", {"sha": SHA, "run": f"run-{model}-{version}"}), "VALIDATED": ("validator", "validator1", {"report": REPORT}), "ACTIVE": ("mlops", "svc-mlops", {"sha": SHA})}
     for to, (role, who, given) in steps.items():
         if state(model, version)[0] == status:
             return
@@ -99,7 +99,7 @@ def test_g2_the_roles_change_nothing_but_through_the_functions(model):
 def test_g3_g6_g7_the_validator_judges_what_was_submitted_with_a_report_and_does_not_activate(model):
     until(model, "DRAFT")
     assert refused(move(model, "validator", "validator1", "VALIDATED", report=REPORT))
-    assert move(model, "developer", "analyst1", "SUBMITTED", sha=SHA)[0]
+    assert move(model, "developer", "analyst1", "SUBMITTED", sha=SHA, run="run-1")[0]
     assert refused(move(model, "validator", "validator1", "VALIDATED")) and refused(move(model, "validator", "validator1", "VALIDATED", report=""), "check constraint")
     assert move(model, "validator", "validator1", "VALIDATED", report=REPORT)[0] and refused(move(model, "validator", "validator1", "ACTIVE", sha=SHA))
 
@@ -140,8 +140,16 @@ def test_a_draft_is_made_by_a_developer_who_says_who_they_are_and_nobody_else_su
         assert refused(act(role, "x", f"SELECT model_gov.draft('{model}')"), "permission denied")
     assert refused(act("developer", "", f"SELECT model_gov.draft('{model}')"), "check constraint")
     until(model, "DRAFT")
-    assert refused(move(model, "developer", "analyst2", "SUBMITTED", sha=SHA)) and refused(move(model, "developer", "analyst1", "SUBMITTED"))
-    assert refused(move(model, "developer", "analyst1", "SUBMITTED", sha="not-a-hash"), "check constraint") and refused(move(model, "developer", "", "SUBMITTED", sha=SHA), "empty")
+    assert refused(move(model, "developer", "analyst2", "SUBMITTED", sha=SHA, run="r")) and refused(move(model, "developer", "analyst1", "SUBMITTED", run="r"))
+    assert refused(move(model, "developer", "analyst1", "SUBMITTED", sha=SHA))              # where the artifact is must be known too
+    assert refused(move(model, "developer", "analyst1", "SUBMITTED", sha="not-a-hash", run="r"), "check constraint") and refused(move(model, "developer", "", "SUBMITTED", sha=SHA), "empty")
+
+
+def test_a_run_of_mlflow_is_submitted_once_and_kept(model):
+    until(model, "VALIDATED")
+    kept = psql(f"SELECT mlflow_run_id FROM model_gov.model_version WHERE model_id = '{model}'").stdout.strip()
+    assert kept == f"run-{model}-1" and act("developer", "analyst1", f"SELECT model_gov.draft('{model}')") == (True, "2")
+    assert refused(move(model, "developer", "analyst1", "SUBMITTED", 2, sha=OTHER, run=kept), "one_submission_per_run")
 
 
 def test_a_login_acts_only_in_a_role_that_it_took_and_may_take(model):

@@ -2,6 +2,7 @@
 
     train_transfer_model.py try --run-id <id>             trained on `train`, judged on `validation`
     train_transfer_model.py confirm --run-id <id>         what `final` says, judged on the holdout, once
+    train_transfer_model.py release --run-id <id> --mlflow <address>      what `final` says, trained for the approval (transfer_release.py)
 
 Reads `features.ach_transfer_daily` and `aml_labels.ibm.txn_label`, trains one model on the days of `train`, scores every ACH transfer of `validation`, and logs the
 price of recall: the rules in use alone, and with so many of the best transfers of each day. Writes no table and no model: this is the trial that says whether the
@@ -27,7 +28,7 @@ import pandas as pd
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from aml_ingestion.log import Log
-from aml_processing import rules as R, transfer_missed as X, transfer_model as M
+from aml_processing import mlflow_runs, rules as R, transfer_missed as X, transfer_model as M, transfer_release
 
 
 def tables() -> dict[str, str]:
@@ -272,12 +273,17 @@ def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mode", choices=["try", "confirm"])
+    parser.add_argument("mode", choices=["try", "confirm", "release"])
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--mlflow", help="release: the address of MLflow")
     args = parser.parse_args(argv)
+    if (args.mode == "release") != bool(args.mlflow):
+        parser.error("release needs --mlflow, and no other mode takes it")
     spark = SparkSession.builder.getOrCreate()
     log = Log(spark, name="aml.processing")
     try:
+        if args.mode == "release":
+            return transfer_release.run(spark, args.run_id, spark.table, log, mlflow_runs.Mlflow(args.mlflow))
         return run(spark, args.mode, args.run_id, log=log)
     except Exception as error:  # the traceback follows from Python; this line is the one to grep
         log.section("result: failed")

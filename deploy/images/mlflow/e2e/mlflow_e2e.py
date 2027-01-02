@@ -6,15 +6,19 @@ chart renders, under the names of the cluster.
   3. svc-mlops, with its own token: an experiment, a run, a file in MinIO through MLflow, a model version, and the alias `champion`
   4. analyst1, validator1, auditor1 sign in through Keycloak's form: each may do what document 06 says and no more; G12 of document 07: none of them moves `champion`
   5. after a new start nobody has an access token or a right of their own; signing out ends the session at Keycloak too
-  6. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+  6. the way of a model to its validator (document 07): a job stores the file, the DAG's code makes the version and submits it with the login `model_developer` that the
+     provisioner made; the second time nothing; a file that was changed is refused; that login validates nothing, and `model_mlops` activates nothing that is not validated
+  7. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
-Needs docker and helm. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
+Needs docker, helm and psycopg2. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
 """
 import base64
+import hashlib
 import html
 import http.client
 import importlib.util
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -31,7 +35,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[4]
 HELM = REPO / "deploy/helm"
-NET, KC_PORT, ML_PORT = "mlf-e2e", 18481, 15001
+NET, KC_PORT, ML_PORT, PG_PORT = "mlf-e2e", 18481, 15001, 15433
 KC_HOST, ML_HOST = "keycloak.platform.localhost", "mlflow.aml.localhost"
 KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2"
 API = "/api/2.0/mlflow/"
@@ -131,6 +135,103 @@ def container_env(container, given):
     return env
 
 
+def to_the_validator(ops, given):
+    """The code of the job and of the DAG, against the real servers."""
+    import psycopg2
+
+    for folder in ("processing/src", "dags"):
+        sys.path.insert(0, str(REPO / folder))
+    from aml_common import model_submit
+    spec = importlib.util.spec_from_file_location("mlflow_runs", REPO / "processing/src/aml_processing/mlflow_runs.py")          # alone: its package needs Spark
+    mlflow_runs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mlflow_runs)
+
+    sh("docker", "cp", f"{HELM}/postgres/files/.", "mlf-e2e-postgres:/tmp/provision")
+    files = {"names": "model_developer\nmodel_mlops\n"}
+    for entry in yaml.safe_load((REPO / "deploy/values/postgres/values.yaml").read_text())["provision"]:
+        if entry["name"] in files["names"].split():
+            given["model-gov-db", entry["name"]] = secrets.token_hex(12)
+            files.update({f"{entry['name']}.{k}": v for k, v in {"password": given["model-gov-db", entry["name"]], "limit": str(entry["connectionLimit"]), "database": "no",
+                                                                 "member_of": ",".join(entry["memberOf"]), "timeout": entry["statementTimeout"]}.items()})
+    for name, text in files.items():
+        sh("docker", "exec", "mlf-e2e-postgres", "sh", "-c", 'mkdir -p /tmp/work && printf "%s" "$1" > "/tmp/work/$0"', name, text)
+    sh("docker", "exec", "-e", "WORK=/tmp/work", "-e", "PGUSER=postgres", "mlf-e2e-postgres", "sh", "/tmp/provision/provision.sh")
+
+    def connect(login="model_developer"):
+        return psycopg2.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password=given["model-gov-db", login])
+
+    def asked(login, role, sql):
+        """Whether Postgres did it."""
+        connection = connect(login)
+        try:
+            with connection, connection.cursor() as cursor:
+                cursor.execute(f"SET ROLE {role}; SET app.user_id = 'somebody'; {sql}")
+            return 200
+        except psycopg2.Error as error:
+            print(f"     {str(error).splitlines()[0]}")
+            return 403
+        finally:
+            connection.close()
+
+    # MLflow lets in only the names that it knows; this script comes by a port of its own
+    class Here:
+        def call(self, method, path, body=None):
+            data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
+            line = http.client.HTTPConnection("127.0.0.1", ML_PORT, timeout=60)
+            line.request(method, path, data, {"Host": "mlflow.aml.svc.cluster.local:5000", "Authorization": ops.sign, "Content-Type": "application/json"})
+            answer = line.getresponse()
+            text = answer.read()
+            if answer.status >= 300:
+                raise self.fault(f"{method} {path}: {answer.status} {text.decode(errors='replace')[:200]}")
+            return text
+
+    class Job(Here, mlflow_runs.Mlflow):
+        fault = mlflow_runs.MlflowError
+
+        def call(self, *ask):
+            return json.loads(Here.call(self, *ask) or b"{}")
+
+    class Dag(Here, model_submit.Mlflow):
+        fault = model_submit.SubmitError
+
+    job, dag = Job(""), Dag("", "")
+    tree = b"tree\nfeature_names=amount\n"
+    sha = hashlib.sha256(tree).hexdigest()
+    run, folder = job.start(job.experiment(model_submit.EXPERIMENT), "manual__2027-01-03T10:00:00+00:00", {"airflow_run_id": "manual__2027-01-03T10:00:00+00:00", "model_sha256": sha})
+    job.say(run, {"rounds": 400}, {"average_precision_learnt_days": 0.5})
+    job.store(folder, "model/model.txt", tree)
+    job.store(folder, "model/manifest.json", json.dumps({"model_sha256": sha, "learnt_from": {"rows": 1, "sha256": "x"}}).encode())
+    job.end(run, True)
+
+    def submit(wants):
+        model_submit.Mlflow, model_submit.token, model_submit.connect = (lambda *a: dag), (lambda: ""), connect
+        os.environ["MLFLOW_URI"] = ""
+        return model_submit.main("manual__2027-01-03T10:00:00+00:00", wants, "analyst1")
+
+    def equal(what, got, wanted):
+        expect(f"{what}: {got}", 200 if got == wanted else 500, True)
+
+    equal("with submit off", submit(False), {"submitted": False, "model_sha256": sha, "same_as": []})
+    first = submit(True)
+    equal("submitted", {k: first[k] for k in ("version", "status", "model_sha256")}, {"version": 1, "status": "SUBMITTED", "model_sha256": sha})
+    equal("the second time", submit(True), first)
+    equal("trained again by a validator", submit(False)["same_as"], [1])
+    tags = dag.api("GET", f"model-versions/get?name=transfer_model&version={first['mlflow_version']}")["model_version"]
+    equal("the version in MLflow says where its approval is", ({t["key"]: t["value"] for t in tags["tags"]}["model_gov_version"], tags["run_id"]), ("1", run))
+    job.store(folder, "model/model.txt", b"another tree\n")
+    try:
+        submit(True)
+        equal("a file that was changed", "submitted", "refused")
+    except model_submit.SubmitError as error:
+        equal("a file that was changed", "refused" if "not the file that was trained" in str(error) else str(error), "refused")
+
+    change = "SELECT model_gov.transition('transfer_model', 1, '{}', p_sha => '{}', p_report => 'r')"
+    expect("model_developer validates", asked("model_developer", "role_validator", change.format("VALIDATED", sha)), False)
+    expect("model_developer activates", asked("model_developer", "role_mlops", change.format("ACTIVE", sha)), False)
+    expect("model_mlops validates", asked("model_mlops", "role_validator", change.format("VALIDATED", sha)), False)
+    expect("model_mlops activates what nobody validated", asked("model_mlops", "role_mlops", change.format("ACTIVE", sha)), False)
+
+
 def main(image):
     docs = [d for d in yaml.safe_load_all(sh("helm", "template", "mlflow", str(HELM / "mlflow"), "-n", "aml", "-f", str(REPO / "deploy/values/mlflow/values.yaml"))) if d]
     pod = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
@@ -152,7 +253,7 @@ def main(image):
     (folder / "aml-realm.json").write_text(realm)
     sh("docker", "cp", f"{folder}/.", "mlf-e2e-keycloak:/opt/keycloak/data/import")           # the folder is not in the image
     sh("docker", "start", "mlf-e2e-keycloak")
-    start("postgres", "postgres:17-alpine", env={"POSTGRES_PASSWORD": "ci"}, alias="postgres.platform.svc.cluster.local")
+    start("postgres", "postgres:17-alpine", "-p", f"127.0.0.1:{PG_PORT}:5432", env={"POSTGRES_PASSWORD": "ci"}, alias="postgres.platform.svc.cluster.local")
     chart = yaml.safe_load((REPO / "deploy/values/minio/values.yaml").read_text())
     root = secrets.token_hex(12)
     start("minio", f"{chart['image']['repository']}:{chart['image']['tag']}", env={"MINIO_ROOT_USER": "root", "MINIO_ROOT_PASSWORD": root},
@@ -269,6 +370,8 @@ def main(image):
     expect(f"by way of Keycloak: {analyst.way}", 200 if any("/logout" in step and step.startswith(KC_HOST) for step in analyst.way) else 500, True)
     _, page, _ = analyst.ask("GET", f"https://{ML_HOST}/login")
     expect(f"Keycloak asks for the password again: {analyst.way}", 200 if 'name="password"' in page else 500, True)
+
+    to_the_validator(ops, given)
 
     outside = Browser()
     outside.sign_in("investigator1", people["PW_INVESTIGATOR1"])

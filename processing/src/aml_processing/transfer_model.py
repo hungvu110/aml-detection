@@ -52,6 +52,8 @@ class Final:
     least_cases: float
     least_right: float
     looked_at: date | None
+    look: dict = field(default_factory=dict)        # what the look found, and why the model goes on: for the report of transfer_release.py
+    why_still: str = ""
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ def _split(said: dict, variants: list[str], total: int) -> dict[str, int]:
 
 
 def _final(said: dict, train: Period, holdout: Period) -> Final:
-    final = Final(said["learn_until"], tuple(said["drop"]), said["transfers_per_day"], tuple(said["beside"]), said["least_cases"], said["least_right"], said["looked_at"])
+    final = Final(said["learn_until"], tuple(said["drop"]), said["transfers_per_day"], tuple(said["beside"]), said["least_cases"], said["least_right"], said["looked_at"], dict(said.get("look", {})), said.get("why_still", ""))
     if not train.first < final.learn_until < holdout.first or not set(final.drop) <= set(FEATURES) or final.transfers_per_day < 1 or not 0 < final.least_cases <= 1 or not 0 < final.least_right <= 1:
         raise ModelError("final is not understood, or it learns from the days it is judged on")
     return final
@@ -179,11 +181,12 @@ def with_pair_history(transfers: DataFrame, pairs: DataFrame) -> DataFrame:
     return transfers.join(pairs, ["business_date", "from_account_key", "to_account_key"], "left").fillna(0, PAIR)
 
 
-def training_rows(labelled: DataFrame, setup: Setup, pairs: DataFrame) -> DataFrame:
+def training_rows(labelled: DataFrame, setup: Setup, pairs: DataFrame | None = None) -> DataFrame:
     """txn_id, the features, `is_sar` and `weight`. All the laundering that is not held, and a part of the rest."""
     part = F.pmod(F.xxhash64("txn_id"), F.lit(setup.ordinary_one_in)) == 0
-    return (with_pair_history(labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part)), pairs)
-            .select("txn_id", "variant", *FEATURES, "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
+    rows = labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part))
+    return ((rows if pairs is None else with_pair_history(rows, pairs))
+            .select("txn_id", "variant", *(STORED if pairs is None else FEATURES), "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
 
 
 def matrix(rows, features: list[str] = FEATURES) -> np.ndarray:

@@ -54,9 +54,9 @@ The same pattern as the case lifecycle in document 06 (section 7.3): roles only 
 - **A missing hash is refused.** In the first sample `svc-mlops` could activate a `VALIDATED` version without giving a hash: the comparison with a missing value is NULL, and `IF NOT (NULL)` raises nothing. G1 to G10 had tried a wrong hash, not a missing one. The sample is corrected too (`IS NOT TRUE`).
 - **`model_gov.draft(model_id)`** makes the next version as a `DRAFT`, for `role_developer` only. The roles may only read the table, so without it no version could begin.
 - **Forms are checked:** a hash is 64 hexadecimal digits, a report is not empty, and every step says who makes it.
-- **The MLflow `run_id`** of step 2 has no column yet: it comes with MLflow.
+- **The MLflow `run_id`** is frozen with the hash (`mlflow_run_id`), and a run is submitted once.
 
-The logins come with the jobs that use them. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
+**The logins** are `model_developer` and `model_mlops`, each a member of one role (`deploy/values/postgres/values.yaml`); that of the validator comes with the way to conclude. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;
@@ -145,7 +145,7 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 | Keycloak | Add the `validator` group; add the `svc-mlops` machine client |
 | OPA / MinIO | Holdout only for `validator`: OPA filters rows for `analyst`, MinIO blocks prefixes for `svc-mlops` (document 06, section 6.5); the evidence bucket has versioning on |
 | MLflow | Only `svc-mlops` sets the `champion` alias. MLflow has no right for aliases alone: who may register a version may set one. So only `svc-mlops` may edit models, and an `analyst` submits through the DAG (checked on 2 January 2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit) and `model_promote` (activates a `VALIDATED` version). Monitoring uses the existing DAG |
+| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 3 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; not yet). Monitoring uses the existing DAG |
 | Postgres | The `model_gov` schema from section 4 |
 
 ## 6. Negative tests
