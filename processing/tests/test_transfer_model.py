@@ -16,7 +16,7 @@ SETUP = M.Setup((H, L), Period(dt.date(2022, 8, 29), dt.date(2022, 8, 31)), Peri
                 {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3}, {"no_clock": M.Check(drop=("hour_of_day", "day_of_week")), "one_set": M.Check(learn_from=(H,), rounds=10)},
                 M.Final(dt.date(2022, 9, 2), ("hour_of_day", "day_of_week"), 40, ("R2",), 0.85, 0.7, None), ({H: 30, L: 10}, {H: 20, L: 20}, {H: 1, L: 39}))
 SCHEMA = ("txn_id string, business_date date, variant string, from_account_key string, to_account_key string, "
-          + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.FEATURES))
+          + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.STORED))
 LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string, typology string"
 SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
 RULE = R.Rule("R2", "9", {"window_days": 2, "min_amount_in": 20, "min_out_share": 0.9, "ach_only": 1}, "flow")
@@ -25,7 +25,7 @@ RULE = R.Rule("R2", "9", {"window_days": 2, "min_amount_in": 20, "min_out_share"
 def test_the_file_of_the_repository_keeps_the_days_apart_and_no_account_is_a_feature():
     setup = M.load_setup()
     assert setup.train.last < setup.validation.first and setup.validation.last < setup.holdout.first and setup.train.first == dt.date(2022, 8, 29) and setup.holdout.last == dt.date(2022, 11, 5)
-    assert not [name for name in M.FEATURES if "account" in name or "txn" in name or name in ("variant", "business_date", "is_sar", "pattern_id")] and len(M.FEATURES) == len(set(M.FEATURES)) == 37
+    assert not [name for name in M.FEATURES if "account" in name or "txn" in name or name in ("variant", "business_date", "is_sar", "pattern_id")] and len(M.FEATURES) == len(set(M.FEATURES)) == 39
 
 
 @pytest.mark.parametrize("change", [{"validation": {"first_day": dt.date(2022, 9, 15), "last_day": dt.date(2022, 9, 30)}}, {"held_one_in": 1}, {"variants": []}, {"transfers_per_day": [0]},
@@ -69,7 +69,7 @@ def test_the_best_split_has_the_highest_mean_recall_among_those_right_often_enou
 
 
 def test_a_check_learns_from_what_it_says_and_from_nothing_else(spark, made):
-    rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP).toPandas()
+    rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP, pairs_of(made[0])).toPandas()
     clock, one_set = (M.fit(rows, SETUP, SETUP.checks[name]) for name in ("no_clock", "one_set"))
     assert clock.num_feature() == len(M.FEATURES) - 2 and not {"hour_of_day", "day_of_week"} & set(clock.feature_name()) and one_set.num_trees() == 10
     assert one_set.model_to_string() == M.fit(rows[rows["variant"] == H], SETUP, M.Check(rounds=10)).model_to_string()
@@ -89,6 +89,36 @@ def test_equal_scores_have_one_order():
     assert M.best_first(np.array([.5, .9, .5]), np.array(["b", "c", "a"])).tolist() == [1, 2, 0]
 
 
+def pairs_of(features):
+    return M.pair_history(features, SETUP.train.first, SETUP.holdout.last)
+
+
+def test_how_often_a_pair_paid_each_other_before_is_what_one_counts_by_hand(spark):
+    """Against a plain count of every earlier transfer. Seven accounts in two data sets pay each other on 50 days, so that windows end, pairs pay back, and some do both on one day."""
+    chance = np.random.default_rng(7)
+    first, last, day0 = dt.date(2022, 9, 5), dt.date(2022, 9, 20), dt.date(2022, 8, 1)
+    rows = []
+    for n in range(700):
+        a, b = chance.choice(7, 2, replace=False)
+        rows.append((str(n), day0 + dt.timedelta(days=int(chance.integers(0, 52))), f"ibm|{(H, L)[n % 2]}|1|{a}", f"ibm|{(H, L)[n % 2]}|1|{b}"))
+    frame = spark.createDataFrame(rows, "txn_id string, business_date date, from_account_key string, to_account_key string")
+    got = {r["txn_id"]: (r["pair_out_n_before"], r["pair_back_n_before"]) for r in M.with_pair_history(frame.where(F.col("business_date").between(F.lit(first), F.lit(last))), M.pair_history(frame, first, last)).collect()}
+
+    def before(day, frm, to):
+        return sum(f == frm and t == to and 1 <= (day - d).days <= 28 for _, d, f, t in rows)
+    want = {i: (before(d, f, t), before(d, t, f)) for i, d, f, t in rows if first <= d <= last}
+    assert got == want and len(want) > 150 and {0, 1} <= {out for out, _ in want.values()} and any(out and back for out, back in want.values())
+
+
+def test_the_history_of_a_pair_knows_no_later_day(spark):
+    pay = [("1", dt.date(2022, 9, 1), "x", "y"), ("2", dt.date(2022, 9, 3), "y", "x"), ("3", dt.date(2022, 9, 3), "x", "y"), ("4", dt.date(2022, 9, 9), "x", "y"), ("5", dt.date(2022, 9, 4), "x", "z")]
+    schema, day = "txn_id string, business_date date, from_account_key string, to_account_key string", dt.date(2022, 9, 1)
+    known = [{r["txn_id"]: (r[M.PAIR[0]], r[M.PAIR[1]]) for r in M.with_pair_history(frame, M.pair_history(frame, day, dt.date(2022, 9, 9))).collect()}
+             for frame in (spark.createDataFrame(pay, schema), spark.createDataFrame([p for p in pay if p[1] <= dt.date(2022, 9, 3)], schema))]
+    assert known[0] == {"1": (0, 0), "2": (0, 1), "3": (1, 0), "4": (2, 1), "5": (0, 0)}            # of the day itself nothing counts, not even what came earlier on it
+    assert known[1] == {i: known[0][i] for i in ("1", "2", "3")}
+
+
 def held(spark, names):
     frame = spark.createDataFrame([(n,) for n in names], "pattern_id string").where(F.pmod(F.xxhash64("pattern_id"), F.lit(SETUP.held_one_in)) == 0)
     return {r[0] for r in frame.collect()}
@@ -102,7 +132,7 @@ def made(spark):
 
     def add(i, day, variant, frm, to, amount, known, case=None):
         rows.append((i, day, variant, f"ibm|{variant}|1|{frm}", f"ibm|{variant}|1|{to}", *[{"amount": float(amount), "pair_known_days": known, "is_cross_bank": False, "hour_of_day": 9}.get(
-            name, 0.0 if "_amt_" in name or "_max_" in name else 1) for name in M.FEATURES]))
+            name, 0.0 if "_amt_" in name or "_max_" in name else 1) for name in M.STORED]))
         if case:
             labels.append((i, day, True, case, "CYCLE" if case == quiet else "FAN-OUT"))
 
@@ -120,7 +150,7 @@ def made(spark):
 def test_the_held_cases_are_not_learnt_from_in_any_way(spark, made):
     features, labels, _ = made
     labelled = M.with_labels(features, labels, SETUP.held_one_in)
-    rows = M.training_rows(labelled, SETUP).collect()
+    rows = M.training_rows(labelled, SETUP, pairs_of(features)).collect()
     kept_back = held(spark, [f"{v}|{n}" for v in (H, L) for n in range(20)])
     bad = {r["txn_id"] for r in rows if r["is_sar"]}
     assert 0 < len(kept_back) < 40 and len(bad) == 3 * (40 - len(kept_back))                                      # three days, and each case once a day
@@ -198,7 +228,7 @@ def test_the_sorted_cases_are_those_of_the_recall_and_their_rank_is_that_of_the_
 
 
 def test_the_same_rows_give_the_same_model_in_any_order(spark, made):
-    rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP).toPandas()
+    rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP, pairs_of(made[0])).toPandas()
     first, second = (M.fit(frame, SETUP).model_to_string() for frame in (rows, rows.sample(frac=1, random_state=1)))
     assert first == second
 

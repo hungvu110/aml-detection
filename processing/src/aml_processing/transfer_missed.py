@@ -35,6 +35,11 @@ def shape(senders: set[str], receivers: set[str]) -> str:
     return "many pay one" if len(receivers) == 1 else "many pay many"
 
 
+def paid(out, back) -> str:
+    """Whether the two accounts of some transfer of the case had paid each other by ACH in the month before. `out` and `back`: for each transfer, yes or no."""
+    return "both ways" if (out & back).any() else "one way" if (out | back).any() else "never"
+
+
 def sort_cases(transfers, kinds: dict[str, str], began: dict[str, date], first: date, found: dict[str, set[str]]) -> list[Sorted]:
     """`transfers`: the laundering ones of the cases that are judged, with their `rank` among all transfers of their day. Only the days that are
     judged: of a case that began earlier the shape, the number and the largest amount are those of its later part, which is what the model had to find it by. `kinds`: case ->
@@ -49,6 +54,7 @@ def sort_cases(transfers, kinds: dict[str, str], began: dict[str, date], first: 
             "transfers": band(len(of), SIZES),
             "largest amount": band(of["amount"].max(), AMOUNTS),
             "the two accounts": "met on the day, at least once" if (of["pair_known_days"] == 0).any() else "always knew each other",
+            "paid before": paid(of["pair_out_n_before"] > 0, of["pair_back_n_before"] > 0),
             "began": "before the judged days" if began[case] < first else "in the judged days",
             "best rank of a day": band(of["rank"].min(), RANKS),
         }
