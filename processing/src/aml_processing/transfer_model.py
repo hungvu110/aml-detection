@@ -1,0 +1,117 @@
+"""The model that scores each ACH transfer of IBM (UC6, step 2): what it learns from, how it is trained, and what it is worth beside the rules. Nothing here reads
+or writes a table.
+
+It may see labels, and the detection may not: it runs as svc-mlops, and what leaves the job are totals. The features are those of transfer_features.py. The keys of
+the accounts are never among them: a model that learns accounts has learnt the answers of these days and nothing for the next.
+
+LightGBM is imported where it is used, so that the other jobs do not need it.
+"""
+import os
+from dataclasses import dataclass
+from datetime import date
+
+import numpy as np
+import yaml
+from pyspark.sql import DataFrame, functions as F
+
+from aml_processing.experiment import Period
+from aml_processing.silver_transaction import reference_dir
+from aml_processing.transfer_features import side_columns
+
+FEATURES = ["amount", "hour_of_day", "day_of_week", "is_cross_bank", "pair_known_days", *side_columns()]
+SEED = 20270102
+
+
+class ModelError(ValueError):
+    """A setting of reference/transfer_model.yaml that cannot be used."""
+
+
+@dataclass(frozen=True)
+class Setup:
+    variants: tuple[str, ...]
+    train: Period
+    validation: Period
+    holdout: Period
+    held_one_in: int
+    ordinary_one_in: int
+    transfers_per_day: tuple[int, ...]
+    rounds: int
+    settings: dict[str, float]
+
+
+@dataclass(frozen=True)
+class Step:
+    """What is caught when so many of the best transfers of each day are looked at, beside the alerts of the rules."""
+    transfers_per_day: int
+    right: float                            # of those transfers, the share that is laundering
+    new_alerts_per_day: float               # accounts on a day that the rules had not raised
+    recall: dict[str, float]                # data set -> share of the held cases that the model or a rule points at
+    recall_of_model: dict[str, float]
+
+
+def load_setup(path: str | None = None) -> Setup:
+    with open(path or os.path.join(reference_dir(), "transfer_model.yaml")) as handle:
+        said = yaml.safe_load(handle)
+    train, validation, holdout = (Period(said[name]["first_day"], said[name]["last_day"]) for name in ("train", "validation", "holdout"))
+    if not train.first <= train.last < validation.first <= validation.last < holdout.first <= holdout.last:
+        raise ModelError("the days must follow each other: train, validation, holdout")
+    numbers = (said["held_one_in"], said["ordinary_one_in"], said["rounds"], *said["transfers_per_day"])
+    if said["source"] != "IBM" or not said["variants"] or any(not isinstance(n, int) or n < 1 for n in numbers) or said["held_one_in"] < 2:
+        raise ModelError("source, variants, held_one_in, ordinary_one_in, rounds or transfers_per_day is not understood")
+    return Setup(tuple(said["variants"]), train, validation, holdout, said["held_one_in"], said["ordinary_one_in"], tuple(sorted(said["transfers_per_day"])), said["rounds"], dict(said["settings"]))
+
+
+def _in(period: Period):
+    return F.col("business_date").between(F.lit(period.first), F.lit(period.last))
+
+
+def with_labels(features: DataFrame, labels: DataFrame, held_one_in: int) -> DataFrame:
+    """`is_sar`, `pattern_id` and `is_held`: the transfer belongs to a case that the model must not learn from. Only the laundering ones are looked up."""
+    bad = labels.where("is_sar").select("txn_id", "pattern_id", F.lit(True).alias("is_sar"))
+    held = F.col("pattern_id").isNotNull() & (F.pmod(F.xxhash64("pattern_id"), F.lit(held_one_in)) == 0)
+    return features.join(F.broadcast(bad), "txn_id", "left").withColumn("is_sar", F.coalesce("is_sar", F.lit(False))).withColumn("is_held", F.coalesce(held, F.lit(False)))
+
+
+def training_rows(labelled: DataFrame, setup: Setup) -> DataFrame:
+    """txn_id, the features, `is_sar` and `weight`. All the laundering that is not held, and a part of the rest."""
+    part = F.pmod(F.xxhash64("txn_id"), F.lit(setup.ordinary_one_in)) == 0
+    return (labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part))
+            .select("txn_id", *FEATURES, "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
+
+
+def matrix(rows) -> np.ndarray:
+    """The features of a pandas frame, in their order."""
+    return np.column_stack([rows[name].to_numpy(dtype=np.float32) for name in FEATURES])
+
+
+def fit(rows, setup: Setup):
+    """`rows`: `training_rows` as a pandas frame. Sorted first, so that the same rows give the same model whatever order they came in."""
+    import lightgbm
+
+    rows = rows.sort_values("txn_id")
+    data = lightgbm.Dataset(matrix(rows), rows["is_sar"].to_numpy(dtype=np.int8), weight=rows["weight"].to_numpy(dtype=np.float32), feature_name=FEATURES)
+    settings = {"objective": "binary", "verbosity": -1, "seed": SEED, "deterministic": True, "force_row_wise": True, "num_threads": 1, **setup.settings}
+    return lightgbm.train(settings, data, setup.rounds)
+
+
+def average_precision(is_sar: np.ndarray, score: np.ndarray) -> float:
+    """The area under precision and recall: 1 when every laundering transfer comes before every other, and their share when the order says nothing."""
+    order = np.argsort(-score, kind="stable")
+    hits = is_sar[order].astype(np.float64)
+    if not hits.sum():
+        return float("nan")
+    return float((np.cumsum(hits) / np.arange(1, len(hits) + 1) * hits).sum() / hits.sum())
+
+
+def steps(scored: list[tuple], rule_alerts: set[tuple[str, date]], rule_cases: dict[str, set[str]], held_cases: dict[str, set[str]], setup: Setup, days: int) -> list[Step]:
+    """`scored`: (score, variant, sender, day, is_sar, case or None) of the best transfers, the best first. `rule_alerts`: (account, day). `rule_cases` and `held_cases`:
+    data set -> cases that the rules point at, and cases that were held back. An alert of the model is the sender on the day: many transfers of one are one alert."""
+    found = []
+    for per_day in setup.transfers_per_day:
+        top = scored[:per_day * days]
+        cases = {v: {case for _, variant, _, _, bad, case in top if bad and case and variant == v} for v in setup.variants}
+        new = {(sender, day) for _, _, sender, day, _, _ in top} - rule_alerts
+        share = {v: len((cases[v] | rule_cases[v]) & held_cases[v]) / len(held_cases[v]) for v in setup.variants if held_cases[v]}
+        alone = {v: len(cases[v] & held_cases[v]) / len(held_cases[v]) for v in setup.variants if held_cases[v]}
+        found.append(Step(per_day, sum(bool(t[4]) for t in top) / max(1, len(top)), len(new) / days, share, alone))
+    return found
