@@ -8,7 +8,8 @@ price of recall: the rules in use alone, and with so many of the best transfers 
 model is worth a table, an alert and the approval of document 07. `try` reads no label of the holdout. `confirm` refuses when `looked_at` of the file has a day: no
 table says that it ran, so the file must, and the pull request after the look writes it. Runs as svc-mlops, and its log holds totals only.
 
-In both modes the model leaves out what `final` drops. `try` also divides the number of `final` between the data sets in the ways of `splits`, each with its own list of best transfers, and names the best of them.
+In both modes the model leaves out what `final` drops. `try` also divides the number of `final` between the data sets in the ways of `splits`, each with its own list of best transfers, and names the best of them. And it
+sorts the cases that it was kept from by what they look like, to see which are missed (transfer_missed.py).
 
 Then it asks whether the model learns the pattern or the answers: how much better it is on the days it learnt from, whether it finds the cases it was kept from as well
 as those it knows, what it does for accounts that it never saw launder, whether it fades from day to day, and what changes in `checks` do to it.
@@ -22,10 +23,11 @@ import time
 from datetime import timedelta
 
 import numpy as np
+import pandas as pd
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from aml_ingestion.log import Log
-from aml_processing import rules as R, transfer_model as M
+from aml_processing import rules as R, transfer_missed as X, transfer_model as M
 
 
 def tables() -> dict[str, str]:
@@ -85,7 +87,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
     ours = F.col("variant").isin(*setup.variants)
     features = read(names["ach_transfer_daily"]).where(ours)
     labels = read(names["txn_label"]).where(F.col("business_date").between(F.lit(min(setup.train.first, history_from)), F.lit(last)) & F.col("is_sar"))
-    labels = labels.select("txn_id", "is_sar", "pattern_id").persist()
+    labels = labels.select("txn_id", "is_sar", "pattern_id", "typology").persist()
     labelled = M.with_labels(features, labels, setup.held_one_in)
     try:
         if gone := M.missing_days(features, setup.variants, min(setup.train.first, history_from), last):
@@ -121,6 +123,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         scores = {name: [] for name in models}
         most = {v: max((split[v] for split in setup.splits), default=0) for v in setup.variants}
         best_of = {v: {} for v in setup.variants}
+        of_held = []
         truth, learnt, strangers, where, when = [], [], [], [], []
         cases = {"held": {v: set() for v in setup.variants}, "learnt": {v: set() for v in setup.variants}}
         for n in range(days):
@@ -145,6 +148,9 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
                 order = M.best_first(score, ids)
                 kept[name][day] = _scored(one, order[:max(setup.transfers_per_day)], was_learnt)
                 if name == "model":
+                    rank = np.empty(len(order), dtype=np.int64)
+                    rank[order] = np.arange(1, len(order) + 1)
+                    of_held.append(one.assign(rank=rank).loc[one["is_held"], ["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days", "rank"]])
                     for v in setup.variants:
                         best_of[v][day] = _scored(one, order[(one["variant"] == v).to_numpy()[order]][:most[v]], was_learnt)
         held = cases["held"]
@@ -173,6 +179,14 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
 
         if setup.splits:
             _each_its_own(log, final, setup, best_of, raised, hit, held, days, said)
+        log.section("which cases it misses")
+        began = {r["pattern_id"]: r["first"] for r in labelled.where(F.col("is_held") & (F.col("business_date") <= F.lit(last))).groupBy("pattern_id").agg(F.min("business_date").alias("first")).collect()}
+        kinds = {r["pattern_id"]: r["typology"] for r in labels.where("pattern_id IS NOT NULL").select("pattern_id", "typology").distinct().collect()}
+        found = {v: {t.case for best in kept["model"].values() for t in best[:final.transfers_per_day] if t.is_sar and t.case and t.variant == v}
+                 | {case for rule_id, variant, case in hit if rule_id in final.beside and variant == v} for v in setup.variants}
+        said["missed"] = X.sort_cases(pd.concat(of_held), kinds, began, first, found)
+        for one in said["missed"]:
+            log.info("cases", variant=one.variant, by=one.way, value=one.value, cases=one.cases, missed=one.cases - one.found, found=f"{one.found / one.cases:.3f}")
         log.section("does it learn the pattern or the answers")
         said["learnt days"], said["new days"] = ap_learnt, M.average_precision(everything[unseen], score[unseen])
         log.info("average precision", days_it_learnt_from=f"{ap_learnt:.3f}", new_days_without_learnt_cases=f"{said['new days']:.3f}", chance=f"{everything[unseen].mean():.4f}")

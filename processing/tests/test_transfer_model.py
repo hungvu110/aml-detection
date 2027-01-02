@@ -17,7 +17,7 @@ SETUP = M.Setup((H, L), Period(dt.date(2022, 8, 29), dt.date(2022, 8, 31)), Peri
                 M.Final(dt.date(2022, 9, 2), ("hour_of_day", "day_of_week"), 40, ("R2",), 0.85, 0.7, None), ({H: 30, L: 10}, {H: 20, L: 20}, {H: 1, L: 39}))
 SCHEMA = ("txn_id string, business_date date, variant string, from_account_key string, to_account_key string, "
           + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.FEATURES))
-LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string"
+LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string, typology string"
 SEEN = "account_key string, cpty_account_key string, direction string, first_date date"
 RULE = R.Rule("R2", "9", {"window_days": 2, "min_amount_in": 20, "min_out_share": 0.9, "ach_only": 1}, "flow")
 
@@ -104,7 +104,7 @@ def made(spark):
         rows.append((i, day, variant, f"ibm|{variant}|1|{frm}", f"ibm|{variant}|1|{to}", *[{"amount": float(amount), "pair_known_days": known, "is_cross_bank": False, "hour_of_day": 9}.get(
             name, 0.0 if "_amt_" in name or "_max_" in name else 1) for name in M.FEATURES]))
         if case:
-            labels.append((i, day, True, case))
+            labels.append((i, day, True, case, "CYCLE" if case == quiet else "FAN-OUT"))
 
     for v in (H, L):
         for d, day in enumerate(days):
@@ -171,6 +171,11 @@ def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_
     [line] = [line for line in log.text.splitlines() if line.startswith("a split: transfers_hi_large=30")]
     assert "right_hi_large=0.667 right_li_large=1.000" in line and "rules=R2 " in line
     assert f"features={len(M.FEATURES) - 2} " in log.text                                                         # without the hour and the weekday, as `final` says
+    sorted_cases = {(one.variant, one.way, one.value): (one.cases, one.found) for one in said["missed"]}
+    n_held = len(held(spark, [f"{H}|{n}" for n in range(20)]))
+    assert sorted_cases[H, "all", "all"] == (n_held + 1, n_held + 1) and sorted_cases[H, "kind", "CYCLE"] == (1, 1)                                     # the rule finds the quiet one
+    assert sorted_cases[H, "best rank of a day", "1-1500"] == (n_held + 1, n_held + 1) and sorted_cases[H, "began", "before the judged days"][0] == n_held
+    assert sorted_cases[H, "began", "in the judged days"] == (1, 1) == sorted_cases[H, "shape", "an account passes it on"] and sorted_cases[H, "shape", "one pays many"][0] == n_held
     text = log.text
     assert "with the model" in text and "day after day" in text and "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
 
@@ -235,5 +240,6 @@ def test_it_does_not_pass_when_too_few_are_right_and_it_does_not_look_twice(spar
 def test_the_trial_uses_no_label_of_the_holdout(spark, made):
     """With wrong labels on those days the trial says the same."""
     features, labels, _ = made
-    wrong = labels.unionByName(features.where("business_date >= DATE'2022-09-03' AND txn_id LIKE '%o%'").select("txn_id", "business_date", F.lit(True).alias("is_sar"), F.lit(f"{H}|1").alias("pattern_id")))
-    assert run_job(spark, made)[1] == run_job(spark, made, **{J.tables()["txn_label"]: wrong})[1]
+    wrong = labels.unionByName(features.where("business_date >= DATE'2022-09-03' AND txn_id LIKE '%o%'").select("txn_id", "business_date", F.lit(True).alias("is_sar"), F.lit(f"{H}|1").alias("pattern_id"), F.lit("FAN-OUT").alias("typology")))
+    said = run_job(spark, made)[1]
+    assert said["missed"] and said == run_job(spark, made, **{J.tables()["txn_label"]: wrong})[1]
