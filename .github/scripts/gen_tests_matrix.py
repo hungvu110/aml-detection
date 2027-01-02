@@ -1,7 +1,7 @@
 """Which packages the workflow gen-tests must test, and how (one parallel job each).
 
 A pull request tests only the packages whose files changed, or whose dependencies did (the workspace: processing uses
-ingestion and governance; datagen uses libs/common). A push to main tests everything, as a safety net. A change to the
+ingestion and governance, and reads its thresholds and settings from reference/; datagen uses libs/common). A push to main tests everything, as a safety net. A change to the
 workspace itself (pyproject.toml, uv.lock, this workflow) tests everything too. A change elsewhere only (docs/, deploy/, *.md)
 tests nothing.
 
@@ -17,7 +17,8 @@ import sys
 
 # The Spark tests of processing are most of the time of CI, and each job runs its tests one after the other on one core. So several jobs share them: each part has its
 # files, and `processing` runs every file that is in no part, so that a new file is never left out.
-PROCESSING = {"cov": "aml_processing", "java": True, "amlgentex": False, "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/"]}
+PROCESSING = {"cov": "aml_processing", "java": True, "amlgentex": False,
+              "paths": ["processing/", "ingestion/", "governance/", "contracts/", "libs/", "reference/"]}
 
 PARTS = {
     "processing-measure": ["test_measure*.py"],
