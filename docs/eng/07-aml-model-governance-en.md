@@ -49,6 +49,14 @@ The row "model to `champion`: `analyst` proposes, `mlro` approves" in table 4.3 
 
 The same pattern as the case lifecycle in document 06 (section 7.3): roles only have `SELECT`, and every state change goes through one `SECURITY DEFINER` function.
 
+**In the repository since 2 January 2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, run by the provisioner Job of the Postgres chart, in a database of its own, `aml_ops`. That file is the one that counts; the sample below is the idea. It differs in three points:
+
+- **A missing hash is refused.** In the first sample `svc-mlops` could activate a `VALIDATED` version without giving a hash: the comparison with a missing value is NULL, and `IF NOT (NULL)` raises nothing. G1 to G10 had tried a wrong hash, not a missing one. The sample is corrected (`IS NOT TRUE`).
+- **`model_gov.draft(model_id)`** makes the next version as a `DRAFT`, for `role_developer` only. The roles may only read the table, so without it no version could begin.
+- **Forms are checked:** a hash is 64 hexadecimal digits, and a report and a person are not empty.
+
+The logins come with the jobs that use them. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
+
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;
 
@@ -98,14 +106,14 @@ BEGIN
     SELECT * INTO v FROM model_version WHERE model_id = p_model AND version = p_version FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'model % v% not found', p_model, p_version; END IF;
 
-    IF NOT (
+    IF (
         (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
         (r = 'validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED','REJECTED')
                          AND a <> v.developer AND p_report IS NOT NULL) OR
         (r = 'mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
         (r = 'mlops'     AND v.status = 'RETIRED'   AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR  -- rollback
         (r = 'mlops'     AND v.status = 'ACTIVE'    AND p_to = 'RETIRED')
-    ) THEN
+    ) IS NOT TRUE THEN      -- NOT (...) would let a missing hash pass
         RAISE EXCEPTION 'transition % -> % not allowed for role % (actor %)', v.status, p_to, r, a;
     END IF;
 
@@ -141,14 +149,14 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 
 ## 6. Negative tests
 
-G1 to G10 **ran for real on Postgres 16** against the sample in section 4 (19 checks including the happy paths; all passed). G11 and G12 have not run yet.
+Since 2 January 2027 CI runs G1 to G10 on Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Before, G1 to G10 **ran for real on Postgres 16** against the sample in section 4 (19 checks including the happy paths; all passed). G11 and G12 have not run yet.
 
 | # | Identity | Action | Correct result | Ran |
 |---|---|---|---|---|
 | G1 | Developer | Validate the model they submitted | `transition` error | Yes |
 | G2 | Developer | `UPDATE` the status directly | Denied | Yes |
 | G3 | Validator | Validate a version not yet submitted (`DRAFT`) | `transition` error | Yes |
-| G4 | `svc-mlops` | Activate with a hash different from the submitted one | `transition` error | Yes |
+| G4 | `svc-mlops` | Activate with a hash different from the submitted one | `transition` error, also without a hash | Yes |
 | G5 | `svc-mlops` | Activate a version that was not validated | `transition` error | Yes |
 | G6 | Validator | Conclude without a report | `transition` error | Yes |
 | G7 | Validator | Activate the model themselves | `transition` error | Yes |
