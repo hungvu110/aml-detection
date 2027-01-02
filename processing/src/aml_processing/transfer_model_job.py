@@ -8,7 +8,7 @@ price of recall: the rules in use alone, and with so many of the best transfers 
 model is worth a table, an alert and the approval of document 07. `try` reads no label of the holdout. `confirm` refuses when `looked_at` of the file has a day: no
 table says that it ran, so the file must, and the pull request after the look writes it. Runs as svc-mlops, and its log holds totals only.
 
-It also divides the number of `final` between the data sets in the ways of `splits`, each with its own list of best transfers, and names the best of them.
+In both modes the model leaves out what `final` drops. `try` also divides the number of `final` between the data sets in the ways of `splits`, each with its own list of best transfers, and names the best of them.
 
 Then it asks whether the model learns the pattern or the answers: how much better it is on the days it learnt from, whether it finds the cases it was kept from as well
 as those it knows, what it does for accounts that it never saw launder, whether it fades from day to day, and what changes in `checks` do to it.
@@ -74,7 +74,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
             return _stop(log, f"the holdout was looked at on {final.looked_at}: a second look would choose the model with it")
         setup = M.for_the_holdout(setup)
     rules = [r for r in rules or R.load_rules("IBM") if r.params.get("ach_only") and not r.is_shadow]
-    if is_last_look and (gone := set(final.beside) - {r.rule_id for r in rules}):
+    if (is_last_look or setup.splits) and (gone := set(final.beside) - {r.rule_id for r in rules}):
         return _stop(log, f"{', '.join(sorted(gone))} should stand beside the model and is not a rule in use: the answer would be that of another set")
     days, first, last = setup.validation.days, setup.validation.first, setup.validation.last
     history_from = first - timedelta(days=R.lookback_days(rules))
@@ -95,11 +95,11 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         bad = int(rows["is_sar"].sum())
         if not bad or bad == len(rows):
             return _stop(log, f"{bad} of the {len(rows)} transfers to learn from are laundering: there is nothing to tell apart")
-        models = {"model": M.Check(drop=final.drop), **setup.checks}
+        models = {"model": M.Check(drop=final.drop), **{name: dataclasses.replace(check, drop=final.drop + check.drop) for name, check in setup.checks.items()}}
         fitted = {name: M.fit(rows, setup, check) for name, check in models.items()}
         model = fitted["model"]
         ap_learnt = M.average_precision(rows["is_sar"].to_numpy(dtype=bool), model.predict(M.matrix(rows, models["model"].features)), rows["weight"].to_numpy())
-        log.info("trained", transfers=len(rows), laundering=bad, rounds=setup.rounds, seconds=f"{time.monotonic() - started:.0f}")
+        log.info("trained", transfers=len(rows), laundering=bad, features=model.num_feature(), rounds=setup.rounds, seconds=f"{time.monotonic() - started:.0f}")
         gain = sorted(zip(model.feature_importance("gain"), model.feature_name()), reverse=True)
         whole = sum(g for g, _ in gain) or 1
         log.info("what it looks at", **{name: f"{g / whole:.3f}" for g, name in gain[:12]})

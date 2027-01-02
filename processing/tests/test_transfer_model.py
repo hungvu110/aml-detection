@@ -168,6 +168,9 @@ def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_
     assert list(splits) == [(30, 10), (20, 20), (1, 39)] and splits[20, 20].recall == {H: 1.0, L: 1.0} and splits[20, 20].right == 1.0                  # each has 20 a day that launder
     assert splits[30, 10].right == 0.75 and splits[30, 10].recall[L] < 1.0 and splits[1, 39].recall[H] < splits[30, 10].recall[H]
     assert said["best split"] == ({H: 20, L: 20}, splits[20, 20]) and "the best split: transfers_hi_large=20 transfers_li_large=20" in log.text
+    [line] = [line for line in log.text.splitlines() if line.startswith("a split: transfers_hi_large=30")]
+    assert "right_hi_large=0.667 right_li_large=1.000" in line and "rules=R2 " in line
+    assert f"features={len(M.FEATURES) - 2} " in log.text                                                         # without the hour and the weekday, as `final` says
     text = log.text
     assert "with the model" in text and "day after day" in text and "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
 
@@ -218,7 +221,7 @@ def test_the_answer_counts_the_cases_of_both_data_sets_with_the_rule_beside_it(c
 
 def test_a_rule_that_is_not_in_use_cannot_stand_beside_the_model(spark, made):
     gone = dataclasses.replace(SETUP, final=dataclasses.replace(SETUP.final, beside=("R2", "R6")))
-    assert run_job(spark, made, "confirm", gone) == (1, {}, [])
+    assert run_job(spark, made, "confirm", gone) == run_job(spark, made, "try", gone) == (1, {}, [])
 
 
 def test_it_does_not_pass_when_too_few_are_right_and_it_does_not_look_twice(spark, made):
