@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 MAX_TEXT = 64 * 1024           # a report is a few kilobytes
@@ -47,17 +48,26 @@ class Submission:
 
 
 class Approvals:
-    def __init__(self, **connection) -> None:
-        self._connection = connection
+    def __init__(self, password_file: str, **connection) -> None:
+        self._password_file, self._connection = Path(password_file), connection
+
+    def _password(self) -> str:
+        """Read each time: the key can be made, or made again, while the console runs."""
+        try:
+            password = self._password_file.read_text().strip()
+        except OSError:
+            password = ""
+        if not password:
+            raise ApprovalError("the console has no login for model_gov yet (Secret model-gov-db, key model_validator)")
+        return password
 
     def _ask(self, person: str, sql: str, values: tuple = ()) -> list[dict]:
         import psycopg
         from psycopg.rows import dict_row
 
-        if not self._connection.get("password"):
-            raise ApprovalError("the console has no login for model_gov yet (Secret model-gov-db, key model_validator)")
+        password = self._password()
         try:
-            with psycopg.connect(**self._connection, connect_timeout=5, row_factory=dict_row) as connection:
+            with psycopg.connect(**self._connection, password=password, connect_timeout=5, row_factory=dict_row) as connection:
                 connection.execute("SET LOCAL ROLE role_validator")
                 connection.execute("SELECT set_config('app.user_id', %s, true)", (person,))
                 return connection.execute(sql, values).fetchall()

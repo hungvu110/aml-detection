@@ -38,7 +38,8 @@ Configuration (environment):
   ACCESS_CONSOLE_AUDIT_SECONDS                       default 3600
   ACCESS_CONSOLE_MLFLOW_URL                          turns on the page Model approval (doc 07): http://mlflow.aml.svc.cluster.local:5000. It reads as the service
                                                      account of the client above, and writes the conclusions with the MinIO user above
-  ACCESS_CONSOLE_MODEL_GOV_HOST, _DATABASE, _USER, _PASSWORD      Postgres: aml_ops, as model_validator
+  ACCESS_CONSOLE_MODEL_GOV_HOST, _DATABASE, _USER    Postgres: aml_ops, as model_validator
+  ACCESS_CONSOLE_MODEL_GOV_PASSWORD_FILE             its login, read at every use: a key made later needs no restart
   ACCESS_CONSOLE_EVIDENCE_BUCKET                     default aml-evidence
 """
 
@@ -57,6 +58,7 @@ from aml_access_console.store import Conflict, PostgresStore, Store
 
 DEFAULT_KEY = "/var/run/secrets/access-console/signing/private_key.pem"
 DEFAULT_TOKEN = "/var/run/secrets/access-console/opa-token/token"
+DEFAULT_MODEL_GOV = "/var/run/secrets/access-console/model-gov/password"
 SEED_ACTOR = "seed"
 SEED_REASON = "version 1: import of deploy/helm/opa/files/data.json (ConfigMap opa-policy)"
 SOURCES_REASON = "role sources by the convention of the realm aml: role X is group grp_X, svc-X is client svc-X (doc 14 s7)"
@@ -144,7 +146,7 @@ def _model_approval(token_url: str, client_id: str, client_secret: str):
                                       os.environ.get("ACCESS_CONSOLE_AUDIT_ACCESS_KEY", "access-console"), os.environ.get("ACCESS_CONSOLE_AUDIT_SECRET_KEY", ""), answer_within=10)
     return models.ModelApproval(
         models.Approvals(host=os.environ["ACCESS_CONSOLE_MODEL_GOV_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_DATABASE", "aml_ops"),
-                         user=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_USER", "model_validator"), password=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_PASSWORD", "")),
+                         user=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_USER", "model_validator"), password_file=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_PASSWORD_FILE", DEFAULT_MODEL_GOV)),
         models.Submissions(address, token), models.Evidence(writer))
 
 

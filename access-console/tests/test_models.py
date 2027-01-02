@@ -229,3 +229,31 @@ Second line.
 def test_who_may_conclude():
     assert can_conclude({"name": "v", "groups": ["grp_validator"]}) and not can_conclude({"name": "", "groups": ["grp_validator"]})
     assert not any(can_conclude({"name": "a", "groups": ["grp_validator", other]}) for other in ("grp_admin", "grp_auditor", "grp_mlro"))
+
+
+def test_a_login_made_after_the_console_started_is_used_without_a_restart(tmp_path, monkeypatch):
+    """platform-secrets may make the key while the console already runs: the file appears later in the mounted Secret."""
+    import psycopg
+
+    used = []
+
+    def connect(**given):
+        used.append(given)
+        raise psycopg.OperationalError("no database in this test")
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    file = tmp_path / "password"
+    approvals = models.Approvals(host="somewhere", user="model_validator", password_file=str(file))
+    with pytest.raises(models.ApprovalError, match="no login for model_gov yet"):
+        approvals.versions()
+    file.write_text("")
+    with pytest.raises(models.ApprovalError, match="no login for model_gov yet"):
+        approvals.versions()
+    assert not used
+    for made in ("first", "second"):
+        file.write_text(made + "\n")
+        with pytest.raises(models.ApprovalError, match="did not answer") as told:
+            approvals.versions()
+        assert made not in str(told.value)
+    assert [given["password"] for given in used] == ["first", "second"]
+    assert all(given["user"] == "model_validator" and "password_file" not in given for given in used)
