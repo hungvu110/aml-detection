@@ -65,6 +65,7 @@ class Setup:
     settings: dict[str, float]
     checks: dict[str, Check] = field(default_factory=dict)
     final: Final | None = None
+    splits: tuple[dict[str, int], ...] = ()
 
 
 class Scored(NamedTuple):
@@ -96,7 +97,14 @@ def load_setup(path: str | None = None) -> Setup:
     if said["source"] != "IBM" or not said["variants"] or any(not isinstance(n, int) or n < 1 for n in numbers) or said["held_one_in"] < 2:
         raise ModelError("source, variants, held_one_in, ordinary_one_in, rounds or transfers_per_day is not understood")
     return Setup(tuple(said["variants"]), train, validation, holdout, said["held_one_in"], said["ordinary_one_in"], tuple(sorted(said["transfers_per_day"])), said["rounds"], dict(said["settings"]),
-                 {name: _check(name, change, said["variants"]) for name, change in said.get("checks", {}).items()}, _final(said["final"], train, holdout))
+                 {name: _check(name, change, said["variants"]) for name, change in said.get("checks", {}).items()}, _final(said["final"], train, holdout),
+                 tuple(_split(one, said["variants"], said["final"]["transfers_per_day"]) for one in said.get("splits", [])))
+
+
+def _split(said: dict, variants: list[str], total: int) -> dict[str, int]:
+    if set(said) != set(variants) or any(not isinstance(n, int) or n < 1 for n in said.values()) or sum(said.values()) != total:
+        raise ModelError(f"the split {said} does not divide the {total} transfers of a day between the data sets")
+    return dict(said)
 
 
 def _final(said: dict, train: Period, holdout: Period) -> Final:
@@ -109,7 +117,7 @@ def _final(said: dict, train: Period, holdout: Period) -> Final:
 def for_the_holdout(setup: Setup) -> Setup:
     """The same setup, with the days and the numbers of `final`: one model, one cut, nothing to choose from."""
     final = setup.final
-    return replace(setup, train=Period(setup.train.first, final.learn_until), validation=setup.holdout, transfers_per_day=(final.transfers_per_day,), checks={})
+    return replace(setup, train=Period(setup.train.first, final.learn_until), validation=setup.holdout, transfers_per_day=(final.transfers_per_day,), checks={}, splits=())
 
 
 def _check(name: str, change: dict, variants: list[str]) -> Check:
@@ -189,6 +197,18 @@ def found_cases(scored: dict[date, list[Scored]], per_day: int, wanted: dict[str
     """data set -> the share of the wanted cases that the best transfers of each day point at."""
     hit = {(t.variant, t.case) for best in scored.values() for t in best[:per_day] if t.is_sar and t.case}
     return {v: sum((v, case) in hit for case in cases) / len(cases) for v, cases in wanted.items() if cases}
+
+
+def divided(best: dict[str, dict[date, list[Scored]]], split: dict[str, int]) -> dict[date, list[Scored]]:
+    """`best`: data set -> day -> its best transfers, the best first. What is looked at when each data set has its own number: nothing moves to the other one."""
+    days = {day for of in best.values() for day in of}
+    return {day: [t for v, n in split.items() for t in best[v].get(day, [])[:n]] for day in sorted(days)}
+
+
+def best_split(found: list[tuple[dict[str, int], Step]], least_right: float) -> tuple[dict[str, int], Step] | None:
+    """The split with the highest mean recall of the data sets, as the thresholds of the rules were chosen, among those with enough right transfers."""
+    enough = [(split, step) for split, step in found if step.right >= least_right]
+    return max(enough, key=lambda one: sum(one[1].recall.values()) / len(one[1].recall), default=None)
 
 
 def _share(found: list[bool]) -> float:

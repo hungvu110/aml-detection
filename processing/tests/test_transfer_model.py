@@ -14,7 +14,7 @@ from aml_processing.experiment import Period
 H, L = "HI-Large", "LI-Large"
 SETUP = M.Setup((H, L), Period(dt.date(2022, 8, 29), dt.date(2022, 8, 31)), Period(dt.date(2022, 9, 1), dt.date(2022, 9, 2)), Period(dt.date(2022, 9, 3), dt.date(2022, 9, 4)), 2, 3, (2, 10, 40), 30,
                 {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3}, {"no_clock": M.Check(drop=("hour_of_day", "day_of_week")), "one_set": M.Check(learn_from=(H,), rounds=10)},
-                M.Final(dt.date(2022, 9, 2), ("hour_of_day", "day_of_week"), 40, ("R2",), 0.85, 0.7, None))
+                M.Final(dt.date(2022, 9, 2), ("hour_of_day", "day_of_week"), 40, ("R2",), 0.85, 0.7, None), ({H: 30, L: 10}, {H: 20, L: 20}, {H: 1, L: 39}))
 SCHEMA = ("txn_id string, business_date date, variant string, from_account_key string, to_account_key string, "
           + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.FEATURES))
 LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string"
@@ -30,6 +30,7 @@ def test_the_file_of_the_repository_keeps_the_days_apart_and_no_account_is_a_fea
 
 @pytest.mark.parametrize("change", [{"validation": {"first_day": dt.date(2022, 9, 15), "last_day": dt.date(2022, 9, 30)}}, {"held_one_in": 1}, {"variants": []}, {"transfers_per_day": [0]},
                                     {"checks": {"x": {"drop": ["from_account_key"]}}}, {"checks": {"x": {"learn_from": ["HI-Small"]}}}, {"checks": {"x": {}}}, {"checks": {"x": {"leaves": 3}}},
+                                    {"splits": [{"HI-Large": 1500}]}, {"splits": [{"HI-Large": 1500, "LI-Large": 0}]}, {"splits": [{"HI-Large": 1499, "LI-Small": 1}]}, {"splits": [{"HI-Large": 1000, "LI-Large": 501}]},
                                     {"final": {"learn_until": dt.date(2022, 10, 1), "drop": [], "transfers_per_day": 1, "beside": [], "least_cases": 1, "least_right": 1, "looked_at": None}}])
 def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
     with open(M.os.path.join(M.reference_dir(), "transfer_model.yaml")) as handle:
@@ -51,6 +52,20 @@ def test_the_cases_that_the_best_transfers_point_at():
     day, other = SETUP.validation.first, SETUP.validation.last
     scored = {day: [M.Scored(H, "a", True, "c1", False), M.Scored(H, "a", True, "c2", True)], other: [M.Scored(L, "b", False, None, False), M.Scored(L, "b", True, "c1", False)]}
     assert M.found_cases(scored, 1, {H: {"c1", "c2"}, L: {"c1"}}) == {H: 0.5, L: 0.0} and M.found_cases(scored, 2, {H: {"c1", "c2"}, L: {"c1"}}) == {H: 1.0, L: 1.0}
+
+
+def test_each_data_set_gets_its_own_number_and_none_takes_from_the_other():
+    one, two = SETUP.validation.first, SETUP.validation.last
+    h1, h2, h3, l1, l2 = (M.Scored(v, name, True, name, False) for v, name in ((H, "h1"), (H, "h2"), (H, "h3"), (L, "l1"), (L, "l2")))
+    best = {H: {one: [h1, h2, h3], two: [h3]}, L: {one: [l1, l2]}}
+    assert M.divided(best, {H: 2, L: 1}) == {one: [h1, h2, l1], two: [h3]}                     # a quiet day of one data set does not make room for the other
+
+
+def test_the_best_split_has_the_highest_mean_recall_among_those_right_often_enough():
+    def step(right, hi, li):
+        return M.Step(40, right, right, 0.0, {H: hi, L: li}, {})
+    found = [({H: 30, L: 10}, step(.95, 1.0, .5)), ({H: 20, L: 20}, step(.7, .9, .8)), ({H: 10, L: 30}, step(.69, .9, 1.0))]
+    assert M.best_split(found, 0.7) == found[1] and M.best_split(found, 0.96) is None
 
 
 def test_a_check_learns_from_what_it_says_and_from_nothing_else(spark, made):
@@ -149,6 +164,10 @@ def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_
     assert few.right == some.right == 1.0 and many.right == 1.0                                                   # 40 laundering transfers a day, and they come first
     assert many.recall == {H: 1.0, L: 1.0} and many.recall_of_model[L] == 1.0 and many.recall_of_model[H] < 1.0    # not the quiet case: only the rule points at it
     assert few.recall[H] < some.recall[H] <= many.recall[H] or few.recall[L] < some.recall[L]
+    splits = {(split[H], split[L]): step for split, step in said["splits"]}
+    assert list(splits) == [(30, 10), (20, 20), (1, 39)] and splits[20, 20].recall == {H: 1.0, L: 1.0} and splits[20, 20].right == 1.0                  # each has 20 a day that launder
+    assert splits[30, 10].right == 0.75 and splits[30, 10].recall[L] < 1.0 and splits[1, 39].recall[H] < splits[30, 10].recall[H]
+    assert said["best split"] == ({H: 20, L: 20}, splits[20, 20]) and "the best split: transfers_hi_large=20 transfers_li_large=20" in log.text
     text = log.text
     assert "with the model" in text and "day after day" in text and "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
 
