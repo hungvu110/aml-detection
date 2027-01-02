@@ -49,11 +49,12 @@ The row "model to `champion`: `analyst` proposes, `mlro` approves" in table 4.3 
 
 The same pattern as the case lifecycle in document 06 (section 7.3): roles only have `SELECT`, and every state change goes through one `SECURITY DEFINER` function.
 
-**In the repository since 2 January 2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, run by the provisioner Job of the Postgres chart, in a database of its own, `aml_ops`. That file is the one that counts; the sample below is the idea. It differs in three points:
+**In the repository since 2 January 2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, run by the provisioner Job of the Postgres chart, in a database of its own, `aml_ops`. That file is the one that counts; the sample below is the idea. What to know about it:
 
-- **A missing hash is refused.** In the first sample `svc-mlops` could activate a `VALIDATED` version without giving a hash: the comparison with a missing value is NULL, and `IF NOT (NULL)` raises nothing. G1 to G10 had tried a wrong hash, not a missing one. The sample is corrected (`IS NOT TRUE`).
+- **A missing hash is refused.** In the first sample `svc-mlops` could activate a `VALIDATED` version without giving a hash: the comparison with a missing value is NULL, and `IF NOT (NULL)` raises nothing. G1 to G10 had tried a wrong hash, not a missing one. The sample is corrected too (`IS NOT TRUE`).
 - **`model_gov.draft(model_id)`** makes the next version as a `DRAFT`, for `role_developer` only. The roles may only read the table, so without it no version could begin.
-- **Forms are checked:** a hash is 64 hexadecimal digits, and a report and a person are not empty.
+- **Forms are checked:** a hash is 64 hexadecimal digits, a report is not empty, and every step says who makes it.
+- **The MLflow `run_id`** of step 2 has no column yet: it comes with MLflow.
 
 The logins come with the jobs that use them. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
 

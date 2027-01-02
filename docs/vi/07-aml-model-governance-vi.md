@@ -49,11 +49,12 @@ Dòng "mô hình lên `champion`: `analyst` đề xuất, `mlro` duyệt" ở b�
 
 Cùng mẫu với vòng đời case ở tài liệu 06 (mục 7.3): role chỉ có `SELECT`, mọi chuyển trạng thái đi qua một hàm `SECURITY DEFINER`.
 
-**Đã có trong repo từ 02/01/2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, do Job provisioner của chart Postgres chạy, trong một database riêng là `aml_ops`. File đó mới là bản có hiệu lực; mẫu dưới đây chỉ nêu ý tưởng. Có ba điểm khác:
+**Đã có trong repo từ 02/01/2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, do Job provisioner của chart Postgres chạy, trong một database riêng là `aml_ops`. File đó mới là bản có hiệu lực; mẫu dưới đây chỉ nêu ý tưởng. Cần biết:
 
-- **Thiếu hash thì bị từ chối.** Ở bản mẫu đầu, `svc-mlops` kích hoạt được bản `VALIDATED` mà không đưa hash: so sánh với giá trị thiếu cho ra NULL, và `IF NOT (NULL)` không báo lỗi. G1 đến G10 mới thử hash sai, chưa thử thiếu hash. Bản mẫu đã được sửa (`IS NOT TRUE`).
+- **Thiếu hash thì bị từ chối.** Ở bản mẫu đầu, `svc-mlops` kích hoạt được bản `VALIDATED` mà không đưa hash: so sánh với giá trị thiếu cho ra NULL, và `IF NOT (NULL)` không báo lỗi. G1 đến G10 mới thử hash sai, chưa thử thiếu hash. Bản mẫu cũng đã được sửa (`IS NOT TRUE`).
 - **`model_gov.draft(model_id)`** tạo phiên bản kế tiếp ở trạng thái `DRAFT`, chỉ dành cho `role_developer`. Các vai chỉ có quyền đọc bảng, nên thiếu hàm này thì không phiên bản nào bắt đầu được.
-- **Kiểm tra dạng dữ liệu:** hash là 64 chữ số thập lục phân; báo cáo và tên người không được để trống.
+- **Kiểm tra dạng dữ liệu:** hash là 64 chữ số thập lục phân; báo cáo không được để trống, và bước nào cũng phải khai ai thực hiện.
+- **`run_id` của MLflow** ở bước 2 chưa có cột: sẽ thêm cùng MLflow.
 
 Tài khoản đăng nhập đi kèm các job dùng chúng. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
 
