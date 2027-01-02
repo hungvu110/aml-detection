@@ -74,9 +74,7 @@ spec:
             - { name: ACCESS_CONSOLE_MODEL_GOV_HOST, value: {{ .Values.modelApproval.database.host | quote }} }
             - { name: ACCESS_CONSOLE_MODEL_GOV_DATABASE, value: {{ .Values.modelApproval.database.name | quote }} }
             - { name: ACCESS_CONSOLE_MODEL_GOV_USER, value: {{ .Values.modelApproval.database.user | quote }} }
-            - name: ACCESS_CONSOLE_MODEL_GOV_PASSWORD
-              # optional: until platform-secrets has made the key the pod still starts and serves OPA; the page says what is missing
-              valueFrom: { secretKeyRef: { name: {{ .Values.modelApproval.database.passwordSecret }}, key: {{ .Values.modelApproval.database.user }}, optional: true } }
+            - { name: ACCESS_CONSOLE_MODEL_GOV_PASSWORD_FILE, value: /var/run/secrets/access-console/model-gov/password }
             {{- end }}
             {{- end }}
           ports:
@@ -107,6 +105,9 @@ spec:
             {{- if .Values.ui.enabled }}
             - { name: session, mountPath: /var/run/secrets/access-console/session, readOnly: true }
             - { name: policy, mountPath: /policy, readOnly: true }
+            {{- if .Values.modelApproval.enabled }}
+            - { name: model-gov, mountPath: /var/run/secrets/access-console/model-gov, readOnly: true }
+            {{- end }}
             {{- end }}
       volumes:
         - name: signing-key
@@ -128,4 +129,10 @@ spec:
         # are missing the pod still starts and the pages work, but Apply is refused (G1 fails closed).
         - name: policy
           configMap: { name: {{ .Values.policyConfigMap }}, optional: true, items: [{ key: uc.rego, path: uc.rego }, { key: bootstrap.json, path: bootstrap.json }] }
+        {{- if .Values.modelApproval.enabled }}
+        # A file, not a variable: platform-secrets can make the key while the pod runs, and a variable would stay empty until a
+        # restart. Optional: without it the pod still starts and serves OPA, and the page says what is missing.
+        - name: model-gov
+          secret: { secretName: {{ .Values.modelApproval.database.passwordSecret }}, optional: true, items: [{ key: {{ .Values.modelApproval.database.user }}, path: password }] }
+        {{- end }}
         {{- end }}

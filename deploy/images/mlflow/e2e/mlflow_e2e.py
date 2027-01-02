@@ -237,8 +237,12 @@ def conclude(given, run, sha, equal):
         with urllib.request.urlopen(os.environ["UC_OAUTH_TOKEN_URL"], urllib.parse.urlencode(form).encode(), timeout=15) as answer:
             return json.load(answer)["access_token"]
 
+    logins = tempfile.TemporaryDirectory()                     # goes away with this function
+
     def gov(login="model_validator"):
-        return models.Approvals(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password=given["model-gov-db", login])
+        file = Path(logins.name) / login                       # a file, as the chart mounts it
+        file.write_text(given["model-gov-db", login])
+        return models.Approvals(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password_file=str(file))
 
     def stopped(what, act, words):
         try:
@@ -280,7 +284,7 @@ def conclude(given, run, sha, equal):
     equal("what waits for a validator", [(v["version"], v["status"], v["developer"]) for v in gov().versions()], [(1, "SUBMITTED", "analyst1")])
     stopped("the developer concludes", lambda: gov().conclude("analyst1", "transfer_model", 1, "VALIDATED", address), "not allowed")
     stopped("the validator activates", lambda: gov().conclude("validator1", "transfer_model", 1, "ACTIVE", address), "not allowed")
-    stopped("without a login", lambda: models.Approvals(host="127.0.0.1", password="").versions(), "no login")
+    stopped("without a login", lambda: models.Approvals(host="127.0.0.1", password_file="/nowhere").versions(), "no login")
     stopped("with the login of the developers", lambda: gov("model_developer").versions(), "did not answer (InsufficientPrivilege)")
     gov().conclude("validator1", "transfer_model", 1, "VALIDATED", address)
     [after] = gov().versions()
