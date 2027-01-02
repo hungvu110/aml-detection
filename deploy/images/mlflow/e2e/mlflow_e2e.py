@@ -11,7 +11,7 @@ chart renders, under the names of the cluster.
   7. the validator concludes with the code of the page (access-console): the console reads MLflow with its own token, which may only read, keeps the conclusion in
      aml-evidence, where it may read it and not remove it, and concludes as `model_validator`
   8. the code of the DAG model_promote, as `model_mlops`: it refuses what nobody validated and a file that was changed, changes nothing with `activate` off, and then makes
-     the version ACTIVE and the champion in MLflow; the second time nothing, and an alias that is not there yet is set
+     the version ACTIVE and the champion in MLflow; the second time nothing, and an alias that was not moved yet is moved
   9. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
 Needs docker, helm, psycopg2, psycopg and minio. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
@@ -255,8 +255,8 @@ def to_the_validator(client_secret, given):
     kept = job.call("GET", f"{API}model-versions/get?name=transfer_model&version={first['mlflow_version']}")["model_version"]
     equal("MLflow says who did", {t["key"]: t["value"] for t in kept["tags"]}["activated_by"], "admin1")
     equal("the second time", promote(True)["champion_before"], first["mlflow_version"])
-    job.call("DELETE", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion"})
-    equal("a try that ended before the alias", (promote(True)["champion_before"], champion()), (None, first["mlflow_version"]))
+    job.call("POST", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion", "version": "1"})          # as it is when a try ends before the alias
+    equal("a try that ended before the alias", (promote(True)["champion_before"], champion()), ("1", first["mlflow_version"]))
     equal("model_gov says", state(), "ACTIVE")
     job.store(folder, "model/model.txt", b"another tree\n")
     try:

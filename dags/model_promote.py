@@ -2,6 +2,7 @@
 
 One task as svc-mlops, with the login `model_mlops`, which can activate and not validate. It takes the hash of the file in MLflow again and stops when it is not the file that was
 judged. With `activate` off, the default, it checks the same and changes nothing. A version that stepped down comes back in the same way (step 6).
+So do not clear an old run that had `activate` on: it would bring back its version, and the one that is active would step down.
 
 Document 08 first had it start by itself when a version is VALIDATED. It does not: the approval says that a version may run, and a person says when.
 """
