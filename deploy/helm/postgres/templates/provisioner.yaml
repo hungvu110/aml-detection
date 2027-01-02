@@ -20,6 +20,10 @@ data:
     {{- .Files.Get "files/fetch_passwords.py" | nindent 4 }}
   provision.sh: |
     {{- .Files.Get "files/provision.sh" | nindent 4 }}
+  {{- range $path, $_ := .Files.Glob "files/*.sql" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
 ---
 apiVersion: batch/v1
 kind: Job

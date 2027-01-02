@@ -6,8 +6,22 @@
 # Optional files (fetch_passwords.py writes them; missing means the default): <name>.database "no" makes a login role only;
 # <name>.member_of and <name>.connect are comma lists of roles to join and of databases to CONNECT to (one that does not exist yet
 # is skipped, the next run grants it); <name>.read_only "on" and <name>.timeout (10s) are set on the role, or reset.
+# Before the names, because a login can be a member of a role that they make: each <database>.<schema>.sql beside this script, run as the
+# superuser in one transaction, in a database that is owned by a role of its name without a login. They too do nothing the second time.
 set -eu
 WORK="${WORK:-/work}"
+SCHEMAS="${SCHEMAS:-$(dirname "$0")}"
+for file in "$SCHEMAS"/*.*.sql; do
+  [ -f "$file" ] || continue
+  database="$(basename "$file" | cut -d. -f1)"
+  psql -v ON_ERROR_STOP=1 -q -X --dbname postgres -v name="$database" <<'SQL'
+SELECT format('CREATE ROLE %I NOLOGIN', :'name') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'name') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'name') \gexec
+SQL
+  PGOPTIONS="-c client_min_messages=warning" psql -v ON_ERROR_STOP=1 -q -X --single-transaction --dbname "$database" -f "$file"
+  echo "schema ready: $(basename "$file" .sql)"
+done
 while read -r name; do
   [ -n "$name" ] || continue
   opt() { if [ -f "$WORK/$name.$1" ]; then cat "$WORK/$name.$1"; else printf '%s' "$2"; fi; }

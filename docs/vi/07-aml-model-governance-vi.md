@@ -49,6 +49,14 @@ Dòng "mô hình lên `champion`: `analyst` đề xuất, `mlro` duyệt" ở b�
 
 Cùng mẫu với vòng đời case ở tài liệu 06 (mục 7.3): role chỉ có `SELECT`, mọi chuyển trạng thái đi qua một hàm `SECURITY DEFINER`.
 
+**Đã có trong repo từ 02/01/2027:** `deploy/helm/postgres/files/aml_ops.model_gov.sql`, do Job provisioner của chart Postgres chạy, trong một database riêng là `aml_ops`. File đó mới là bản có hiệu lực; mẫu dưới đây chỉ nêu ý tưởng. Có ba điểm khác:
+
+- **Thiếu hash thì bị từ chối.** Ở bản mẫu đầu, `svc-mlops` kích hoạt được bản `VALIDATED` mà không đưa hash: so sánh với giá trị thiếu cho ra NULL, và `IF NOT (NULL)` không báo lỗi. G1 đến G10 mới thử hash sai, chưa thử thiếu hash. Bản mẫu đã được sửa (`IS NOT TRUE`).
+- **`model_gov.draft(model_id)`** tạo phiên bản kế tiếp ở trạng thái `DRAFT`, chỉ dành cho `role_developer`. Các vai chỉ có quyền đọc bảng, nên thiếu hàm này thì không phiên bản nào bắt đầu được.
+- **Kiểm tra dạng dữ liệu:** hash là 64 chữ số thập lục phân; báo cáo và tên người không được để trống.
+
+Tài khoản đăng nhập đi kèm các job dùng chúng. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
+
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;
 
@@ -98,14 +106,14 @@ BEGIN
     SELECT * INTO v FROM model_version WHERE model_id = p_model AND version = p_version FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'model % v% not found', p_model, p_version; END IF;
 
-    IF NOT (
+    IF (
         (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
         (r = 'validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED','REJECTED')
                          AND a <> v.developer AND p_report IS NOT NULL) OR
         (r = 'mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
         (r = 'mlops'     AND v.status = 'RETIRED'   AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR  -- rollback
         (r = 'mlops'     AND v.status = 'ACTIVE'    AND p_to = 'RETIRED')
-    ) THEN
+    ) IS NOT TRUE THEN      -- NOT (...) would let a missing hash pass
         RAISE EXCEPTION 'transition % -> % not allowed for role % (actor %)', v.status, p_to, r, a;
     END IF;
 
@@ -141,14 +149,14 @@ Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện củ
 
 ## 6. Kiểm thử âm
 
-G1 đến G10 **đã chạy thật trên Postgres 16** với bản mẫu ở mục 4 (19 kiểm tra gồm cả đường đi đúng; tất cả đạt). G11 và G12 chưa chạy.
+Từ 02/01/2027, CI chạy G1 đến G10 trên Postgres 17 (`deploy/helm/postgres/tests/test_model_gov.py`). Trước đó, G1 đến G10 **đã chạy thật trên Postgres 16** với bản mẫu ở mục 4 (19 kiểm tra gồm cả đường đi đúng; tất cả đạt). G11 và G12 chưa chạy.
 
 | # | Danh tính | Hành động | Kết quả đúng | Đã chạy |
 |---|---|---|---|---|
 | G1 | Developer | Tự kiểm định mô hình mình nộp | Lỗi `transition` | Có |
 | G2 | Developer | `UPDATE` trực tiếp trạng thái | Từ chối | Có |
 | G3 | Validator | Kiểm định bản chưa nộp (`DRAFT`) | Lỗi `transition` | Có |
-| G4 | `svc-mlops` | Kích hoạt với hash khác bản đã nộp | Lỗi `transition` | Có |
+| G4 | `svc-mlops` | Kích hoạt với hash khác bản đã nộp | Lỗi `transition`, kể cả khi thiếu hash | Có |
 | G5 | `svc-mlops` | Kích hoạt bản chưa kiểm định | Lỗi `transition` | Có |
 | G6 | Validator | Kết luận không kèm báo cáo | Lỗi `transition` | Có |
 | G7 | Validator | Tự kích hoạt mô hình | Lỗi `transition` | Có |
