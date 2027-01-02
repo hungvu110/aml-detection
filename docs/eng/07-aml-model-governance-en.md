@@ -148,7 +148,7 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 | Keycloak | Add the `validator` group; add the `svc-mlops` machine client |
 | OPA / MinIO | Holdout only for `validator`: OPA filters rows for `analyst`, MinIO blocks prefixes for `svc-mlops` (document 06, section 6.5); the evidence bucket has versioning on |
 | MLflow | Only `svc-mlops` sets the `champion` alias. MLflow has no right for aliases alone: who may register a version may set one. So only `svc-mlops` may edit models, and an `analyst` submits through the DAG (checked on 2 January 2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 2 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; not yet). Monitoring uses the existing DAG |
+| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 2 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; since 2 January 2027, started by hand, so that no model runs before a person says when). It takes the hash of the file in MLflow again, because Postgres cannot see the file, and moves `champion` after Postgres agreed. Monitoring uses the existing DAG |
 | Postgres | The `model_gov` schema from section 4 |
 
 ## 6. Negative tests

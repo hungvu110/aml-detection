@@ -125,7 +125,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 | `aml_daily` | Daily, `catchup=True`, `max_active_runs=1` | Bronze → silver → features → UC1–UC5 → sync |
 | `aml_weekly` | Weekly | UC6, OpenSanctions download and full re-screening, OPTIMIZE and VACUUM |
 | `model_train_submit` | Monthly or manual | Train, automatic gate, submit (document 07) |
-| `model_promote` | When a `VALIDATED` version appears | Sets the `champion` alias |
+| `model_promote` | By hand, after a version is `VALIDATED` | Makes it `ACTIVE` in `model_gov` and sets the `champion` alias (document 07) |
 | `access_sync` | (planned, never written) | Was to generate access config and check drift; the AML Access Console (document 14) and the charts in Git do it instead |
 | `metadata_sync` | Daily | Pushes tables, owners, classes, lineage, check results and glossary into DataHub (section 8.7) |
 

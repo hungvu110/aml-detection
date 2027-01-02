@@ -9,8 +9,10 @@ chart renders, under the names of the cluster.
   6. the way of a model to its validator (document 07): a job stores the file, the DAG's code makes the version and submits it with the login `model_developer` that the
      provisioner made; the second time nothing; a file that was changed is refused; that login validates nothing, and `model_mlops` activates nothing that is not validated
   7. the validator concludes with the code of the page (access-console): the console reads MLflow with its own token, which may only read, keeps the conclusion in
-     aml-evidence, where it may read it and not remove it, and concludes as `model_validator`; then, and only then, `model_mlops` can activate that file
-  8. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+     aml-evidence, where it may read it and not remove it, and concludes as `model_validator`
+  8. the code of the DAG model_promote, as `model_mlops`: it refuses what nobody validated and a file that was changed, changes nothing with `activate` off, and then makes
+     the version ACTIVE and the champion in MLflow; the second time nothing, and an alias that was not moved yet is moved
+  9. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
 Needs docker, helm, psycopg2, psycopg and minio. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
 """
@@ -33,6 +35,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -149,7 +152,7 @@ def to_the_validator(client_secret, given):
 
     for folder in ("processing/src", "dags"):
         sys.path.insert(0, str(REPO / folder))
-    from aml_common import model_submit
+    from aml_common import model_promote, model_submit
     spec = importlib.util.spec_from_file_location("mlflow_runs", REPO / "processing/src/aml_processing/mlflow_runs.py")          # alone: its package needs Spark
     mlflow_runs = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mlflow_runs)
@@ -193,10 +196,15 @@ def to_the_validator(client_secret, given):
         job.end(run, True)
         return run, folder
 
+    def state():
+        with psycopg2.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user="model_mlops", password=given["model-gov-db", "model_mlops"]) as connection, connection.cursor() as cursor:
+            cursor.execute("SET ROLE role_mlops; SELECT status FROM model_gov.model_version WHERE version = 1")
+            return cursor.fetchone()[0]
+
     def submit(wants):
         return model_submit.main(airflow_run, wants, "analyst1", "admin1")
 
-    run, folder = train()
+    run, judged = train()
 
     def equal(what, got, wanted):
         expect(f"{what}: {got}", 200 if got == wanted else 500, True)
@@ -216,7 +224,40 @@ def to_the_validator(client_secret, given):
     refused("model_developer activates", "model_developer", "role_mlops", change.format("ACTIVE", sha), "permission denied to set role")
     refused("model_mlops validates", "model_mlops", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
     refused("model_mlops activates what nobody validated", "model_mlops", "role_mlops", change.format("ACTIVE", sha), "transition SUBMITTED -> ACTIVE not allowed")
+
+    def promote(wants):
+        with mock.patch.dict(os.environ, {"MODEL_GOV_USER": "model_mlops", "MODEL_GOV_PASSWORD": given["model-gov-db", "model_mlops"]}):
+            return model_promote.main(1, wants, "admin1")
+
+    def not_promoted(what, words):
+        try:
+            promote(True)
+            equal(what, "activated", "refused")
+        except model_promote.PromoteError as error:
+            equal(what, "refused" if words in str(error) else str(error), "refused")
+        equal(f"{what}: champion stays", champion(), "1")
+
+    def champion():
+        return job.call("GET", f"{API}registered-models/alias?name=transfer_model&alias=champion")["model_version"]["version"]          # "1" is the one that main() made
+
+    not_promoted("a version that nobody validated", "is SUBMITTED")
     conclude(given, run, sha, equal)
+    other = b"another tree\n"
+    for text in (other, tree):          # the file, its manifest and the tag of the run agree with each other, and not with what was judged
+        job.store(judged, "model/model.txt", text)
+        job.store(judged, "model/manifest.json", json.dumps({"model_sha256": hashlib.sha256(text).hexdigest(), "learnt_from": {"rows": 1, "sha256": "x"}}).encode())
+        job.call("POST", API + "runs/set-tag", {"run_id": run, "key": "model_sha256", "value": hashlib.sha256(text).hexdigest()})
+        if text == other:
+            not_promoted("a version whose file was changed after it was judged", "not the file that was validated")
+    here = {"version": 1, "mlflow_version": first["mlflow_version"], "steps_down": None, "champion_before": "1", "model_sha256": sha}
+    equal("with activate off", (promote(False), champion()), ({"activated": False, **here}, "1"))
+    equal("activated", (promote(True), champion()), ({"activated": True, **here}, first["mlflow_version"]))
+    kept = job.call("GET", f"{API}model-versions/get?name=transfer_model&version={first['mlflow_version']}")["model_version"]
+    equal("MLflow says who did", {t["key"]: t["value"] for t in kept["tags"]}["activated_by"], "admin1")
+    equal("the second time", promote(True)["champion_before"], first["mlflow_version"])
+    job.call("POST", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion", "version": "1"})          # as it is when a try ends before the alias
+    equal("a try that ended before the alias", (promote(True)["champion_before"], champion()), ("1", first["mlflow_version"]))
+    equal("model_gov says", state(), "ACTIVE")
     job.store(folder, "model/model.txt", b"another tree\n")
     try:
         submit(True)
@@ -227,8 +268,6 @@ def to_the_validator(client_secret, given):
 
 def conclude(given, run, sha, equal):
     """The code behind the page Model approval of the access console."""
-    import psycopg
-
     sys.path.insert(0, str(REPO / "access-console/src"))
     from aml_access_console import audit_export, models
 
@@ -290,11 +329,6 @@ def conclude(given, run, sha, equal):
     [after] = gov().versions()
     equal("concluded", (after["status"], after["validator"], after["report_uri"], after["artifact_sha256"]), ("VALIDATED", "validator1", address, sha))
     stopped("a second conclusion", lambda: gov().conclude("validator1", "transfer_model", 1, "REJECTED", address), "not allowed")
-    with psycopg.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user="model_mlops", password=given["model-gov-db", "model_mlops"]) as connection:
-        connection.execute("SET ROLE role_mlops")
-        connection.execute("SELECT set_config('app.user_id', 'svc-mlops', false)")
-        connection.execute("SELECT model_gov.transition('transfer_model', 1, 'ACTIVE', p_sha => %s)", (sha,))
-        equal("now it can be made active", connection.execute("SELECT status FROM model_gov.model_version").fetchone()[0], "ACTIVE")
 
 
 def main(image):
