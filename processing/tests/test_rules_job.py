@@ -129,6 +129,16 @@ def test_a_day_of_ibm_has_its_own_rules_and_asks_for_no_risk_tier(spark):
     assert not [name for name in asked if name.startswith("aml_labels.") or name.endswith("account_ext")]
 
 
+def test_money_spread_over_weeks_is_an_alert_of_ibm(spark):
+    """`a` pays three new accounts 5 000 each, on 10 and 20 January and on 1 February."""
+    names, days = J.tables("ibm"), [dt.date(2025, 1, 10), dt.date(2025, 1, 20), FEB]
+    rows = [(f"s{n}", day, "a", to, Decimal(5000)) for n, (day, to) in enumerate(zip(days, ("b", "x", "coin")))]
+    seen = spark.createDataFrame([("a", to, "OUT", day) for day, to in zip(days, ("b", "x", "coin"))], SEEN)
+    code, written, _, _ = run_job(spark, "2025-02-01", {**ibm_tables(spark), names["transaction"]: transfers(spark, rows, "ACH"), names["account_counterparty"]: seen}, "ibm")
+    [alert] = written["aml_ibm.gold.alert_raw"]
+    assert code == 0 and (alert["rule_id"], alert["rule_version"], alert["account_key"], alert["txn_ids"]) == ("R6", "1", "a", ["s0", "s1", "s2"])
+
+
 def test_of_the_days_far_back_only_ach_is_read(spark, monkeypatch):
     """The rules for ACH look back 34 days, and R1, which looks at cash, one. So the cash of yesterday is read, and a cheque of 5 January is not."""
     names, given, seen = J.tables("ibm"), ibm_tables(spark), []

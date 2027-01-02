@@ -22,7 +22,7 @@ def plan(sets=(ACH2, ANY2, R3), in_use=(("R2", "any"),), most=1000, good_enough=
 
 
 def test_the_file_of_the_repository_tries_what_runs_and_keeps_the_last_weeks_apart():
-    assert {name for name, _ in REPOSITORY.in_use} == {"R2", "R3"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
+    assert {name for name, _ in REPOSITORY.in_use} == {"R2", "R3", "R6"} and REPOSITORY.in_use <= {(s.rule_id, s.version) for s in REPOSITORY.sets}
     assert REPOSITORY.periods[HOLDOUT].first - REPOSITORY.periods[DEV].last == dt.timedelta(days=1) and REPOSITORY.variants == (H, L)
     assert (REPOSITORY.max_alerts_per_day, REPOSITORY.hard_alerts_per_day, REPOSITORY.alerts_per_extra_case) == (1200, 1500, 50)
 
@@ -51,19 +51,20 @@ def changed(tmp_path, **change):
 
 def test_a_rule_can_have_several_grids(tmp_path):
     one = {"window_days": [28], "min_new_counterparties": [3], "min_amount": [1000]}
-    sets = [s for s in T.load_plan(changed(tmp_path, agreed={}, grid={"R6": [one, {**one, "window_days": [7, 14]}]})).sets if s.rule_id == "R6"]
+    found = T.load_plan(changed(tmp_path, agreed={}, grid={"R6": [one, {**one, "window_days": [7, 14]}]}))
+    sets = [s for s in found.sets if s.rule_id == "R6" and (s.rule_id, s.version) not in found.in_use]
     assert sorted(s.params["window_days"] for s in sets) == [7, 14, 28]
 
 
 def test_the_repository_keeps_what_runs_and_chooses_other_rules_beside_it(tmp_path):
-    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R6", "R7"}
+    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R7"}
     with pytest.raises(R.RuleError, match="true or false"):
         T.load_plan(changed(tmp_path, keep_in_use="yes"))
 
 
 def test_what_a_person_agreed_to_is_suggested_and_nothing_else(tmp_path):
     """The owner chose from the price list: R2 as it runs, R6 and R7, and R3 no more."""
-    assert {rule_id for rule_id, _ in REPOSITORY.agreed} == {"R2", "R6", "R7"} and REPOSITORY.agreed - REPOSITORY.in_use == {(s.rule_id, s.version) for s in REPOSITORY.sets if s.rule_id in ("R6", "R7")}
+    assert {rule_id for rule_id, _ in REPOSITORY.agreed} == {"R2", "R6", "R7"} and REPOSITORY.agreed - REPOSITORY.in_use == {(s.rule_id, s.version) for s in REPOSITORY.sets if s.rule_id == "R7"}
     assert T.chosen(REPOSITORY, {}, {H: 1, L: 1}) == REPOSITORY.agreed
     with pytest.raises(R.RuleError, match="not tried"):
         T.load_plan(changed(tmp_path, agreed={"R6": {"window_days": 7, "min_new_counterparties": 3, "min_amount": 5000}}))

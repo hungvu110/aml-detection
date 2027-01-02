@@ -65,6 +65,13 @@
 # R1 raised no right alert in 97 days, so it is on trial (SHADOW). R4 was not tried. ACH carries most of the laundering because the data was made so: on real
 # payments expect less.
 #
+# R6 version 1 (2 Jan 2027) is beside them for the fan-outs that take a month: 3 accounts that it first met within 28 days, each paid 5 000 or more. On 1 August to
+# 30 September R2, R3 and R6 catch 73.0 and 53.5 percent of the cases for 1 152 alerts a day, and 35 and 9 percent are right. On 1 October to 5 November R6 alone raised
+# 55 alerts a day, 92 and 61 percent of them right. The three together were not measured there: at least what R2 and R3 catch, for about 1 015 alerts a day.
+# The owner had first chosen R2, R6 and R7 without R3 from the price list (threshold_grid_ibm.yaml). On the days kept apart that was 45.5 and 49.0 percent for 1 047
+# alerts a day, and not clearly better than 46.3 and 44.1 for 960. R3 was better there than in August, when the data begins and every counterparty is new, and R7 was
+# weak (224 a day, 29 and 9 percent right). So R3 stays and R7 is not used.
+#
 # Not for IBM: R5, which needs the risk tiers of UC1. The days after 5 Nov 2022 are not searched (dags/detect_rules.py says why).
 rules:
 - rule_id: R2
@@ -171,6 +178,17 @@ rules:
     min_new_counterparties: 4
     min_new_senders: 1000
     warm_up_days: 2
+    ach_only: 1
+- rule_id: R6
+  name: Money spread to many over weeks
+  source: IBM
+  version: "1"
+  status: ACTIVE
+  variant: null
+  params:
+    window_days: 28
+    min_new_counterparties: 3
+    min_amount: 5000
     ach_only: 1
 - rule_id: R4
   name: Large dealings with crypto exchanges
