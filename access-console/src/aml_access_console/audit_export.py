@@ -58,8 +58,10 @@ class MinioWriter:
     """Puts objects into the bucket with the console's own MinIO user (PutObject on its prefix only). The client is made at
     the first copy: a missing secret then fails that copy (counted, alerted) instead of stopping the console."""
 
-    def __init__(self, url: str, bucket: str, access_key: str, secret_key: str) -> None:
+    def __init__(self, url: str, bucket: str, access_key: str, secret_key: str, answer_within: float | None = None) -> None:
+        """`answer_within`: seconds for each answer and one more try, for a page that somebody waits for. The client's own are 5 minutes and 5 tries."""
         self.url, self.bucket, self._keys, self._client = urlsplit(url), bucket, (access_key, secret_key), None
+        self._answer_within = answer_within
 
     @property
     def client(self):
@@ -71,8 +73,15 @@ class MinioWriter:
                 raise NotConfigured("no key for the MinIO user (key access-console of Secret minio-users)")
             # The region is given, so the client never asks for the bucket's location (the user may not).
             self._client = Minio(self.url.netloc, access_key=access_key, secret_key=secret_key,
-                                 secure=self.url.scheme == "https", region="us-east-1")
+                                 secure=self.url.scheme == "https", region="us-east-1", http_client=self._quick())
         return self._client
+
+    def _quick(self):
+        if self._answer_within is None:
+            return None
+        import urllib3
+
+        return urllib3.PoolManager(timeout=urllib3.Timeout(connect=3, read=self._answer_within), retries=urllib3.Retry(total=1, backoff_factor=0.2), maxsize=2)
 
     def put(self, path: str, body: bytes) -> None:
         self.client.put_object(self.bucket, path, io.BytesIO(body), len(body), content_type="application/gzip")

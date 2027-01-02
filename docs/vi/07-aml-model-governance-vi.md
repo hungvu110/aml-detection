@@ -56,7 +56,7 @@ Cùng mẫu với vòng đời case ở tài liệu 06 (mục 7.3): role chỉ c
 - **Kiểm tra dạng dữ liệu:** hash là 64 chữ số thập lục phân; báo cáo không được để trống, và bước nào cũng phải khai ai thực hiện.
 - **`run_id` của MLflow** được đóng băng cùng hash (`mlflow_run_id`), và mỗi run chỉ nộp được một lần. Mỗi file cũng vậy, cho đến khi bị `REJECTED`.
 
-**Tài khoản đăng nhập** là `model_developer` và `model_mlops`, mỗi cái thuộc đúng một vai (`deploy/values/postgres/values.yaml`), và `model_validator`, chỉ AML Access Console giữ. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
+**Tài khoản đăng nhập** là `model_developer` và `model_mlops`, mỗi cái thuộc đúng một vai (`deploy/values/postgres/values.yaml`), và `model_validator`, chỉ AML Access Console giữ. Chỉ file mà `report_uri` trỏ tới mới là kết luận: file khác trong `aml-evidence` là lần thử đã bị Postgres từ chối. Tài khoản của bên này không bao giờ được là thành viên vai của bên kia: `app.user_id` là do tài khoản tự khai, nên việc tách người xây và người kiểm định dựa vào hai tài khoản khác nhau.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS model_gov;

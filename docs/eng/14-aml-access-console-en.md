@@ -51,7 +51,7 @@ The console manages **the data that OPA uses to decide rights on the catalog**. 
 | # | Requirement |
 |---|---|
 | R1 | A change takes effect in OPA at most 10 s after Apply |
-| R2 | Only `grp_admin` edits; `grp_auditor` sees everything but changes nothing; `grp_mlro` sees and signs the access review only (phase 4b); nobody else gets in |
+| R2 | Only `grp_admin` edits; `grp_auditor` sees everything but changes nothing; `grp_mlro` sees and signs the access review only (phase 4b); `grp_validator` sees the approval of models only, and concludes there (doc 07); nobody else gets in |
 | R3 | Users, groups and clients come from Keycloak; the console never writes to Keycloak |
 | R4 | Every change records who, when, why and the diff; versions are immutable; rollback creates a new version |
 | R5 | A change is checked before Apply: format, the golden questions (section 10) and the guards |
@@ -232,6 +232,7 @@ The names are read as the console's **lookup identity**, Ranger's "lookup user".
 | `grp_admin` | Everything below, and Apply |
 | `grp_auditor` | Read every page; no draft, no Apply |
 | `grp_mlro` | The access review only: read it, download it, sign it (phase 4b). Every other page answers 403. A member of `grp_admin` does not sign, even when also in `grp_mlro`: the people who change the rights do not certify them |
+| `grp_validator` | The approval of models only: read what was submitted, conclude with a reason (doc 07). Who is also in `grp_admin`, `grp_auditor` or `grp_mlro` has that role and does not conclude |
 | Anyone else | Nothing (403 after sign-in) |
 
 Guards run on every draft. G1–G4 block Apply; G2 and G5 need a ticked confirmation. Built in phase 3b (`access-console/src/aml_access_console/web/checks.py`); each has a negative test in `tests/test_checks.py` and `tests/test_editor.py`.

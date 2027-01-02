@@ -3,8 +3,9 @@
 GET  /ui/models            the versions; of the chosen one the developer's report, and whether the file in MLflow is the one that was submitted
 POST /ui/models/conclude   a validator concludes, with a reason. The conclusion goes to aml-evidence first and then into model_gov, which keeps its address
 
-Who concludes: a member of grp_validator who is not in grp_admin, under the name of their sign-in with Keycloak. Administrators and auditors only read, and grp_validator sees
-nothing else of the console (web/ui.py). Nothing here makes a model active.
+Who concludes: whose role in the console is validator (views.console_role), under the name of their sign-in with Keycloak. Who is also an administrator, an auditor or the MLRO has
+that role and not this one, so they do not conclude. Administrators and auditors read, and a validator sees nothing else of the console (web/ui.py). Nothing here makes a model
+active.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup, escape
 
 from aml_access_console.models import ApprovalError
+from aml_access_console.web.views import console_role
 
-VALIDATOR_GROUP = "grp_validator"
 DECISIONS = ("VALIDATED", "REJECTED")
 LEAST_REASON, MOST_REASON = 20, 2000
 log = logging.getLogger("aml_access_console")
@@ -52,14 +53,13 @@ def readable(report: str) -> Markup:
 
 
 def can_conclude(user: dict) -> bool:
-    groups = set(user.get("groups", []))
-    return VALIDATOR_GROUP in groups and "grp_admin" not in groups and bool(user.get("name"))
+    return console_role(user.get("groups", [])) == "validator" and bool(user.get("name"))
 
 
 def mount_models(app: FastAPI, settings, render, signed_in) -> None:
     def page(request: Request, user: dict, model: str = "", version: int = 0, problem: str = "", status_code: int = 200, reason: str = "") -> Response:
         approval = settings.models
-        versions, chosen, submission, unread = [], None, None, ""
+        versions, chosen, submission, concluded, unread = [], None, None, None, ""
         if approval is None:
             problem = problem or "The approval of models is not configured."
         else:
@@ -70,12 +70,14 @@ def mount_models(app: FastAPI, settings, render, signed_in) -> None:
             chosen = next((v for v in versions if (v["model_id"], v["version"]) == (model, version)), versions[0] if versions and not model else None)
             if chosen and chosen["mlflow_run_id"]:
                 try:
-                    submission = approval.submissions.get(chosen["mlflow_run_id"])
+                    with approval.one_of_few():
+                        concluded = approval.evidence.get(chosen["report_uri"]) if chosen["report_uri"] else None
+                        submission = approval.submissions.get(chosen["mlflow_run_id"])
                 except ApprovalError as error:
                     unread = str(error)
         same_file = submission is not None and hmac.compare_digest(submission.model_sha256, chosen["artifact_sha256"])
         own = chosen is not None and chosen["developer"] == user.get("name")
-        return render(request, "models.html", user, versions=versions, chosen=chosen, submission=submission, report=readable(submission.report) if submission else "", same_file=same_file, unread=unread, own=own, problem=problem, reason=reason,
+        return render(request, "models.html", user, versions=versions, chosen=chosen, submission=submission, report=readable(submission.report) if submission else "", same_file=same_file, concluded=concluded, unread=unread, own=own, problem=problem, reason=reason,
                       can_conclude=can_conclude(user), may_now=can_conclude(user) and same_file and not own and chosen["status"] == "SUBMITTED",
                       least=LEAST_REASON, most=MOST_REASON, status_code=status_code)
 
@@ -104,14 +106,17 @@ def mount_models(app: FastAPI, settings, render, signed_in) -> None:
             chosen = next((v for v in approval.approvals.versions() if (v["model_id"], v["version"]) == (model, version)), None)
             if chosen is None or chosen["status"] != "SUBMITTED":
                 return refuse("This version does not wait for a conclusion (any more).")
-            submission = approval.submissions.get(chosen["mlflow_run_id"])
+            if chosen["developer"] == user["name"]:          # Postgres refuses it too, but then a file with this conclusion would be in the evidence
+                return refuse("You are the developer of this version. Another validator must conclude.")
+            with approval.one_of_few():
+                submission = approval.submissions.get(chosen["mlflow_run_id"])
             if not submission.model_sha256 == chosen["artifact_sha256"] == model_sha:
                 return refuse("The file in MLflow is not the one that was submitted, so nothing was concluded. Tell the developer and the administrators.")
             if submission.report_sha256 != report_sha:
                 return refuse("The report changed after this page was shown: read it again, then conclude.")
             address = approval.evidence.put({
                 "model": model, "version": version, "decision": decision, "reason": reason, "validator": user["name"], "developer": chosen["developer"],
-                "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "artifact_sha256": model_sha, "mlflow_run_id": chosen["mlflow_run_id"], "report_sha256": report_sha})
+                "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "artifact_sha256": model_sha, "mlflow_run_id": chosen["mlflow_run_id"], "report_sha256": report_sha, "report": submission.report})
             approval.approvals.conclude(user["name"], model, version, decision, address)
         except ApprovalError as error:
             return refuse(f"{error}.")

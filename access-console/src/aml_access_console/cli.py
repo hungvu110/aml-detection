@@ -141,7 +141,7 @@ def _model_approval(token_url: str, client_id: str, client_secret: str):
         return answer["access_token"]
 
     writer = audit_export.MinioWriter(os.environ.get("ACCESS_CONSOLE_AUDIT_URL", "http://minio.aml.svc:9000"), os.environ.get("ACCESS_CONSOLE_EVIDENCE_BUCKET", "aml-evidence"),
-                                      os.environ.get("ACCESS_CONSOLE_AUDIT_ACCESS_KEY", "access-console"), os.environ.get("ACCESS_CONSOLE_AUDIT_SECRET_KEY", ""))
+                                      os.environ.get("ACCESS_CONSOLE_AUDIT_ACCESS_KEY", "access-console"), os.environ.get("ACCESS_CONSOLE_AUDIT_SECRET_KEY", ""), answer_within=10)
     return models.ModelApproval(
         models.Approvals(host=os.environ["ACCESS_CONSOLE_MODEL_GOV_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_DATABASE", "aml_ops"),
                          user=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_USER", "model_validator"), password=os.environ.get("ACCESS_CONSOLE_MODEL_GOV_PASSWORD", "")),

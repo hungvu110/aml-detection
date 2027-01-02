@@ -51,7 +51,7 @@ Console quản lý **dữ liệu mà OPA dùng để quyết định quyền tr�
 | # | Yêu cầu |
 |---|---|
 | R1 | Thay đổi có hiệu lực trong OPA chậm nhất 10 giây sau Apply |
-| R2 | Chỉ `grp_admin` được sửa; `grp_auditor` xem được mọi thứ nhưng không sửa gì; `grp_mlro` chỉ xem và ký bản rà soát quyền (phase 4b); người khác không vào được |
+| R2 | Chỉ `grp_admin` được sửa; `grp_auditor` xem được mọi thứ nhưng không sửa gì; `grp_mlro` chỉ xem và ký bản rà soát quyền (phase 4b); `grp_validator` chỉ thấy trang duyệt mô hình và kết luận ở đó (tài liệu 07); người khác không vào được |
 | R3 | User, group và client lấy từ Keycloak; console không bao giờ ghi vào Keycloak |
 | R4 | Mỗi thay đổi ghi lại ai, lúc nào, lý do và diff; phiên bản bất biến; rollback tạo ra phiên bản mới |
 | R5 | Thay đổi được kiểm tra trước Apply: định dạng, câu hỏi mẫu (phần 10) và các guard |
@@ -232,6 +232,7 @@ Tên được đọc bằng **danh tính lookup** của console, tức "lookup u
 | `grp_admin` | Mọi thứ bên dưới, và Apply |
 | `grp_auditor` | Xem mọi trang; không tạo bản nháp, không Apply |
 | `grp_mlro` | Chỉ trang rà soát quyền: xem, tải về, ký (phase 4b). Mọi trang khác trả 403. Thành viên `grp_admin` không ký, kể cả khi cũng ở `grp_mlro`: người thay đổi quyền không tự chứng nhận quyền |
+| `grp_validator` | Chỉ trang duyệt mô hình: xem bản đã nộp, kết luận kèm lý do (tài liệu 07). Ai cũng ở `grp_admin`, `grp_auditor` hoặc `grp_mlro` thì mang vai đó và không kết luận |
 | Người khác | Không gì cả (403 sau khi đăng nhập) |
 
 Guard chạy trên mọi bản nháp. G1–G4 chặn Apply; G2 và G5 cần đánh dấu xác nhận. Đã xây ở phase 3b (`access-console/src/aml_access_console/web/checks.py`); mỗi guard có một kiểm thử âm trong `tests/test_checks.py` và `tests/test_editor.py`.
