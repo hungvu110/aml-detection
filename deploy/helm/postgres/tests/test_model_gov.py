@@ -62,9 +62,10 @@ def state(model, version=1):
 
 
 def until(model, status, version=1):
-    """A version that has come as far as `status`, each step by who may make it."""
+    """A version that has come as far as `status`, each step by who may make it. The first has the hash SHA, the second OTHER."""
+    sha = {1: SHA, 2: OTHER}[version]
     assert act("developer", "analyst1", f"SELECT model_gov.draft('{model}')") == (True, str(version))
-    steps = {"SUBMITTED": ("developer", "analyst1", {"sha": SHA, "run": f"run-{model}-{version}"}), "VALIDATED": ("validator", "validator1", {"report": REPORT}), "ACTIVE": ("mlops", "svc-mlops", {"sha": SHA})}
+    steps = {"SUBMITTED": ("developer", "analyst1", {"sha": sha, "run": f"run-{model}-{version}"}), "VALIDATED": ("validator", "validator1", {"report": REPORT}), "ACTIVE": ("mlops", "svc-mlops", {"sha": sha})}
     for to, (role, who, given) in steps.items():
         if state(model, version)[0] == status:
             return
@@ -150,6 +151,13 @@ def test_a_run_of_mlflow_is_submitted_once_and_kept(model):
     kept = psql(f"SELECT mlflow_run_id FROM model_gov.model_version WHERE model_id = '{model}'").stdout.strip()
     assert kept == f"run-{model}-1" and act("developer", "analyst1", f"SELECT model_gov.draft('{model}')") == (True, "2")
     assert refused(move(model, "developer", "analyst1", "SUBMITTED", 2, sha=OTHER, run=kept), "one_submission_per_run")
+
+
+def test_a_file_has_one_standing_version_and_may_come_again_after_it_was_rejected(model):
+    until(model, "SUBMITTED")
+    assert act("developer", "analyst1", f"SELECT model_gov.draft('{model}')") == (True, "2")
+    assert refused(move(model, "developer", "analyst1", "SUBMITTED", 2, sha=SHA, run="again"), "one_standing_version_per_file")
+    assert move(model, "validator", "validator1", "REJECTED", report=REPORT)[0] and move(model, "developer", "analyst1", "SUBMITTED", 2, sha=SHA, run="again")[0]
 
 
 def test_a_login_acts_only_in_a_role_that_it_took_and_may_take(model):

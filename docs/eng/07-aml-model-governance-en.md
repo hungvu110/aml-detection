@@ -54,7 +54,7 @@ The same pattern as the case lifecycle in document 06 (section 7.3): roles only 
 - **A missing hash is refused.** In the first sample `svc-mlops` could activate a `VALIDATED` version without giving a hash: the comparison with a missing value is NULL, and `IF NOT (NULL)` raises nothing. G1 to G10 had tried a wrong hash, not a missing one. The sample is corrected too (`IS NOT TRUE`).
 - **`model_gov.draft(model_id)`** makes the next version as a `DRAFT`, for `role_developer` only. The roles may only read the table, so without it no version could begin.
 - **Forms are checked:** a hash is 64 hexadecimal digits, a report is not empty, and every step says who makes it.
-- **The MLflow `run_id`** is frozen with the hash (`mlflow_run_id`), and a run is submitted once.
+- **The MLflow `run_id`** is frozen with the hash (`mlflow_run_id`), and a run is submitted once. So is a file, until it is `REJECTED`.
 
 **The logins** are `model_developer` and `model_mlops`, each a member of one role (`deploy/values/postgres/values.yaml`); that of the validator comes with the way to conclude. A login of one side must never be a member of the role of the other: `app.user_id` is what the login says, so the separation of developer and validator rests on the two logins.
 
@@ -69,6 +69,7 @@ CREATE TABLE model_gov.model_version (
     developer       text NOT NULL,
     validator       text,
     artifact_sha256 text,          -- artifact hash, frozen on submission
+    mlflow_run_id   text UNIQUE,   -- where the artifact is, frozen with it
     report_uri      text,          -- validation report (a file in MinIO)
     validated_at    date,
     PRIMARY KEY (model_id, version),
@@ -95,7 +96,7 @@ FROM model_gov.model_version WHERE status = 'ACTIVE';
 GRANT SELECT ON model_gov.v_revalidation_overdue TO role_developer, role_validator, role_mlops, role_auditor;
 
 CREATE OR REPLACE FUNCTION model_gov.transition(p_model text, p_version int, p_to text,
-                                                p_sha text DEFAULT NULL, p_report text DEFAULT NULL)
+                                                p_sha text DEFAULT NULL, p_report text DEFAULT NULL, p_run text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = model_gov, pg_temp
 AS $$
@@ -108,7 +109,8 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'model % v% not found', p_model, p_version; END IF;
 
     IF (
-        (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
+        (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer
+                         AND p_sha IS NOT NULL AND p_run IS NOT NULL) OR
         (r = 'validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED','REJECTED')
                          AND a <> v.developer AND p_report IS NOT NULL) OR
         (r = 'mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
@@ -125,14 +127,15 @@ BEGIN
     UPDATE model_version SET
         status          = p_to,
         artifact_sha256 = CASE WHEN p_to = 'SUBMITTED' THEN p_sha ELSE artifact_sha256 END,
+        mlflow_run_id   = CASE WHEN p_to = 'SUBMITTED' THEN p_run ELSE mlflow_run_id END,
         validator       = CASE WHEN v.status = 'SUBMITTED' THEN a ELSE validator END,
         report_uri      = CASE WHEN v.status = 'SUBMITTED' THEN p_report ELSE report_uri END,
         validated_at    = CASE WHEN v.status = 'SUBMITTED' THEN current_date ELSE validated_at END
      WHERE model_id = p_model AND version = p_version;
 END $$;
 
-REVOKE ALL ON FUNCTION model_gov.transition(text,int,text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION model_gov.transition(text,int,text,text,text)
+REVOKE ALL ON FUNCTION model_gov.transition(text,int,text,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION model_gov.transition(text,int,text,text,text,text)
       TO role_developer, role_validator, role_mlops;
 ```
 
@@ -145,7 +148,7 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 | Keycloak | Add the `validator` group; add the `svc-mlops` machine client |
 | OPA / MinIO | Holdout only for `validator`: OPA filters rows for `analyst`, MinIO blocks prefixes for `svc-mlops` (document 06, section 6.5); the evidence bucket has versioning on |
 | MLflow | Only `svc-mlops` sets the `champion` alias. MLflow has no right for aliases alone: who may register a version may set one. So only `svc-mlops` may edit models, and an `analyst` submits through the DAG (checked on 2 January 2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 3 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; not yet). Monitoring uses the existing DAG |
+| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 2 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; not yet). Monitoring uses the existing DAG |
 | Postgres | The `model_gov` schema from section 4 |
 
 ## 6. Negative tests

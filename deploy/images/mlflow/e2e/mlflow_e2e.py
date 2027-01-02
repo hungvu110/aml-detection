@@ -135,7 +135,11 @@ def container_env(container, given):
     return env
 
 
-def to_the_validator(ops, given):
+def env_hosts(server):
+    return next(e["value"] for e in server["env"] if e["name"] == "MLFLOW_SERVER_ALLOWED_HOSTS")
+
+
+def to_the_validator(client_secret, given):
     """The code of the job and of the DAG, against the real servers."""
     import psycopg2
 
@@ -157,56 +161,38 @@ def to_the_validator(ops, given):
         sh("docker", "exec", "mlf-e2e-postgres", "sh", "-c", 'mkdir -p /tmp/work && printf "%s" "$1" > "/tmp/work/$0"', name, text)
     sh("docker", "exec", "-e", "WORK=/tmp/work", "-e", "PGUSER=postgres", "mlf-e2e-postgres", "sh", "/tmp/provision/provision.sh")
 
-    def connect(login="model_developer"):
-        return psycopg2.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password=given["model-gov-db", login])
+    os.environ.update({"UC_OAUTH_TOKEN_URL": f"http://127.0.0.1:{KC_PORT}/realms/aml/protocol/openid-connect/token", "UC_OAUTH_CLIENT_ID": "svc-mlops", "UC_OAUTH_CLIENT_SECRET": client_secret,
+                       "MLFLOW_URI": f"http://127.0.0.1:{ML_PORT}", "MODEL_GOV_HOST": "127.0.0.1", "PGPORT": str(PG_PORT), "MODEL_GOV_USER": "model_developer",
+                       "MODEL_GOV_PASSWORD": given["model-gov-db", "model_developer"]})
 
-    def asked(login, role, sql):
-        """Whether Postgres did it."""
-        connection = connect(login)
+    def refused(what, login, role, sql, words):
+        """Postgres says no, and for the reason that is meant."""
+        connection = psycopg2.connect(host="127.0.0.1", port=PG_PORT, dbname="aml_ops", user=login, password=given["model-gov-db", login])
+        said = "it was done"
         try:
             with connection, connection.cursor() as cursor:
                 cursor.execute(f"SET ROLE {role}; SET app.user_id = 'somebody'; {sql}")
-            return 200
         except psycopg2.Error as error:
-            print(f"     {str(error).splitlines()[0]}")
-            return 403
-        finally:
-            connection.close()
+            said = str(error).splitlines()[0]
+        connection.close()
+        expect(f"{what}: {said}", 403 if words in said else 500, False)
 
-    # MLflow lets in only the names that it knows; this script comes by a port of its own
-    class Here:
-        def call(self, method, path, body=None):
-            data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
-            line = http.client.HTTPConnection("127.0.0.1", ML_PORT, timeout=60)
-            line.request(method, path, data, {"Host": "mlflow.aml.svc.cluster.local:5000", "Authorization": ops.sign, "Content-Type": "application/json"})
-            answer = line.getresponse()
-            text = answer.read()
-            if answer.status >= 300:
-                raise self.fault(f"{method} {path}: {answer.status} {text.decode(errors='replace')[:200]}")
-            return text
-
-    class Job(Here, mlflow_runs.Mlflow):
-        fault = mlflow_runs.MlflowError
-
-        def call(self, *ask):
-            return json.loads(Here.call(self, *ask) or b"{}")
-
-    class Dag(Here, model_submit.Mlflow):
-        fault = model_submit.SubmitError
-
-    job, dag = Job(""), Dag("", "")
+    job, airflow_run = mlflow_runs.Mlflow(os.environ["MLFLOW_URI"]), "manual__2027-01-03T10:00:00+00:00"
     tree = b"tree\nfeature_names=amount\n"
     sha = hashlib.sha256(tree).hexdigest()
-    run, folder = job.start(job.experiment(model_submit.EXPERIMENT), "manual__2027-01-03T10:00:00+00:00", {"airflow_run_id": "manual__2027-01-03T10:00:00+00:00", "model_sha256": sha})
-    job.say(run, {"rounds": 400}, {"average_precision_learnt_days": 0.5})
-    job.store(folder, "model/model.txt", tree)
-    job.store(folder, "model/manifest.json", json.dumps({"model_sha256": sha, "learnt_from": {"rows": 1, "sha256": "x"}}).encode())
-    job.end(run, True)
+
+    def train(text=tree):
+        run, folder = job.start(job.experiment(model_submit.EXPERIMENT), airflow_run, {"airflow_run_id": airflow_run, "model_sha256": hashlib.sha256(text).hexdigest()})
+        job.say(run, {"rounds": 400}, {"average_precision_learnt_days": 0.5})
+        job.store(folder, "model/model.txt", text)
+        job.store(folder, "model/manifest.json", json.dumps({"model_sha256": hashlib.sha256(text).hexdigest(), "learnt_from": {"rows": 1, "sha256": "x"}}).encode())
+        job.end(run, True)
+        return run, folder
 
     def submit(wants):
-        model_submit.Mlflow, model_submit.token, model_submit.connect = (lambda *a: dag), (lambda: ""), connect
-        os.environ["MLFLOW_URI"] = ""
-        return model_submit.main("manual__2027-01-03T10:00:00+00:00", wants, "analyst1")
+        return model_submit.main(airflow_run, wants, "analyst1", "admin1")
+
+    run, folder = train()
 
     def equal(what, got, wanted):
         expect(f"{what}: {got}", 200 if got == wanted else 500, True)
@@ -216,8 +202,11 @@ def to_the_validator(ops, given):
     equal("submitted", {k: first[k] for k in ("version", "status", "model_sha256")}, {"version": 1, "status": "SUBMITTED", "model_sha256": sha})
     equal("the second time", submit(True), first)
     equal("trained again by a validator", submit(False)["same_as"], [1])
-    tags = dag.api("GET", f"model-versions/get?name=transfer_model&version={first['mlflow_version']}")["model_version"]
-    equal("the version in MLflow says where its approval is", ({t["key"]: t["value"] for t in tags["tags"]}["model_gov_version"], tags["run_id"]), ("1", run))
+    kept = job.call("GET", f"{API}model-versions/get?name=transfer_model&version={first['mlflow_version']}")["model_version"]
+    tags = {t["key"]: t["value"] for t in kept["tags"]}
+    equal("the version in MLflow says where its approval is", (tags["model_gov_version"], tags["triggered_by"], kept["run_id"]), ("1", "admin1", run))
+    _, folder = train()
+    equal("the whole DAG again", submit(True), {"submitted": False, "model_sha256": sha, "same_as": [1]})
     job.store(folder, "model/model.txt", b"another tree\n")
     try:
         submit(True)
@@ -226,10 +215,10 @@ def to_the_validator(ops, given):
         equal("a file that was changed", "refused" if "not the file that was trained" in str(error) else str(error), "refused")
 
     change = "SELECT model_gov.transition('transfer_model', 1, '{}', p_sha => '{}', p_report => 'r')"
-    expect("model_developer validates", asked("model_developer", "role_validator", change.format("VALIDATED", sha)), False)
-    expect("model_developer activates", asked("model_developer", "role_mlops", change.format("ACTIVE", sha)), False)
-    expect("model_mlops validates", asked("model_mlops", "role_validator", change.format("VALIDATED", sha)), False)
-    expect("model_mlops activates what nobody validated", asked("model_mlops", "role_mlops", change.format("ACTIVE", sha)), False)
+    refused("model_developer validates", "model_developer", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
+    refused("model_developer activates", "model_developer", "role_mlops", change.format("ACTIVE", sha), "permission denied to set role")
+    refused("model_mlops validates", "model_mlops", "role_validator", change.format("VALIDATED", sha), "permission denied to set role")
+    refused("model_mlops activates what nobody validated", "model_mlops", "role_mlops", change.format("ACTIVE", sha), "transition SUBMITTED -> ACTIVE not allowed")
 
 
 def main(image):
@@ -307,7 +296,8 @@ def main(image):
         said = give(file)
         expect(f"{what}: {lines}", 200 if all(line in said for line in lines) else 500, True)
     server = pod["containers"][0]
-    start("mlflow", image, *locked, "--memory", server["resources"]["limits"]["memory"].replace("Gi", "g"), "-p", f"127.0.0.1:{ML_PORT}:5000", env={**container_env(server, given), "TRUSTED_PROXIES": "0.0.0.0/0"})          # here the proxy is this script, at an address of docker
+    start("mlflow", image, *locked, "--memory", server["resources"]["limits"]["memory"].replace("Gi", "g"), "-p", f"127.0.0.1:{ML_PORT}:5000", env={**container_env(server, given), "TRUSTED_PROXIES": "0.0.0.0/0", "MLFLOW_SERVER_ALLOWED_HOSTS": f"{env_hosts(server)},127.0.0.1:{ML_PORT}"})
+    # the proxy is this script, at an address of docker, and the code of the jobs comes by the port
     wait("MLflow", lambda: Browser().api("GET", "/health")[0] == 200)
 
     ops = machine("svc-mlops")
@@ -371,7 +361,7 @@ def main(image):
     _, page, _ = analyst.ask("GET", f"https://{ML_HOST}/login")
     expect(f"Keycloak asks for the password again: {analyst.way}", 200 if 'name="password"' in page else 500, True)
 
-    to_the_validator(ops, given)
+    to_the_validator(people["CLIENT_SVC_MLOPS"], given)
 
     outside = Browser()
     outside.sign_in("investigator1", people["PW_INVESTIGATOR1"])

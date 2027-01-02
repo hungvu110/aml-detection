@@ -2,7 +2,7 @@
 
 Two tasks as svc-mlops. The Spark job trains (`processing/src/aml_processing/transfer_release.py`) and stores the file with its report; it reads no label after the last
 day that the model learns from. The second task reads the file back, takes its hash, and with `submit` on makes the version in MLflow and in `model_gov` (Postgres), status
-SUBMITTED. It cannot validate: its login has no right to. With `submit` off, the default, it only says which version has this very file: that is how a validator trains it again.
+SUBMITTED. It cannot validate: its login has no right to. With `submit` off, the default, it only says which version has this very file: that is how it is trained again for a validator. Only an administrator of Airflow can run it, for an analyst or a validator.
 """
 from datetime import datetime, timedelta
 
@@ -32,8 +32,8 @@ def _pod(env: list | None = None) -> dict:
     return {"pod_override": k8s.V1Pod(spec=k8s.V1PodSpec(service_account_name=IDENTITY, containers=[k8s.V1Container(name="base", env=env)]))}
 
 
-def submit(run_id: str, params: dict, **_) -> dict:
-    return model_submit.main(run_id, params["submit"], params["developer"])
+def submit(run_id: str, params: dict, dag_run, **_) -> dict:
+    return model_submit.main(run_id, params["submit"], params["developer"], getattr(dag_run, "triggering_user_name", None) or "unknown")
 
 
 with DAG(
@@ -45,7 +45,7 @@ with DAG(
     max_active_runs=1,
     params={
         "submit": Param(False, type="boolean", description="Off: train and compare the hash only. On: submit it to the validator"),
-        "developer": Param("analyst1", type="string", pattern=r"^[a-z][a-z0-9._-]{1,62}$", description="Who submits it (user name of Keycloak). This person cannot validate it"),
+        "developer": Param(None, type=["null", "string"], pattern=r"^[a-z][a-z0-9._-]{1,62}$", description="With submit on: whose model it is (user name of Keycloak). This person cannot validate it"),
     },
     tags=["uc6", "ml", "ibm", "governance", IDENTITY],
 ):

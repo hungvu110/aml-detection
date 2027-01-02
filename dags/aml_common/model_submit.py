@@ -1,6 +1,7 @@
 """Takes the model that a training run put into MLflow, makes a version of it, and submits that version for the approval of document 07 (DAG model_train_submit).
 
-What is submitted is the hash of the file as MLflow gives it back now, not what the training said. Running it again changes nothing: a run of MLflow is submitted once.
+What is submitted is the hash of the file as MLflow gives it back now, not what the training said. A file is submitted once, whoever trains it again: two versions of one file could
+be judged differently. Only after a REJECTED may the same file come again.
 """
 import hashlib
 import json
@@ -85,28 +86,23 @@ def version_of(mlflow: Mlflow, run: dict, sha: str) -> str:
     return made["model_version"]["version"]
 
 
-def submit(connection, developer: str, run_id: str, sha: str) -> tuple[int, str, bool]:
-    """(version in model_gov, its status, whether it is new). One transaction: a draft without its submission would stay behind."""
+def versions_of_file(connection, sha: str) -> list[tuple[int, str, str]]:
+    """[(version, status, run of MLflow)] of the versions that have this very file."""
+    with connection, connection.cursor() as cursor:
+        cursor.execute("SET LOCAL ROLE role_developer")
+        cursor.execute("SELECT version, status, mlflow_run_id FROM model_gov.model_version WHERE model_id = %s AND artifact_sha256 = %s ORDER BY version", (MODEL, sha))
+        return cursor.fetchall()
+
+
+def submit(connection, developer: str, run_id: str, sha: str) -> int:
+    """The version in model_gov. One transaction: a draft without its submission would stay behind. The database refuses a second version of one file or one run."""
     with connection, connection.cursor() as cursor:
         cursor.execute("SET LOCAL ROLE role_developer")
         cursor.execute("SELECT set_config('app.user_id', %s, true)", (developer,))
-        cursor.execute("SELECT version, status, artifact_sha256 FROM model_gov.model_version WHERE mlflow_run_id = %s", (run_id,))
-        if row := cursor.fetchone():
-            if row[2] != sha:
-                raise SubmitError(f"version {row[0]} was submitted from this run with another hash: its file was changed")
-            return row[0], row[1], False
         cursor.execute("SELECT model_gov.draft(%s)", (MODEL,))
         version = cursor.fetchone()[0]
         cursor.execute("SELECT model_gov.transition(p_model => %s, p_version => %s, p_to => 'SUBMITTED', p_sha => %s, p_run => %s)", (MODEL, version, sha, run_id))
-        return version, "SUBMITTED", True
-
-
-def same_as(connection, sha: str) -> list[tuple[int, str]]:
-    """The versions that have this very file: what a validator sees who trained it again."""
-    with connection, connection.cursor() as cursor:
-        cursor.execute("SET LOCAL ROLE role_developer")
-        cursor.execute("SELECT version, status FROM model_gov.model_version WHERE model_id = %s AND artifact_sha256 = %s ORDER BY version", (MODEL, sha))
-        return cursor.fetchall()
+        return version
 
 
 def connect():
@@ -115,21 +111,31 @@ def connect():
     return psycopg2.connect(host=os.environ["MODEL_GOV_HOST"], dbname="aml_ops", user=os.environ["MODEL_GOV_USER"], password=os.environ["MODEL_GOV_PASSWORD"], connect_timeout=20)
 
 
-def main(airflow_run_id: str, wants_submit: bool, developer: str) -> dict:
+def main(airflow_run_id: str, wants_submit: bool, developer: str | None, triggered_by: str = "unknown") -> dict:
+    if wants_submit and not developer:
+        raise SubmitError("say whose model it is (`developer`): the approval keeps the name, and this person cannot validate it")
     mlflow = Mlflow(os.environ["MLFLOW_URI"], token())
     run = trained(mlflow, airflow_run_id)
     sha, manifest = checked_hash(mlflow, run)
     log.info("trained: run %s of MLflow, model %s, from %s rows with the hash %s", run["info"]["run_id"], sha, manifest["learnt_from"]["rows"], manifest["learnt_from"]["sha256"])
     connection = connect()
     try:
+        same = versions_of_file(connection, sha)
         if not wants_submit:
-            same = same_as(connection, sha)
-            log.info("not submitted, as asked. The same file as: %s", ", ".join(f"version {v} ({s})" for v, s in same) or "no version")
-            return {"submitted": False, "model_sha256": sha, "same_as": [v for v, _ in same]}
-        in_mlflow = version_of(mlflow, run, sha)
-        version, status, is_new = submit(connection, developer, run["info"]["run_id"], sha)
+            log.info("not submitted, as asked. The same file as: %s", ", ".join(f"version {v} ({s})" for v, s, _ in same) or "no version")
+            return {"submitted": False, "model_sha256": sha, "same_as": [v for v, *_ in same]}
+        standing = [one for one in same if one[1] != "REJECTED"]
+        if standing:
+            version, status, first_run = standing[-1]
+            if first_run != run["info"]["run_id"]:
+                log.info("this very file is version %s already (%s), from run %s: nothing to submit", version, status, first_run)
+                return {"submitted": False, "model_sha256": sha, "same_as": [v for v, *_ in same]}
+        in_mlflow = version_of(mlflow, run, sha)          # also when the last try ended between the two: it makes what is missing
+        if not standing:
+            version, status = submit(connection, developer, run["info"]["run_id"], sha), "SUBMITTED"
     finally:
         connection.close()
-    mlflow.api("POST", "model-versions/set-tag", {"name": MODEL, "version": in_mlflow, "key": "model_gov_version", "value": str(version)})
-    log.info("%s: version %s of %s (%s in MLflow), status %s, by %s", "submitted" if is_new else "submitted before", version, MODEL, in_mlflow, status, developer)
+    for key, value in (("model_gov_version", str(version)), ("triggered_by", triggered_by)):
+        mlflow.api("POST", "model-versions/set-tag", {"name": MODEL, "version": in_mlflow, "key": key, "value": value})
+    log.info("version %s of %s (%s in MLflow), status %s, of %s, started by %s", version, MODEL, in_mlflow, status, developer, triggered_by)
     return {"submitted": True, "version": version, "status": status, "mlflow_version": in_mlflow, "model_sha256": sha}

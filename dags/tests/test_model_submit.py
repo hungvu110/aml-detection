@@ -65,14 +65,35 @@ class VersionTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
+    def main(self, wants, same, mlflow=None, developer="analyst1"):
+        self.mlflow, self.submitted = mlflow or Mlflow(), mock.MagicMock(return_value=2)
+        with mock.patch.dict("os.environ", {"MLFLOW_URI": "http://m"}), mock.patch.object(S, "Mlflow", return_value=self.mlflow), mock.patch.object(S, "token", return_value="t"), \
+                mock.patch.object(S, "connect"), mock.patch.object(S, "versions_of_file", return_value=same), mock.patch.object(S, "submit", self.submitted):
+            return S.main("manual__1", wants, developer, "admin1")
+
     def test_with_submit_off_nothing_is_made_anywhere(self):
-        mlflow, connection = Mlflow(), mock.MagicMock()
-        with mock.patch.dict("os.environ", {"MLFLOW_URI": "http://m"}), mock.patch.object(S, "Mlflow", return_value=mlflow), mock.patch.object(S, "token", return_value="t"), \
-                mock.patch.object(S, "connect", return_value=connection), mock.patch.object(S, "same_as", return_value=[(1, "VALIDATED")]), mock.patch.object(S, "submit") as submit:
-            self.assertEqual(S.main("manual__1", False, "analyst1"), {"submitted": False, "model_sha256": SHA, "same_as": [1]})
-        submit.assert_not_called()
-        self.assertEqual(mlflow.asked, ["experiments/get-by-name", "runs/search"])
-        connection.close.assert_called_once()
+        self.assertEqual(self.main(False, [(1, "VALIDATED", "r1")]), {"submitted": False, "model_sha256": SHA, "same_as": [1]})
+        self.submitted.assert_not_called()
+        self.assertEqual(self.mlflow.asked, ["experiments/get-by-name", "runs/search"])
+
+    def test_a_file_that_has_a_version_from_another_run_is_not_submitted_again(self):
+        self.assertEqual(self.main(True, [(1, "SUBMITTED", "r1")])["submitted"], False)
+        self.submitted.assert_not_called()
+        self.assertNotIn("model-versions/create", self.mlflow.asked)
+
+    def test_after_it_was_rejected_it_may_come_again(self):
+        done = self.main(True, [(1, "REJECTED", "r1")])
+        self.assertEqual((done["version"], done["mlflow_version"]), (2, "3"))
+        self.submitted.assert_called_once()
+
+    def test_a_try_that_ended_after_the_submission_only_finishes_the_rest(self):
+        done = self.main(True, [(1, "SUBMITTED", "r2")], Mlflow(versions=[{"version": "1"}]))
+        self.assertEqual((done["submitted"], done["version"], self.mlflow.asked[-1]), (True, 1, "model-versions/set-tag"))
+        self.submitted.assert_not_called()
+
+    def test_who_submits_says_whose_model_it_is(self):
+        with self.assertRaisesRegex(S.SubmitError, "whose model"):
+            self.main(True, [], developer=None)
 
 
 if __name__ == "__main__":
