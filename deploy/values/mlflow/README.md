@@ -11,12 +11,12 @@ there means nothing.
 
 ## Who may do what
 
-The list is `rights` in `deploy/helm/mlflow/values.yaml`, and a change is a pull request. At every start the rights become exactly those of the list. Nobody is an administrator
-of MLflow, so nobody can change them in its pages.
+The list is `rights` in `deploy/helm/mlflow/values.yaml`, and a change is a pull request, which starts the pod again. At every start the groups and machines get what the list
+says and nothing else, and what somebody got on a model because they made it is taken back. Nobody is an administrator of MLflow, so nobody can change the list in its pages.
 
 | Who | Experiments | Models |
 |---|---|---|
-| `grp_analyst` | start runs | read |
+| `grp_analyst` | make their own, start runs; those of `svc-mlops` (`svc-mlops/...`) only read | read |
 | `grp_validator`, `grp_mlro`, `grp_auditor` | read | read |
 | `svc-mlops` | start runs | register versions, set aliases |
 | `grp_investigator`, `grp_admin` | cannot sign in | |
@@ -24,7 +24,16 @@ of MLflow, so nobody can change them in its pages.
 MLflow has one right, `EDIT`, for registering a version and for setting an alias. An analyst with `EDIT` on models could make any version the `champion`, so only `svc-mlops`
 has it: an analyst submits a model through the DAG.
 
-An analyst can still write files into a run, also into one of `svc-mlops`. So a job that loads a model compares the file with the hash in `model_gov`, and takes nothing else.
+The files of the registered versions are in the experiments of `svc-mlops`, so no person can replace them. A job that loads a model still compares the file with the hash in
+`model_gov`, and takes nothing else.
+
+**When a person leaves:** take them out in Keycloak, and start the pod again. Their page ends with the session of Keycloak, but whoever signed in may have asked MLflow for an
+access token, which lives up to a year. The start takes back every access token of everybody; who still needs one asks again.
+
+**Sign out** ends the session of Keycloak too, except before the first sign-in after a start of the pod: until then the plugin does not know the address, and only MLflow forgets
+the person.
+
+**If the client `svc-mlops` is made again in Keycloak,** MLflow refuses it: its account belongs to the first one. The account must then be removed from the database `mlflow_auth`.
 
 ## A job signs in
 

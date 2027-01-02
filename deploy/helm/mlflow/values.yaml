@@ -9,10 +9,14 @@ image:
 # Who may do what (document 06, section 4). Made exactly so at every start by apply_rights.py. Nobody is an administrator.
 #   READ   see it and load a model
 #   EDIT   on experiments: start runs. On models: register a version AND set an alias, because MLflow does not tell these two apart
-# So only svc-mlops has EDIT on models. An analyst who had it could make any version the `champion` (test G12 of document 07).
+# So only svc-mlops has EDIT on models. An analyst who had it could make any version the `champion` (test G12 of document 07). Nor does an analyst edit the experiments of
+# svc-mlops, whose names begin with svc-mlops/: the files of the registered versions are there, and who may edit an experiment may replace them.
 rights:
   groups:                   # of the realm aml; who is in none of them cannot sign in
-    grp_analyst: { experiments: EDIT, models: READ }
+    grp_analyst:
+      # a list, and the first name that fits counts. Not a map: Helm sorts the keys of a map, and EDIT on everything would come first
+      experiments: [{ name: "^svc-mlops/", level: READ }, { name: ".*", level: EDIT }]
+      models: READ
     grp_validator: { experiments: READ, models: READ }
     grp_mlro: { experiments: READ, models: READ }
     grp_auditor: { experiments: READ, models: READ }
@@ -39,6 +43,9 @@ minio:
   bucket: aml-mlflow
   secretName: minio-users
   secretKey: mlflow-server  # also the MinIO user and the ServiceAccount: the admission policy minio-secrets refuses any other pair
+
+# Traefik, whose word about https is taken: the addresses of the pods (Docker Desktop). Without it MLflow thinks that it is on http, and the sign-out fails.
+trustedProxies: 10.1.0.0/16
 
 # With its job workers, which serve features of MLflow for language models, it took 2.7 GB; they are off and it takes about 0.5 GB (measured on 2 January 2027).
 resources:

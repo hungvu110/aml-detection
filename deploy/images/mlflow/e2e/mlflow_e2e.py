@@ -2,13 +2,15 @@
 chart renders, under the names of the cluster.
 
   1. the chart's provisioner makes the client `mlflow` and puts its audience into the tokens of svc-mlops
-  2. apply_rights.py makes the rights, and the second time nothing
+  2. apply_rights.py makes the rights, and the second time nothing; who leaves the file loses them
   3. svc-mlops, with its own token: an experiment, a run, a file in MinIO through MLflow, a model version, and the alias `champion`
   4. analyst1, validator1, auditor1 sign in through Keycloak's form: each may do what document 06 says and no more; G12 of document 07: none of them moves `champion`
-  5. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
+  5. after a new start nobody has an access token or a right of their own; signing out ends the session at Keycloak too
+  6. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
 Needs docker and helm. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
 """
+import base64
 import html
 import http.client
 import importlib.util
@@ -22,6 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -71,17 +74,20 @@ class Browser:
     """Follows redirects between the two public names, which are ports of this machine here, and keeps the cookies."""
     PORTS = {KC_HOST: KC_PORT, ML_HOST: ML_PORT}
 
-    def __init__(self, token=None):
-        self.cookies, self.token = {KC_HOST: {}, ML_HOST: {}}, token
+    def __init__(self, token=None, basic=None):
+        self.cookies = {KC_HOST: {}, ML_HOST: {}}
+        self.sign = f"Bearer {token}" if token else "Basic " + base64.b64encode(basic.encode()).decode() if basic else None
 
     def ask(self, method, url, body=None, form=None, follow=True):
+        self.way = []
         for _ in range(12):
+            self.way.append(url.split("?")[0].removeprefix("https://"))
             at = urllib.parse.urlsplit(url)
             headers = {"Host": at.netloc, "X-Forwarded-Proto": "https", "Accept": "*/*"}
             if self.cookies[at.netloc]:
                 headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies[at.netloc].items())
-            if self.token:
-                headers["Authorization"] = f"Bearer {self.token}"
+            if self.sign:
+                headers["Authorization"] = self.sign
             data = None
             if form is not None:
                 data, headers["Content-Type"] = urllib.parse.urlencode(form), "application/x-www-form-urlencoded"
@@ -129,6 +135,7 @@ def main(image):
     docs = [d for d in yaml.safe_load_all(sh("helm", "template", "mlflow", str(HELM / "mlflow"), "-n", "aml", "-f", str(REPO / "deploy/values/mlflow/values.yaml"))) if d]
     pod = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
     rights = next(d for d in docs if d["kind"] == "ConfigMap")["data"]["rights.json"]
+    rights = json.loads(rights)
     given = {("mlflow-db", "mlflow"): secrets.token_hex(12), ("mlflow-db", "mlflow_auth"): secrets.token_hex(12), ("mlflow-oidc", "client-secret"): secrets.token_hex(16),
              ("mlflow-session", "secret-key"): secrets.token_hex(16), ("minio-users", "mlflow-server"): secrets.token_hex(12)}
     sh("docker", "network", "create", NET)
@@ -185,17 +192,25 @@ def main(image):
 
     locked = ("--read-only", "--tmpfs", "/tmp:uid=10001,gid=10001", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
     init = pod["initContainers"][0]
-    for turn, line in enumerate(("machine service-account-svc-mlops made", "nothing to change"), 1):
+
+    def give(rights):
         # the file of the ConfigMap comes through standard input: a folder of this machine cannot be mounted everywhere
-        said = sh("docker", "run", "--rm", "-i", "-e", "RIGHTS=/dev/stdin", "--name", "mlf-e2e-rights", "--network", NET, *locked, "--memory", init["resources"]["limits"]["memory"].replace("Mi", "m"),
-                  *[p for k, v in container_env(init, given).items() for p in ("-e", f"{k}={v}")], image, *init["command"], given=rights)
-        expect(f"the rights, time {turn}: {line}", 200 if line in said else 500, True)
+        return sh("docker", "run", "--rm", "-i", "-e", "RIGHTS=/dev/stdin", "--name", "mlf-e2e-rights", "--network", NET, *locked, "--memory", init["resources"]["limits"]["memory"].replace("Mi", "m"),
+                  *[p for k, v in container_env(init, given).items() for p in ("-e", f"{k}={v}")], image, *init["command"], given=json.dumps(rights))
+
+    less = {"groups": {**rights["groups"], "grp_validator": {"experiments": "MANAGE", "models": "MANAGE"}}, "machines": {}}
+    del less["groups"]["grp_auditor"]
+    for what, file, lines in (("the rights are made", rights, ["machine service-account-svc-mlops made"]), ("the second time nothing", rights, ["nothing to change"]),
+                              ("another file", less, ["grp_auditor: models nothing", "grp_validator: models MANAGE", "service-account-svc-mlops: models nothing"]),
+                              ("and back", rights, ["grp_auditor: models READ", "grp_validator: models READ", "service-account-svc-mlops: models EDIT"])):
+        said = give(file)
+        expect(f"{what}: {lines}", 200 if all(line in said for line in lines) else 500, True)
     server = pod["containers"][0]
-    start("mlflow", image, *locked, "--memory", server["resources"]["limits"]["memory"].replace("Gi", "g"), "-p", f"127.0.0.1:{ML_PORT}:5000", env=container_env(server, given))
+    start("mlflow", image, *locked, "--memory", server["resources"]["limits"]["memory"].replace("Gi", "g"), "-p", f"127.0.0.1:{ML_PORT}:5000", env={**container_env(server, given), "TRUSTED_PROXIES": "0.0.0.0/0"})          # here the proxy is this script, at an address of docker
     wait("MLflow", lambda: Browser().api("GET", "/health")[0] == 200)
 
     ops = machine("svc-mlops")
-    code, made = ops.api("POST", API + "experiments/create", {"name": "transfer_model"})
+    code, made = ops.api("POST", API + "experiments/create", {"name": "svc-mlops/transfer_model"})
     expect("svc-mlops makes an experiment", code, True)
     experiment = made["experiment_id"]
     code, made = ops.api("POST", API + "runs/create", {"experiment_id": experiment, "start_time": 1})
@@ -211,19 +226,49 @@ def main(image):
     expect("svc-mlops registers version 1", ops.api("POST", API + "model-versions/create", version)[0], True)
     expect("svc-mlops sets champion", ops.api("POST", API + "registered-models/alias", alias)[0], True)
 
+    signed_in = {}
     for user, may_run in (("analyst1", True), ("validator1", False), ("auditor1", False)):
-        person = Browser()
+        person = signed_in[user] = Browser()
         person.sign_in(user, people[f"PW_{user.upper()}"])
         code, me = person.api("GET", API + "users/current")
         expect(f"{user} signed in, not as an administrator", 200 if code == 200 and me["username"] == user and not me["is_admin"] else 500, True)
         expect(f"{user} sees the model", person.api("GET", API + "registered-models/get?name=transfer_model")[0], True)
         expect(f"{user} loads the file", person.api("GET", file)[0], True)
-        expect(f"{user} starts a run", person.api("POST", API + "runs/create", {"experiment_id": experiment, "start_time": 1})[0], may_run)
+        expect(f"{user} makes an experiment", person.api("POST", API + "experiments/create", {"name": f"trial of {user}"})[0], may_run)
+        expect(f"{user} makes one under the name of svc-mlops", person.api("POST", API + "experiments/create", {"name": f"svc-mlops/{user}"})[0], False)
+        expect(f"{user} starts a run of svc-mlops", person.api("POST", API + "runs/create", {"experiment_id": experiment, "start_time": 1})[0], False)
+        expect(f"{user} replaces the file of the champion", person.api("PUT", file, b"another tree\n")[0], False)
         expect(f"{user} moves champion (G12)", person.api("POST", API + "registered-models/alias", alias)[0], False)
         expect(f"{user} takes champion away", person.api("DELETE", API + "registered-models/alias", {"name": "transfer_model", "alias": "champion"})[0], False)
         expect(f"{user} registers a version", person.api("POST", API + "model-versions/create", version)[0], False)
         expect(f"{user} makes a model of their own", person.api("POST", API + "registered-models/create", {"name": f"of_{user}"})[0], False)
         expect(f"{user} gives themselves a right", person.api("POST", f"{API}permissions/users/{user}/registered-models/transfer_model", {"permission": "MANAGE"})[0], False)
+
+    code, answer = signed_in["auditor1"].api("POST", "/api/3.0/mlflow/gateway/secrets/create", {"secret_name": "s", "secret_value": {"api_key": "x"}, "provider": "openai"})
+    expect(f"auditor1 stores a key in the AI gateway, which is off ({code})", 403 if code >= 400 else code, False)
+
+    analyst = signed_in["analyst1"]
+    code, made = analyst.api("POST", API + "users/current/tokens", {"name": "laptop", "expiration": (datetime.now(timezone.utc) + timedelta(days=300)).isoformat()})
+    token = made.get("token") if isinstance(made, dict) else None
+    expect("analyst1 gets an access token", code if token else 500, True)
+    by_token = Browser(basic=f"analyst1:{token}")
+    expect("and uses it", by_token.api("GET", API + "registered-models/get?name=transfer_model")[0], True)
+    said = give(rights)
+    expect("a new start takes it back, and the right of svc-mlops on the model that it made", 200 if "analyst1: 1 access tokens taken back" in said and "on the model transfer_model" in said else 500, True)
+    sh("docker", "restart", "mlf-e2e-mlflow")
+    wait("MLflow", lambda: Browser().api("GET", "/health")[0] == 200)
+    expect("the token is refused", by_token.api("GET", API + "registered-models/get?name=transfer_model")[0], False)
+    expect("svc-mlops still sets champion", ops.api("POST", API + "registered-models/alias", alias)[0], True)
+    expect("svc-mlops gives somebody a right", ops.api("POST", f"{API}permissions/users/analyst1/registered-models/transfer_model", {"permission": "MANAGE"})[0], False)
+
+    # a new sign-in first: after a start the plugin learns where Keycloak signs out only from the first one
+    analyst = Browser()
+    analyst.sign_in("analyst1", people["PW_ANALYST1"])
+    _, page, url = analyst.ask("GET", f"https://{ML_HOST}/logout")
+    expect(f"analyst1 signs out and comes back to MLflow ({url.split('?')[0]})", 200 if url.startswith(f"https://{ML_HOST}/") and "Invalid redirect" not in page else 500, True)
+    expect(f"by way of Keycloak: {analyst.way}", 200 if any("/logout" in step and step.startswith(KC_HOST) for step in analyst.way) else 500, True)
+    _, page, _ = analyst.ask("GET", f"https://{ML_HOST}/login")
+    expect(f"Keycloak asks for the password again: {analyst.way}", 200 if 'name="password"' in page else 500, True)
 
     outside = Browser()
     outside.sign_in("investigator1", people["PW_INVESTIGATOR1"])

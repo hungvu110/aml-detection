@@ -120,7 +120,7 @@ Ký hiệu: **R** đọc, **W** ghi, **RW** cả hai, **P** chỉ đề xuất (
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `investigator` | — | — | — | — | — | — | — | — | — | R case được giao và case chờ soát của nhóm; ghi qua hàm `transition` | — |
 | `mlro` | — | — | — | — | — | R | R | — | A | R mọi case, A STR | R |
-| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (trừ holdout) | P | — | EDIT experiment, R mô hình |
+| `analyst` | — | R (dev) | — | RW (dev) | RW (dev) | R | R | R (trừ holdout) | P | — | EDIT experiment của mình, R mô hình |
 | `validator` | — | — | — | R | — | — | R | R (gồm holdout) | R | W (`model_gov` qua `transition`) | READ |
 | `admin` | — | — | — | — | — | — | — | — | sửa qua pull request | — | — |
 | `auditor` | — | — | — | — | R | R | R | — | R | R | R |
@@ -138,8 +138,8 @@ Ghi chú:
 | `svc-pipeline` | R | RW | W | W | RW | — | — | — | W | R | — | — |
 | `svc-detect` | — | — | R (trừ `account_ext`) | **—** | RW | W | — | — | **— (che)** | R | — | — |
 | `svc-screen` | — | — | R | R | — | W (`screening_hit`) | — | — | — | R | — | — |
-| `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion) |
-| `svc-eval` | — | — | — | — | R | R | R | W | R | R | qua API | READ |
+| `svc-case` | — | — | R (transaction) | — | — | R | W | — | — | R | W | READ (champion; chưa có) |
+| `svc-eval` | — | — | — | — | R | R | R | W | R | R | qua API | READ (chưa có) |
 | `svc-mlops` | — | — | — | — | R | — | — | W (`model_monitoring`) | R (trừ holdout) | R | W (`model_gov` qua `transition`) | EDIT + alias |
 | `svc-metadata` | — | — | — | — | — | — | — | — | — | — | — | — |
 | `svc-history` | — | — | — | — | — | — | — | — | — | — | — | — |

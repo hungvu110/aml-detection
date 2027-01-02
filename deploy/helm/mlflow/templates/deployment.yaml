@@ -73,6 +73,7 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.minio.secretName }}, key: {{ .Values.minio.secretKey }} } }
             - { name: AWS_DEFAULT_REGION, value: us-east-1 }
             - { name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false" }
+            - { name: MLFLOW_ENABLE_AI_GATEWAY, value: "false" }              # anybody who signs in could store keys there and let this pod call addresses of their choice
             - { name: MLFLOW_SERVER_ALLOWED_HOSTS, value: "{{ .Values.ingress.host }},mlflow.{{ .Release.Namespace }}.svc.cluster.local:5000" }
             - { name: MLFLOW_SERVER_CORS_ALLOWED_ORIGINS, value: "https://{{ .Values.ingress.host }}" }
             # sign-in
@@ -83,6 +84,8 @@ spec:
             - name: OIDC_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.keycloak.secretName }}, key: {{ .Values.keycloak.secretKey }} } }
             - { name: OIDC_REDIRECT_URI, value: "https://{{ .Values.ingress.host }}/callback" }
+            - { name: TRUSTED_PROXIES, value: {{ .Values.trustedProxies | quote }} }
+            - { name: SESSION_COOKIE_SECURE, value: "true" }
             - { name: OIDC_PROVIDER_DISPLAY_NAME, value: Keycloak }
             - { name: OIDC_USERNAME_FIELD, value: preferred_username }
             - { name: OIDC_GROUP_NAME, value: {{ keys .Values.rights.groups | sortAlpha | join "," | quote }} }

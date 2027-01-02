@@ -1,35 +1,51 @@
 """Who may do what in MLflow, from the file that Git holds (values `rights` of deploy/helm/mlflow), before the server starts.
 
-It writes with the plugin's own store into the plugin's own database, so that nobody has to be an administrator of MLflow, neither a person nor a machine. The rights of
-the groups and machines in the file become exactly those of the file; what somebody has because they made a thing themselves stays.
+It writes with the plugin's own store into the plugin's own database, so that nobody has to be an administrator of MLflow, neither a person nor a machine. After it:
+  - each group and machine has the patterns of the file and no others; who left the file has none
+  - nobody has a right of their own on a model, as the one that its maker gets: on models the file alone counts
+  - nobody has an access token. MLflow gives one to whoever asks, for a year, and it would outlive the day on which Keycloak no longer knows the person
 
-RIGHTS (default /etc/mlflow/rights.json): {"groups": {"grp_analyst": {"experiments": "EDIT", "models": "READ"}}, "machines": {"service-account-svc-mlops": {...}}}
+RIGHTS (default /etc/mlflow/rights.json): {"groups": {"grp_analyst": {"experiments": [{"name": "^svc-mlops/", "level": "READ"}, {"name": ".*", "level": "EDIT"}],
+"models": "READ"}}, "machines": {...}}. A level alone is for everything; of a list of patterns the first that fits the name counts.
 OIDC_USERS_DB_URI: the database of the plugin. Uses calls that the plugin does not promise to keep: its version is pinned, and the end-to-end check runs this file.
 """
 import json
 import os
+import re
 import sys
 
 LEVELS = ("READ", "USE", "EDIT", "MANAGE", "NO_PERMISSIONS")
 KINDS = {"experiments": "experiment", "models": "registered_model"}
-ALL = ".*"
+
+
+def patterns(given: str | list[dict[str, str]]) -> list[tuple[int, str, str]]:
+    """[(priority, pattern, level)]; the lowest priority is tried first."""
+    return [(n, one["name"], one["level"]) for n, one in enumerate([{"name": ".*", "level": given}] if isinstance(given, str) else given, 1)]
 
 
 def check(rights: dict) -> None:
     for holder, given in {**rights["groups"], **rights["machines"]}.items():
-        if set(given) != set(KINDS) or not set(given.values()) <= set(LEVELS):
-            raise SystemExit(f"the rights of {holder} must name {' and '.join(KINDS)} with one of {', '.join(LEVELS)}: {given}")
+        if set(given) != set(KINDS):
+            raise SystemExit(f"the rights of {holder} must name {' and '.join(KINDS)}: {given}")
+        for _, regex, level in [one for kind in KINDS for one in patterns(given[kind])]:
+            re.compile(regex)
+            if level not in LEVELS:
+                raise SystemExit(f"{holder}: {level} is not one of {', '.join(LEVELS)}")
 
 
-def exactly(have: list, level: str, create, delete) -> bool:
-    """One pattern for everything, at this level, and no other. Returns whether something changed."""
-    keep = [p for p in have if (p.regex, p.permission) == (ALL, level)][:1]
-    for pattern in have:
-        if pattern not in keep:
-            delete(pattern.id)
-    if not keep:
-        create()
-    return not keep or len(have) > 1
+def exactly(have: list, wanted: list[tuple[int, str, str]], create, delete) -> bool:
+    """Whether something changed. What is right already is not touched."""
+    left = list(wanted)
+    changed = False
+    for one in have:
+        if (one.priority, one.regex, one.permission) in left:
+            left.remove((one.priority, one.regex, one.permission))
+        else:
+            delete(one.id)
+            changed = True
+    for priority, regex, level in left:
+        create(regex=regex, priority=priority, permission=level)
+    return changed or bool(left)
 
 
 def apply(store, rights: dict) -> list[str]:
@@ -40,29 +56,20 @@ def apply(store, rights: dict) -> list[str]:
         # signs in only with a token of Keycloak; the first one binds the account to its subject
         store.create_user(username=name, display_name=name, is_service_account=True, service_account_source="default")
         changed.append(f"machine {name} made")
-    # who left the file loses what it gave; a group keeps its members
-    groups = {**dict.fromkeys(sorted(store.get_groups())), **rights["groups"]}
-    machines = {**dict.fromkeys(sorted(store.list_usernames(is_service_account=True))), **rights["machines"]}
-    for group, given in groups.items():
+    holders = [("group_name", "group_", name, rights["groups"].get(name)) for name in sorted(store.get_groups())]
+    holders += [("username", "", name, rights["machines"].get(name)) for name in sorted(accounts | set(rights["machines"]))]
+    for key, prefix, name, given in holders:
         for kind, word in KINDS.items():
-            have = getattr(store, f"list_group_{word}_regex_permissions")(group)
-            delete = lambda i, word=word, group=group: getattr(store, f"delete_group_{word}_regex_permission")(group_name=group, id=i)
-            if given is None:
-                [delete(p.id) for p in have]
-                if have:
-                    changed.append(f"{group}: {kind} nothing")
-            elif exactly(have, given[kind], lambda: getattr(store, f"create_group_{word}_regex_permission")(group_name=group, regex=ALL, priority=1, permission=given[kind]), delete):
-                changed.append(f"{group}: {kind} {given[kind]}")
-    for name, given in machines.items():
-        for kind, word in KINDS.items():
-            have = getattr(store, f"list_{word}_regex_permissions")(name)
-            delete = lambda i, word=word, name=name: getattr(store, f"delete_{word}_regex_permission")(username=name, id=i)
-            if given is None:
-                [delete(p.id) for p in have]
-                if have:
-                    changed.append(f"{name}: {kind} nothing")
-            elif exactly(have, given[kind], lambda: getattr(store, f"create_{word}_regex_permission")(username=name, regex=ALL, priority=1, permission=given[kind]), delete):
-                changed.append(f"{name}: {kind} {given[kind]}")
+            def call(what, name=name, key=key, prefix=prefix, word=word, **more):
+                return getattr(store, f"{what}_{prefix}{word}_regex_permission{'s' if what == 'list' else ''}")(**{key: name}, **more)
+            if exactly(call("list"), patterns(given[kind]) if given else [], lambda **one: call("create", **one), lambda i: call("delete", id=i)):
+                changed.append(f"{name}: {kind} {given[kind] if given else 'nothing'}")
+    for name in sorted(accounts):
+        for own in store.list_registered_model_permissions(name):
+            store.delete_registered_model_permission(own.name, name)
+            changed.append(f"{name}: no right of their own on the model {own.name}")
+        if n := store.delete_user_tokens(name):
+            changed.append(f"{name}: {n} access tokens taken back")
     return changed
 
 
