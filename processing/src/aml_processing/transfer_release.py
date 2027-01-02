@@ -11,6 +11,7 @@ registers a version or asks for an approval: the DAG model_train_submit does, af
 """
 import hashlib
 import json
+import platform
 import time
 
 import numpy as np
@@ -31,6 +32,14 @@ def rows_sha256(rows, features: list[str]) -> str:
     rows = rows.sort_values("txn_id")
     parts = (M.matrix(rows, features).tobytes(), rows["is_sar"].to_numpy(dtype=np.int8).tobytes(), rows["weight"].to_numpy(dtype=np.int32).tobytes(), "\n".join(rows["txn_id"]).encode())
     return sha256(b"".join(hashlib.sha256(part).digest() for part in parts))
+
+
+def made_with(spark) -> dict[str, str]:
+    import lightgbm
+    import pandas
+
+    return {"python": platform.python_version(), "lightgbm": lightgbm.__version__, "numpy": np.__version__, "pandas": pandas.__version__,
+            "image": spark.conf.get("spark.kubernetes.container.image", "not in the cluster")}
 
 
 def faults(features: list[str], rows: int, laundering: int, precision: float, chance: float) -> list[str]:
@@ -64,27 +73,31 @@ On {setup.holdout.first} to {setup.holdout.last}, looked at once, on {final.look
 | Laundering cases found, with {", ".join(final.beside)} | {share(final.least_cases)} | {share(look["cases"])} |
 | Transfers pointed at that are laundering | {share(final.least_right)} | {share(look["right"])} |
 
-- HI-Large {share(look["cases_hi_large"])} and LI-Large {share(look["cases_li_large"])} of the {look["judged"]:,} cases that it had learnt nothing from.
-- {look["alerts_per_day"]:,} alerts a day. The rules in use found {share(look["cases_of_the_rules"])} on the same days, with {look["alerts_of_the_rules"]:,}.
+- Judged by the cases that it had learnt nothing from: {share(look["cases_hi_large"])} of {look["judged_hi_large"]:,} in HI-Large, and {share(look["cases_li_large"])} of {look["judged_li_large"]:,} in LI-Large.
+- {look["alerts_per_day"]:,} alerts a day. The rules {look["rules"]} found {share(look["cases_of_the_rules"])} of the same cases, with {look["alerts_of_the_rules"]:,}. R4 looks at other payments too and was not compared.
 
 {final.why_still}
 
 ## What to know before deciding
 
 - The holdout is used up. No later number comes from days that nobody has looked at.
+- The look kept no file of its model. That this is the same one follows from the code, and from the same number of rows: {look["learnt_rows"]:,}, {look["learnt_laundering"]:,} of them laundering.
 - The jobs that trained and looked ran as `svc-mlops`. Document 07 wants the labels of the last eight weeks read by the validator alone.
 - The data are made by a generator. A pattern that is clear here can be weak in a real bank.
 
 ## How to check it
 
-Run the DAG `model_train_submit` again with `submit` off and compare. The file is the same when both hashes are.
+An administrator of Airflow runs the DAG `model_train_submit` again with `submit` off. The last line of its log names the version that is the same file. When the hash is another
+one, compare that of the rows, and then the versions below: other rows mean other data, and a new library can write the same trees in other digits.
 
 | | |
 |---|---|
 | Learnt from | {manifest["learnt_from"]["first_day"]} to {manifest["learnt_from"]["last_day"]}, {manifest["learnt_from"]["rows"]:,} transfers, {manifest["learnt_from"]["laundering"]:,} of them laundering |
+| Left out on purpose | one laundering case in {manifest["learnt_from"]["held_one_in"]}, and all ordinary transfers but one in {manifest["learnt_from"]["ordinary_one_in"]}, which counts {manifest["learnt_from"]["ordinary_one_in"]} times |
 | Hash of these rows | `{manifest["learnt_from"]["sha256"]}` |
 | Hash of `model/model.txt` | `{manifest["model_sha256"]}` |
 | Features | {len(manifest["features"])}, in `model/manifest.json` |
+| Made with | {", ".join(f"{k} {v}" for k, v in manifest["made_with"].items())} |
 """
 
 
@@ -111,6 +124,8 @@ def run(spark, run_id: str, read, log, mlflow: mlflow_runs.Mlflow, setup: M.Setu
     bad = int(rows["is_sar"].sum())
     if not bad or bad == len(rows):
         return _stop(log, f"{bad} of the {len(rows)} transfers to learn from are laundering: there is nothing to tell apart")
+    if (len(rows), bad) != (final.look["learnt_rows"], final.look["learnt_laundering"]):
+        return _stop(log, f"{len(rows)} transfers to learn from, {bad} of them laundering, and the look had {final.look['learnt_rows']} and {final.look['learnt_laundering']}: this would be another model")
     model = M.fit(rows, setup, check)
     weight = rows["weight"].to_numpy()
     is_sar = rows["is_sar"].to_numpy(dtype=bool)
@@ -122,7 +137,8 @@ def run(spark, run_id: str, read, log, mlflow: mlflow_runs.Mlflow, setup: M.Setu
     manifest = {"model": "transfer_model", "model_sha256": sha256(text), "features": model.feature_name(), "variants": list(setup.variants),
                 "transfers_per_day": final.transfers_per_day, "beside": list(final.beside), "airflow_run_id": run_id,
                 "learnt_from": {"first_day": str(setup.train.first), "last_day": str(final.learn_until), "rows": len(rows), "laundering": bad, "held_one_in": setup.held_one_in,
-                                "ordinary_one_in": setup.ordinary_one_in, "sha256": rows_sha256(rows, check.features)}}
+                                "ordinary_one_in": setup.ordinary_one_in, "sha256": rows_sha256(rows, check.features)},
+                "made_with": made_with(spark)}
     log.info("trained", transfers=len(rows), laundering=bad, features=len(manifest["features"]), average_precision=f"{precision:.3f}", chance=f"{chance:.4f}", seconds=f"{time.monotonic() - started:.0f}")
 
     log.section("2/3 put it into MLflow")
@@ -131,7 +147,7 @@ def run(spark, run_id: str, read, log, mlflow: mlflow_runs.Mlflow, setup: M.Setu
     went_well = False
     try:
         mlflow.say(mlflow_run, {**setup.settings, "rounds": setup.rounds, "learnt_until": final.learn_until, "features": len(manifest["features"]), "rows_sha256": manifest["learnt_from"]["sha256"]},
-                   {"average_precision_learnt_days": precision, **{f"holdout_{k}": float(v) for k, v in final.look.items() if k != "passes"}})
+                   {"average_precision_learnt_days": precision, **{f"holdout_{k}": float(v) for k, v in final.look.items() if type(v) in (int, float)}})
         mlflow.store(folder, "model/model.txt", text)
         mlflow.store(folder, "model/manifest.json", json.dumps(manifest, indent=1).encode())
         mlflow.store(folder, "report.md", report(setup, manifest).encode())

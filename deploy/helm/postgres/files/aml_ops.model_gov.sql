@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS model_gov.model_version (
 );
 ALTER TABLE model_gov.model_version ADD COLUMN IF NOT EXISTS mlflow_run_id text CHECK (mlflow_run_id <> '');      -- where the artifact is, frozen with its hash
 CREATE UNIQUE INDEX IF NOT EXISTS one_submission_per_run ON model_gov.model_version (mlflow_run_id);
+-- two versions of one file could be judged differently; after a REJECTED it may come again
+CREATE UNIQUE INDEX IF NOT EXISTS one_standing_version_per_file ON model_gov.model_version (model_id, artifact_sha256) WHERE status <> 'REJECTED';
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_model ON model_gov.model_version (model_id) WHERE status = 'ACTIVE';
 
 SELECT 'ALTER TABLE model_gov.model_version ENABLE ROW LEVEL SECURITY' FROM pg_class WHERE oid = 'model_gov.model_version'::regclass AND NOT relrowsecurity \gexec
@@ -59,7 +61,7 @@ BEGIN
     RETURN n;
 END $$;
 
-DROP FUNCTION IF EXISTS model_gov.transition(text, int, text, text, text);               -- the one before the run of MLflow was kept (3 January 2027)
+DROP FUNCTION IF EXISTS model_gov.transition(text, int, text, text, text);               -- the one before the run of MLflow was kept (2 January 2027)
 CREATE OR REPLACE FUNCTION model_gov.transition(p_model text, p_version int, p_to text,
                                                 p_sha text DEFAULT NULL, p_report text DEFAULT NULL, p_run text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER

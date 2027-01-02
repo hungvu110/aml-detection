@@ -52,6 +52,20 @@ final:
   least_cases: 0.85                     # of both data sets together
   least_right: 0.70                     # of the transfers that are looked at
   looked_at: 2027-01-02
-  # What the look found, for the report that goes with the model (mode `release`)
-  look: { passes: false, cases: 0.782, cases_hi_large: 0.984, cases_li_large: 0.736, judged: 1354, right: 0.922, alerts_per_day: 1362, cases_of_the_rules: 0.497, alerts_of_the_rules: 977 }
+  # What the look found, for the report that goes with the model (mode `release`), which trains it again and stops when it does not learn from as many rows as the look did.
+  # The rules are R2, R3 and R6: R4 looks at other payments too and was not run.
+  look:
+    passes: false
+    learnt_rows: 742436
+    learnt_laundering: 74679
+    cases: 0.782                        # of 1 354: 252 of HI-Large and 1 102 of LI-Large
+    cases_hi_large: 0.984
+    cases_li_large: 0.736
+    judged_hi_large: 252
+    judged_li_large: 1102
+    right: 0.922
+    alerts_per_day: 1362
+    rules: R2, R3 and R6
+    cases_of_the_rules: 0.497
+    alerts_of_the_rules: 977
   why_still: The owner chose on 2 January 2027 to run it beside the rules, on trial. Its alerts are marked and nobody works on them. It does not replace a rule.
