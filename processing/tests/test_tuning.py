@@ -51,7 +51,7 @@ def changed(tmp_path, **change):
 
 def test_a_rule_can_have_several_grids(tmp_path):
     one = {"window_days": [28], "min_new_counterparties": [3], "min_amount": [1000]}
-    sets = [s for s in T.load_plan(changed(tmp_path, grid={"R6": [one, {**one, "window_days": [7, 14]}]})).sets if s.rule_id == "R6"]
+    sets = [s for s in T.load_plan(changed(tmp_path, agreed={}, grid={"R6": [one, {**one, "window_days": [7, 14]}]})).sets if s.rule_id == "R6"]
     assert sorted(s.params["window_days"] for s in sets) == [7, 14, 28]
 
 
