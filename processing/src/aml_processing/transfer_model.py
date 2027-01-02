@@ -13,13 +13,15 @@ from typing import NamedTuple
 
 import numpy as np
 import yaml
-from pyspark.sql import DataFrame, functions as F
+from pyspark.sql import DataFrame, Window, functions as F
 
 from aml_processing.experiment import Period
 from aml_processing.silver_transaction import reference_dir
-from aml_processing.transfer_features import side_columns
+from aml_processing.transfer_features import BEFORE_DAYS, side_columns
 
-FEATURES = ["amount", "hour_of_day", "day_of_week", "is_cross_bank", "pair_known_days", *side_columns()]
+STORED = ["amount", "hour_of_day", "day_of_week", "is_cross_bank", "pair_known_days", *side_columns()]      # the columns of features.ach_transfer_daily
+PAIR = ["pair_out_n_before", "pair_back_n_before"]              # made here from the rows of that table: see pair_history
+FEATURES = [*STORED, *PAIR]
 SEED = 20270102
 
 
@@ -149,10 +151,38 @@ def with_labels(features: DataFrame, labels: DataFrame, held_one_in: int) -> Dat
     return features.join(F.broadcast(bad), "txn_id", "left").withColumn("is_sar", F.coalesce("is_sar", F.lit(False))).withColumn("is_held", F.coalesce(held, F.lit(False)))
 
 
-def training_rows(labelled: DataFrame, setup: Setup) -> DataFrame:
+def pair_history(transfers: DataFrame, first: date, last: date) -> DataFrame:
+    """business_date, from_account_key, to_account_key, and how many ACH transfers the sender made to the receiver (`pair_out_n_before`) and the receiver to the sender
+    (`pair_back_n_before`) in the BEFORE_DAYS days before that day. One row for each pair that has a transfer on a day from `first` to `last` and had one before; a pair
+    without a row had none. `transfers` must reach back BEFORE_DAYS before `first`.
+
+    Two accounts of the ordinary economy pay one way, month after month. Two that launder pay each other, back and forth. How long they have known each other, which the
+    table has, does not tell these apart, and the cases between accounts that know each other were the ones that the model missed.
+
+    The two ways of a pair are kept together, so that the rows are moved once, by the pair."""
+    sender, receiver = F.col("from_account_key"), F.col("to_account_key")
+    ends = (transfers.where(F.col("business_date").between(F.lit(first - timedelta(days=BEFORE_DAYS)), F.lit(last)))
+            .select("business_date", F.least(sender, receiver).alias("a"), F.greatest(sender, receiver).alias("b"), (sender < receiver).alias("is_up")))
+    daily = ends.repartition("a", "b").groupBy("a", "b", "business_date").agg(F.count(F.when(F.col("is_up"), 1)).alias("up"), F.count(F.when(~F.col("is_up"), 1)).alias("down"))
+    before = Window.partitionBy("a", "b").orderBy(F.datediff("business_date", F.lit("1970-01-01"))).rangeBetween(-BEFORE_DAYS, -1)
+    known = (daily.select("*", F.sum("up").over(before).alias("ups"), F.sum("down").over(before).alias("downs"))
+             .where((F.col("business_date") >= F.lit(first)) & (F.col("ups") + F.col("downs") > 0)))
+
+    def way(today: str, frm: str, to: str, out: str, back: str):
+        return F.when(F.col(today) > 0, F.struct(F.col(frm).alias("from_account_key"), F.col(to).alias("to_account_key"), F.col(out).cast("int").alias(PAIR[0]), F.col(back).cast("int").alias(PAIR[1])))
+
+    return (known.select("business_date", F.explode(F.array(way("up", "a", "b", "ups", "downs"), way("down", "b", "a", "downs", "ups"))).alias("one")).where("one IS NOT NULL")
+            .select("business_date", "one.*"))
+
+
+def with_pair_history(transfers: DataFrame, pairs: DataFrame) -> DataFrame:
+    return transfers.join(pairs, ["business_date", "from_account_key", "to_account_key"], "left").fillna(0, PAIR)
+
+
+def training_rows(labelled: DataFrame, setup: Setup, pairs: DataFrame) -> DataFrame:
     """txn_id, the features, `is_sar` and `weight`. All the laundering that is not held, and a part of the rest."""
     part = F.pmod(F.xxhash64("txn_id"), F.lit(setup.ordinary_one_in)) == 0
-    return (labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part))
+    return (with_pair_history(labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part)), pairs)
             .select("txn_id", "variant", *FEATURES, "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
 
 

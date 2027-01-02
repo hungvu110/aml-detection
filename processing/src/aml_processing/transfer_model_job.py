@@ -89,11 +89,12 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
     labels = read(names["txn_label"]).where(F.col("business_date").between(F.lit(min(setup.train.first, history_from)), F.lit(last)) & F.col("is_sar"))
     labels = labels.select("txn_id", "is_sar", "pattern_id", "typology").persist()
     labelled = M.with_labels(features, labels, setup.held_one_in)
+    pairs = M.pair_history(features, setup.train.first, last).persist()          # read for the training rows and again for each day that is judged
     try:
         if gone := M.missing_days(features, setup.variants, min(setup.train.first, history_from), last):
             return _stop(log, f"{len(gone)} days of a data set have no transfer, the first is {gone[0][1]} of {gone[0][0]}: the features of that month were not made")
         log.section("2/5 train")
-        rows = M.training_rows(labelled, setup).toPandas()
+        rows = M.training_rows(labelled, setup, pairs).toPandas()
         bad = int(rows["is_sar"].sum())
         if not bad or bad == len(rows):
             return _stop(log, f"{bad} of the {len(rows)} transfers to learn from are laundering: there is nothing to tell apart")
@@ -128,7 +129,8 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         cases = {"held": {v: set() for v in setup.variants}, "learnt": {v: set() for v in setup.variants}}
         for n in range(days):
             day = first + timedelta(days=n)
-            one = (labelled.where(F.col("business_date") == F.lit(day)).select("txn_id", "variant", "from_account_key", "to_account_key", *M.FEATURES, "is_sar", "pattern_id", "is_held").toPandas())
+            of_day = F.col("business_date") == F.lit(day)
+            one = (M.with_pair_history(labelled.where(of_day), pairs.where(of_day)).select("txn_id", "variant", "from_account_key", "to_account_key", *M.FEATURES, "is_sar", "pattern_id", "is_held").toPandas())
             in_a_case = one["is_sar"] & one["pattern_id"].notna()
             # after the days it learnt from new cases begin, which it has never seen either; in a trial the days are too close for many, and only the held ones are judged
             kept_from_it = (in_a_case & ~one["pattern_id"].isin(learnt_from)) if is_last_look else one["is_held"]
@@ -151,7 +153,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
                     rank = np.empty(len(order), dtype=np.int64)
                     rank[order] = np.arange(1, len(order) + 1)
                     is_held = one["is_held"].to_numpy(dtype=bool)
-                    of_held.append(one.loc[is_held, ["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days"]].assign(rank=rank[is_held]))
+                    of_held.append(one.loc[is_held, ["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days", *M.PAIR]].assign(rank=rank[is_held]))
                     for v in setup.variants:
                         best_of[v][day] = _scored(one, order[(one["variant"] == v).to_numpy()[order]][:most[v]], was_learnt)
         held = cases["held"]
@@ -200,6 +202,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         return 0
     finally:
         labels.unpersist()
+        pairs.unpersist()
 
 
 def _each_its_own(log: Log, final: M.Final, setup: M.Setup, best_of: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> None:
