@@ -19,8 +19,6 @@ from pyspark.sql import DataFrame, SparkSession, functions as F
 from aml_ingestion.log import Log
 from aml_processing import rules as R, transfer_model as M
 
-KEEP = 3                # of each day, this many times the most that is looked at: a busy day has more of the best than a quiet one
-
 
 def tables() -> dict[str, str]:
     return {"ach_transfer_daily": "aml_ibm.features.ach_transfer_daily", "account_counterparty": "aml_ibm.features.account_counterparty", "txn_label": "aml_labels.ibm.txn_label"}
@@ -47,17 +45,20 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
     spark.conf.set("spark.sql.execution.arrow.pyspark.enabled", "true")
     names, setup = tables(), setup or M.load_setup()
     rules = [r for r in rules or R.load_rules("IBM") if r.params.get("ach_only") and not r.is_shadow]
-    days = setup.validation.days
+    days, first, last = setup.validation.days, setup.validation.first, setup.validation.last
+    history_from = first - timedelta(days=R.lookback_days(rules))
 
     log.section("1/5 job")
     log.info("the trial of the transfer model started", run_id=run_id, learns=f"{setup.train.first}..{setup.train.last}", judged=f"{setup.validation.first}..{setup.validation.last}",
              rules=",".join(f"{r.rule_id}v{r.version}" for r in rules))
     ours = F.col("variant").isin(*setup.variants)
     features = read(names["ach_transfer_daily"]).where(ours)
-    labels = read(names["txn_label"]).where(F.col("business_date").between(F.lit(setup.train.first - timedelta(days=R.lookback_days(rules))), F.lit(setup.validation.last)) & F.col("is_sar"))
+    labels = read(names["txn_label"]).where(F.col("business_date").between(F.lit(min(setup.train.first, history_from)), F.lit(last)) & F.col("is_sar"))
     labels = labels.select("txn_id", "is_sar", "pattern_id").persist()
     labelled = M.with_labels(features, labels, setup.held_one_in)
     try:
+        if gone := M.missing_days(features, setup.variants, min(setup.train.first, history_from), last):
+            return _stop(log, f"{len(gone)} days of a data set have no transfer, the first is {gone[0][1]} of {gone[0][0]}: the features of that month were not made")
         log.section("2/5 train")
         rows = M.training_rows(labelled, setup).toPandas()
         bad = int(rows["is_sar"].sum())
@@ -71,8 +72,7 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
         del rows
 
         log.section("3/5 run the rules on the same days")
-        first, last = setup.validation.first, setup.validation.last
-        history = as_transactions(features.where(F.col("business_date").between(F.lit(first - timedelta(days=R.lookback_days(rules))), F.lit(last))))
+        history = as_transactions(features.where(F.col("business_date").between(F.lit(history_from), F.lit(last))))
         alerts = R.alerts(history, read(names["account_counterparty"]).where(F.split("account_key", r"\|")[1].isin(*setup.variants)), rules, first, last).select("account_key", "business_date", "txn_ids").persist()
         raised = {(r["account_key"], r["business_date"]) for r in alerts.select("account_key", "business_date").distinct().collect()}
         pointed = alerts.select(F.split("account_key", r"\|")[1].alias("variant"), F.explode("txn_ids").alias("txn_id")).join(F.broadcast(labels), "txn_id").where("pattern_id IS NOT NULL")
@@ -82,34 +82,35 @@ def run(spark, run_id: str, read=None, setup: M.Setup | None = None, rules: list
         alerts.unpersist()
 
         log.section("4/5 score the transfers")
-        kept, truth, scores, held = [], [], [], {v: set() for v in setup.variants}
+        kept, truth, scores, learnt, held = {}, [], [], [], {v: set() for v in setup.variants}
         for n in range(days):
             day = first + timedelta(days=n)
-            one = (labelled.where(F.col("business_date") == F.lit(day)).select("variant", "from_account_key", *M.FEATURES, "is_sar", "pattern_id", "is_held").toPandas())
-            if one.empty:
-                return _stop(log, f"no transfer on {day}: the features of that day were not made")
+            one = (labelled.where(F.col("business_date") == F.lit(day)).select("txn_id", "variant", "from_account_key", *M.FEATURES, "is_sar", "pattern_id", "is_held").toPandas())
             score = model.predict(M.matrix(one)).astype(np.float32)
+            known = (one["is_sar"] & one["pattern_id"].notna() & ~one["is_held"]).to_numpy(dtype=bool)
             truth.append(one["is_sar"].to_numpy(dtype=bool))
             scores.append(score)
+            learnt.append(known)
             for variant, case in one.loc[one["is_held"], ["variant", "pattern_id"]].drop_duplicates().itertuples(index=False):
                 held[variant].add(case)
-            best = np.argsort(-score, kind="stable")[:KEEP * max(setup.transfers_per_day)]
+            best = M.best_first(score, one["txn_id"].to_numpy(dtype=str))[:max(setup.transfers_per_day)]
             top = one.iloc[best]
-            kept += list(zip(score[best].tolist(), top["variant"], top["from_account_key"], [day] * len(best), top["is_sar"].astype(bool), top["pattern_id"].where(top["pattern_id"].notna(), None)))
+            kept[day] = [M.Scored(variant, sender, bool(bad), case if isinstance(case, str) else None, bool(was))
+                         for variant, sender, bad, case, was in zip(top["variant"], top["from_account_key"], top["is_sar"], top["pattern_id"], known[best])]
         if not all(held.values()):
             return _stop(log, "a data set has no held case in the days that are judged: its recall would be a guess")
-        kept.sort(key=lambda t: -t[0])
-        everything = np.concatenate(truth)
-        log.info("scored", transfers=len(everything), laundering=int(everything.sum()), share=f"{everything.mean():.5f}", average_precision=f"{M.average_precision(everything, np.concatenate(scores)):.3f}",
+        everything, score, unseen = np.concatenate(truth), np.concatenate(scores), ~np.concatenate(learnt)
+        log.info("scored", transfers=len(everything), laundering=int(everything.sum()), share=f"{everything.mean():.5f}", average_precision=f"{M.average_precision(everything, score):.3f}",
+                 average_precision_unseen=f"{M.average_precision(everything[unseen], score[unseen]):.3f}",
                  **{f"held_cases_{v}".replace("-", "_").lower(): len(held[v]) for v in setup.variants})
 
         log.section("5/5 the price of recall")
         alone = {v: len(rule_cases[v] & held[v]) / len(held[v]) for v in setup.variants}
         log.info("rules alone", alerts_per_day=f"{len(raised) / days:.0f}", **{v.replace("-", "_").lower(): f"{share:.3f}" for v, share in alone.items()})
-        for step in M.steps(kept, raised, rule_cases, held, setup, days):
+        for step in M.steps(kept, raised, rule_cases, held, setup):
             if said is not None:
                 said.append(step)
-            log.info("with the model", transfers_per_day=step.transfers_per_day, alerts_per_day=f"{len(raised) / days + step.new_alerts_per_day:.0f}", right_transfers=f"{step.right:.3f}",
+            log.info("with the model", transfers_per_day=step.transfers_per_day, alerts_per_day=f"{len(raised) / days + step.new_alerts_per_day:.0f}", right_transfers=f"{step.right:.3f}", right_unseen=f"{step.right_unseen:.3f}",
                      **{v.replace("-", "_").lower(): f"{share:.3f}" for v, share in step.recall.items()}, **{f"model_alone_{v}".replace("-", "_").lower(): f"{share:.3f}" for v, share in step.recall_of_model.items()})
         log.section("result: finished")
         log.info("the trial finished", seconds=f"{time.monotonic() - started:.0f}")

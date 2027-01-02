@@ -43,12 +43,17 @@ def test_the_average_precision():
 
 
 def test_what_the_best_transfers_add_to_the_rules():
-    """Two days. The rules raised `a` on the first and point at case c1. The model's best are of `a`, of `b` twice, and an ordinary one of `c`."""
+    """Two days. The rules raised `a` on the first and point at case c1. On the first day the model puts `a` and an ordinary one of `c` first, on the second `b` twice."""
     one, two = SETUP.validation.first, SETUP.validation.last
-    scored = [(.9, H, "a", one, True, "c1"), (.8, H, "b", two, True, "c2"), (.7, H, "b", two, True, None), (.6, L, "c", one, False, None)]
-    small, large = M.steps(scored, {("a", one)}, {H: {"c1"}, L: set()}, {H: {"c1", "c2", "c3", "c4"}, L: {"d1"}}, dataclasses.replace(SETUP, transfers_per_day=(1, 2)), 2)
-    assert (small.right, small.new_alerts_per_day, small.recall, small.recall_of_model) == (1.0, 0.5, {H: 0.5, L: 0.0}, {H: 0.5, L: 0.0})
-    assert (large.right, large.new_alerts_per_day) == (0.75, 1.0)                 # `b` on one day is one alert, whatever it sent
+    scored = {one: [M.Scored(H, "a", True, "c1", False), M.Scored(L, "c", False, None, False)], two: [M.Scored(H, "b", True, "c2", True), M.Scored(H, "b", True, None, False), M.Scored(H, "b", True, "c3", False)]}
+    small, large = M.steps(scored, {("a", one)}, {H: {"c1"}, L: set()}, {H: {"c1", "c2", "c3", "c4"}, L: {"d1"}}, dataclasses.replace(SETUP, transfers_per_day=(1, 2)))
+    assert (small.right, small.right_unseen, small.new_alerts_per_day, small.recall, small.recall_of_model) == (1.0, 1.0, 0.5, {H: 0.5, L: 0.0}, {H: 0.5, L: 0.0})
+    assert (large.right, large.right_unseen, large.new_alerts_per_day) == (0.75, 2 / 3, 1.0)                 # `b` on one day is one alert, whatever it sent
+    assert large.recall[H] == 0.5                       # c3 is third on its day: a quiet first day does not make room for it
+
+
+def test_equal_scores_have_one_order():
+    assert M.best_first(np.array([.5, .9, .5]), np.array(["b", "c", "a"])).tolist() == [1, 2, 0]
 
 
 def held(spark, names):
@@ -120,4 +125,5 @@ def test_without_laundering_or_with_a_day_missing_there_is_no_answer(spark, made
     features, labels, _ = made
     names = J.tables()
     assert run_job(spark, made, **{names["txn_label"]: labels.where("false")})[:2] == (1, [])
-    assert run_job(spark, made, **{names["ach_transfer_daily"]: features.where("business_date <> DATE'2022-09-02'")})[:2] == (1, [])
+    for gone in ("business_date = DATE'2022-09-02'", "business_date = DATE'2022-08-29' AND variant = 'LI-Large'"):       # a day that is judged, and one to learn from
+        assert run_job(spark, made, **{names["ach_transfer_daily"]: features.where(f"NOT ({gone})")})[:2] == (1, [])
