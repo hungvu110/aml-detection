@@ -1,7 +1,7 @@
 """Which laundering cases the transfer model misses, sorted in several ways, to see where a new feature would help (UC6, IBM).
 
-One row for each case that the model was kept from, and for each way of sorting how many cases there are and how many are found. Totals only: no case and no account
-leaves this module.
+For each data set and each way of sorting the cases that the model was kept from: how many have each value, and how many of those are found. Totals only: no case and
+no account leaves this module.
 """
 from datetime import date
 from typing import NamedTuple
@@ -36,8 +36,10 @@ def shape(senders: set[str], receivers: set[str]) -> str:
 
 
 def sort_cases(transfers, kinds: dict[str, str], began: dict[str, date], first: date, found: dict[str, set[str]]) -> list[Sorted]:
-    """`transfers`: the laundering ones of the cases that are judged, with their `rank` among all transfers of their day. `kinds`: case -> typology. `began`: case ->
-    its first ACH transfer. `first`: the first day that is judged. `found`: data set -> the cases that are found."""
+    """`transfers`: the laundering ones of the cases that are judged, with their `rank` among all transfers of their day. Only the days that are
+    judged: of a case that began earlier the shape, the number and the largest amount are those of its later part, which is what the model had to find it by. `kinds`: case ->
+    typology. `began`: case -> its first ACH transfer as far back as the labels are read, a month or so before the judged days. `first`: the first day that is judged.
+    `found`: data set -> the cases that are found."""
     counts: dict[tuple[str, str, str], list[int]] = {}
     for (variant, case), of in transfers.groupby(["variant", "pattern_id"]):
         ways = {

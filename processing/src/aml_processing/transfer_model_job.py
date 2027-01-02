@@ -76,7 +76,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
             return _stop(log, f"the holdout was looked at on {final.looked_at}: a second look would choose the model with it")
         setup = M.for_the_holdout(setup)
     rules = [r for r in rules or R.load_rules("IBM") if r.params.get("ach_only") and not r.is_shadow]
-    if (is_last_look or setup.splits) and (gone := set(final.beside) - {r.rule_id for r in rules}):
+    if gone := set(final.beside) - {r.rule_id for r in rules}:
         return _stop(log, f"{', '.join(sorted(gone))} should stand beside the model and is not a rule in use: the answer would be that of another set")
     days, first, last = setup.validation.days, setup.validation.first, setup.validation.last
     history_from = first - timedelta(days=R.lookback_days(rules))
@@ -146,11 +146,12 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
                 score = fitted[name].predict(M.matrix(one, check.features)).astype(np.float32)
                 scores[name].append(score)
                 order = M.best_first(score, ids)
-                kept[name][day] = _scored(one, order[:max(setup.transfers_per_day)], was_learnt)
+                kept[name][day] = _scored(one, order[:max(*setup.transfers_per_day, final.transfers_per_day)], was_learnt)
                 if name == "model":
                     rank = np.empty(len(order), dtype=np.int64)
                     rank[order] = np.arange(1, len(order) + 1)
-                    of_held.append(one.assign(rank=rank).loc[one["is_held"], ["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days", "rank"]])
+                    is_held = one["is_held"].to_numpy(dtype=bool)
+                    of_held.append(one.loc[is_held, ["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days"]].assign(rank=rank[is_held]))
                     for v in setup.variants:
                         best_of[v][day] = _scored(one, order[(one["variant"] == v).to_numpy()[order]][:most[v]], was_learnt)
         held = cases["held"]
@@ -179,14 +180,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
 
         if setup.splits:
             _each_its_own(log, final, setup, best_of, raised, hit, held, days, said)
-        log.section("which cases it misses")
-        began = {r["pattern_id"]: r["first"] for r in labelled.where(F.col("is_held") & (F.col("business_date") <= F.lit(last))).groupBy("pattern_id").agg(F.min("business_date").alias("first")).collect()}
-        kinds = {r["pattern_id"]: r["typology"] for r in labels.where("pattern_id IS NOT NULL").select("pattern_id", "typology").distinct().collect()}
-        found = {v: {t.case for best in kept["model"].values() for t in best[:final.transfers_per_day] if t.is_sar and t.case and t.variant == v}
-                 | {case for rule_id, variant, case in hit if rule_id in final.beside and variant == v} for v in setup.variants}
-        said["missed"] = X.sort_cases(pd.concat(of_held), kinds, began, first, found)
-        for one in said["missed"]:
-            log.info("cases", variant=one.variant, by=one.way, value=one.value, cases=one.cases, missed=one.cases - one.found, found=f"{one.found / one.cases:.3f}")
+        _which_it_misses(log, final, setup, kept["model"], hit, pd.concat(of_held), labelled, labels, said)
         log.section("does it learn the pattern or the answers")
         said["learnt days"], said["new days"] = ap_learnt, M.average_precision(everything[unseen], score[unseen])
         log.info("average precision", days_it_learnt_from=f"{ap_learnt:.3f}", new_days_without_learnt_cases=f"{said['new days']:.3f}", chance=f"{everything[unseen].mean():.4f}")
@@ -226,6 +220,19 @@ def _each_its_own(log: Log, final: M.Final, setup: M.Setup, best_of: dict, raise
         log.info("the best split", **_counted(best[0], "transfers_"), least_right=final.least_right, **_named(best[1].recall, "cases_"))
     else:
         log.info("no split has enough right transfers", least_right=final.least_right)
+
+
+def _which_it_misses(log: Log, final: M.Final, setup: M.Setup, best: dict, hit: set, transfers: pd.DataFrame, labelled: DataFrame, labels: DataFrame, said: dict) -> None:
+    """The cases that it was kept from, sorted. Found is what `final` says: so many of the best transfers of each day, and the rules beside them."""
+    log.section("which cases it misses")
+    first, last = setup.validation.first, setup.validation.last
+    began = {r["pattern_id"]: r["first"] for r in labelled.where(F.col("is_held") & (F.col("business_date") <= F.lit(last))).groupBy("pattern_id").agg(F.min("business_date").alias("first")).collect()}
+    kinds = {r["pattern_id"]: r["typology"] for r in labels.where("pattern_id IS NOT NULL").select("pattern_id", "typology").distinct().collect()}
+    found = {v: {t.case for day in best.values() for t in day[:final.transfers_per_day] if t.is_sar and t.case and t.variant == v}
+             | {case for rule_id, variant, case in hit if rule_id in final.beside and variant == v} for v in setup.variants}
+    said["missed"] = X.sort_cases(transfers, kinds, began, first, found)
+    for one in said["missed"]:
+        log.info("cases", variant=one.variant, by=one.way, value=one.value, cases=one.cases, missed=one.cases - one.found, found=f"{one.found / one.cases:.3f}")
 
 
 def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> int:
