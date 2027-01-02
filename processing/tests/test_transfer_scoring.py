@@ -47,6 +47,11 @@ def score(spark, made, champion, day=DAY, **change):  # noqa: F811
     return code, written.get(ALERTS), asked, log.text
 
 
+def test_a_day_without_the_rules_is_scored_and_the_log_says_that_they_did_not_run(spark, made, champion):  # noqa: F811
+    code, found, _, text = score(spark, made, champion, dt.date(2022, 9, 2))             # the rules have alerts on DAY only
+    assert code == 0 and found and "they did not run yet" in text and "in_both" not in text
+
+
 def test_the_best_transfers_of_the_day_become_one_alert_for_each_sender_and_nobody_works_on_them(spark, made, champion):  # noqa: F811
     code, found, asked, text = score(spark, made, champion)
     assert code == 0 and set(asked) == set(X.tables().values())                       # no label among them

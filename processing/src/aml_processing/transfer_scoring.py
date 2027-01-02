@@ -89,9 +89,12 @@ def run(spark, when: str, run_id: str, mlflow: mlflow_runs.Mlflow, read=None, wr
         built = S.with_control(found, source=S.IBM, run_id=run_id, loaded_at=datetime.now(timezone.utc).replace(tzinfo=None), schema_version=str(contract["version"])).select(*columns).persist()
         try:
             of_rules = read(names["alert_raw"]).where((F.col("business_date") == F.lit(day)) & (F.col("detector") == "RULE") & ~F.col("is_shadow")).select("account_key").distinct()
-            log.info("scored", transfers=len(rows), pointed_at=len(best), lowest_score=f"{best[-1][1]:.4f}", alerts=built.count(), accounts_of_the_rules=of_rules.count(),
-                     in_both=built.join(of_rules, "account_key", "left_semi").count(),
+            log.info("scored", transfers=len(rows), pointed_at=len(best), lowest_score=f"{best[-1][1]:.4f}", alerts=built.count(),
                      **{f"alerts_{r[0]}".replace("-", "_").lower(): r[1] for r in built.groupBy(F.split("account_key", r"\|")[1]).count().collect()})
+            if by_rules := of_rules.count():
+                log.info("beside the rules in use", accounts_of_the_rules=by_rules, in_both=built.join(of_rules, "account_key", "left_semi").count())
+            else:
+                log.info("the rules have no alert on this day: they did not run yet, and there is nothing to compare with")
             return _gate_and_write(spark, [(names["alert_raw"], contract, built)], S.IBM, when, day, run_id, len(rows), names, read, write or replace_alerts(day, day, DETECTOR), record, log, started)
         finally:
             built.unpersist()
