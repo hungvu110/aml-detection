@@ -22,6 +22,7 @@ rights:
     grp_auditor: { experiments: READ, models: READ }
   machines:                 # the user name in the token of a Keycloak client
     service-account-svc-mlops: { experiments: EDIT, models: EDIT }
+    service-account-access-console: { experiments: READ, models: READ }          # the page on which a validator concludes (doc 07)
 
 keycloak:
   # as in the tokens, and as the browser reaches it

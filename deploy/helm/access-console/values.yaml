@@ -77,6 +77,15 @@ audit:
   minioUser: access-console
   minioSecret: minio-users
 
+# The page Model approval (doc 07): grp_validator reads what a developer submitted, and concludes. The console reads MLflow as the service account of its own client (READ,
+# deploy/helm/mlflow/values.yaml, rights), concludes in Postgres as the login model_validator, which may do nothing else there (deploy/values/postgres/values.yaml), and keeps
+# the conclusion in aml-evidence with its own MinIO user.
+modelApproval:
+  enabled: true
+  mlflowUrl: http://mlflow.aml.svc.cluster.local:5000
+  database: { host: postgres.platform.svc, name: aml_ops, user: model_validator, passwordSecret: model-gov-db }          # the key is the name of the user
+  evidenceBucket: aml-evidence
+
 # Doc 14 R11: at most 200 MiB.
 resources:
   requests: { cpu: 20m, memory: 80Mi }

@@ -202,6 +202,7 @@ This is `deploy/helm/opa/files/bundle.yaml`, used when `bundle.enabled` is true 
 | History | Versions, who and why, the diff between any two, Rollback |
 | Decision audit | Decision logs, searchable by user, resource, result and time |
 | Access review | Who can read C3, C4 and C5, through which grant and Keycloak group; the MLRO's quarterly sign-off, above the tables (others are told to sign in as the MLRO); CSV (built in phase 4b, s16.5) |
+| Model approval (2 January 2027, doc 07) | What a developer submitted: the report, and whether the file in MLflow is still that one; the conclusion of a validator, with a reason. `grp_validator` sees only this page; administrators and auditors read it |
 
 The top bar always shows the revision the console serves and when OPA last pulled it ("serving v2.m1 · OPA pulled 4 s ago"). The console sees each pull of OPA, and since phase 4a OPA's status report adds the revision it runs ("· runs v2.m1").
 

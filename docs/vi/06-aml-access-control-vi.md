@@ -144,7 +144,7 @@ Ghi chú:
 | `svc-metadata` | — | — | — | — | — | — | — | — | — | — | — | — |
 | `svc-history` | — | — | — | — | — | — | — | — | — | — | — | — |
 
-`svc-metadata` không có ô nào: nó chỉ đọc metadata qua API của UC OSS và bảng `aml_analysis.dq` (C6), không đọc bảng dữ liệu nào; ghi duy nhất vào DataHub. `validator` ghi kết luận kiểm định vào `model_gov` qua hàm `transition`, bằng một ứng dụng nhỏ hoặc `psql`; báo cáo đặt ở bucket `aml-evidence`. `svc-history` cũng không có ô nào: nó chỉ đọc event log của Spark trong `aml-sparklogs`, không thuộc vùng dữ liệu nào, và không ghi gì.
+`svc-metadata` không có ô nào: nó chỉ đọc metadata qua API của UC OSS và bảng `aml_analysis.dq` (C6), không đọc bảng dữ liệu nào; ghi duy nhất vào DataHub. `validator` ghi kết luận kiểm định vào `model_gov` qua hàm `transition`, trên trang Model approval của AML Access Console (từ 02/01/2027); kết luận được đặt ở bucket `aml-evidence` bằng user MinIO của chính console, và địa chỉ của nó ghi vào `model_gov`. `svc-history` cũng không có ô nào: nó chỉ đọc event log của Spark trong `aml-sparklogs`, không thuộc vùng dữ liệu nào, và không ghi gì.
 
 `svc-detect` còn đọc những gì chính nó ghi, `gold.alert_raw` (30/12/2026) và `gold.graph_pattern_hit` (31/12/2026): Delta đọc log của bảng trước mỗi lần ghi, và Unity Catalog chỉ cho ghi bảng khi có đủ SELECT và MODIFY. Nó vẫn không được ghi `dq_result`, nên kết quả kiểm tra của các job này chỉ nằm trong log của job.
 

@@ -67,6 +67,16 @@ spec:
             - { name: ACCESS_CONSOLE_POLICY_DIR, value: /policy }      # uc.rego and bootstrap.json for the golden questions (G1)
             - { name: ACCESS_CONSOLE_GOLDEN_DIR, value: /app/golden }  # in the image (access-console/Dockerfile)
             - { name: ACCESS_CONSOLE_UC_URL, value: {{ .Values.ui.unityCatalogUrl | quote }} }  # Resources page (lookup identity)
+            {{- if .Values.modelApproval.enabled }}
+            - { name: ACCESS_CONSOLE_MLFLOW_URL, value: {{ .Values.modelApproval.mlflowUrl | quote }} }
+            - { name: ACCESS_CONSOLE_EVIDENCE_BUCKET, value: {{ .Values.modelApproval.evidenceBucket | quote }} }
+            - { name: ACCESS_CONSOLE_MODEL_GOV_HOST, value: {{ .Values.modelApproval.database.host | quote }} }
+            - { name: ACCESS_CONSOLE_MODEL_GOV_DATABASE, value: {{ .Values.modelApproval.database.name | quote }} }
+            - { name: ACCESS_CONSOLE_MODEL_GOV_USER, value: {{ .Values.modelApproval.database.user | quote }} }
+            - name: ACCESS_CONSOLE_MODEL_GOV_PASSWORD
+              # optional: until platform-secrets has made the key the pod still starts and serves OPA; the page says what is missing
+              valueFrom: { secretKeyRef: { name: {{ .Values.modelApproval.database.passwordSecret }}, key: {{ .Values.modelApproval.database.user }}, optional: true } }
+            {{- end }}
             {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.service.port }} }

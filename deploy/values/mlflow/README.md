@@ -19,6 +19,7 @@ says and nothing else, and what somebody got on a model because they made it is 
 | `grp_analyst` | make their own, start runs; those of `svc-mlops` (`svc-mlops/...`) only read | read |
 | `grp_validator`, `grp_mlro`, `grp_auditor` | read | read |
 | `svc-mlops` | start runs | register versions, set aliases |
+| `access-console` | read, for the page on which a validator concludes | read |
 | `grp_investigator`, `grp_admin` | cannot sign in | |
 
 MLflow has one right, `EDIT`, for registering a version and for setting an alias. An analyst with `EDIT` on models could make any version the `champion`, so only `svc-mlops`

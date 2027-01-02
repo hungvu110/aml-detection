@@ -7,12 +7,14 @@
 /ui/resources  the tree of Unity Catalog (read as the lookup identity) and who may do what on each node (web/resources.py)
 /ui/audit      the decisions of OPA (its decision logs, phase 4a): who asked what, the answer, the revision (web/audit.py)
 /ui/review     the access review: who can read C3, C4 and C5; the MLRO signs it each quarter; CSV (web/review.py)
+/ui/models     the approval of models: a validator concludes on what a developer submitted (web/models.py, doc 07)
 /ui/check      ask the real OPA: may this user do this on that resource
 /ui/draft      the editor (admins): web/editor.py
 /auth/login, /auth/callback, /auth/logout
 
-Only grp_admin and grp_auditor get in (doc 14 s10), and grp_mlro to the access review only; the others get 403 after signing
-in. An auditor only reads. Every POST needs an admin and the session's CSRF token, except the MLRO's sign-off.
+Only grp_admin and grp_auditor get in (doc 14 s10), grp_mlro to the access review only, and grp_validator to the approval of
+models only; the others get 403 after signing in. An auditor only reads. Every POST needs an admin and the session's CSRF token, except the sign-off of the MLRO and the
+conclusion of a validator, which need their group.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from aml_access_console.web.review import mount_review
 from aml_access_console.web import views
 from aml_access_console.web.checks import GoldenUnavailable, membership_roles
 from aml_access_console.web.editor import mount_editor
+from aml_access_console.web.models import mount_models
 from aml_access_console.web.oidc import Oidc, SignInError, new_login
 from aml_access_console.web.policies import change_count, mount_policies, policy_key
 from aml_access_console.web.resources import TreeCache
@@ -49,8 +52,9 @@ SESSION_HOURS = 8   # at most: the session also ends with the ID token (15 min i
 NOTICE_SECONDS = 600   # "your form was not carried out" is said within this time of the form, not hours later
 # Where each form lives: where to go back when the session ended before it was sent.
 FORM_PAGES = (("/ui/draft", "/ui/draft"), ("/ui/policies", "/ui/policies"), ("/ui/review", "/ui/review"),
-              ("/ui/sync", "/ui/users"))
-MLRO_PAGES = "/ui/review"        # all that grp_mlro reaches: the access review, its CSV and its sign-off
+              ("/ui/models", "/ui/models"), ("/ui/sync", "/ui/users"))
+# All that these roles reach. grp_mlro: the access review, its CSV and its sign-off. grp_validator: the approval of models.
+ONLY_PAGES = {"mlro": "/ui/review", "validator": "/ui/models"}
 PRIVILEGES = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "BROWSE", "READ_METADATA", "CREATE_TABLE",
               "CREATE_EXTERNAL_TABLE", "OWNER", "MANAGE", "CREATE_CATALOG"]
 
@@ -73,6 +77,7 @@ class UiSettings:
     policy_dir: Path | None = None      # uc.rego and bootstrap.json (the fixed denies shown on the Resources page)
     lockout: Callable | None = None     # web.lockout.MachineLockout (G2 from the decision logs); None: confirm every loss
     review: Callable | None = None      # web.review.OpaReview: who may read C3-C5, asked of the real Rego
+    models: object | None = None        # aml_access_console.models.ModelApproval; None: the page says that it is not configured
 
 
 def _local(path: str | None) -> str:
@@ -126,7 +131,7 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
                 if had_session:   # else a new cookie would replace the live session that SameSite=Lax held back
                     request.session["form_not_sent"] = time.time()
             return RedirectResponse(f"/auth/login?next={path}", status_code=303)
-        if user.get("role") is None or (user["role"] == "mlro" and not request.url.path.startswith(MLRO_PAGES)):
+        if user.get("role") is None or not request.url.path.startswith(ONLY_PAGES.get(user["role"], "/")):
             return TEMPLATES.TemplateResponse(request, "denied.html", {"user": user}, status_code=403)
         return user
 
@@ -163,9 +168,9 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
             "role": views.console_role(groups), "expires": min(claims["exp"], time.time() + SESSION_HOURS * 3600),
             "csrf": secrets.token_urlsafe(24), "id_token": id_token,
         }
-        landing = attempt["next"]
-        if request.session["user"]["role"] == "mlro" and not landing.startswith(MLRO_PAGES):
-            landing = "/ui/review"
+        landing, only = attempt["next"], ONLY_PAGES.get(request.session["user"]["role"], "/")
+        if not landing.startswith(only):
+            landing = only
         return RedirectResponse(landing, status_code=303)
 
     @app.get("/auth/logout")
@@ -287,3 +292,4 @@ def mount_ui(app: FastAPI, store, cache, metrics, status, settings: UiSettings) 
     mount_policies(app, store, settings, render, signed_in)
     mount_audit(app, store, render, signed_in, PRIVILEGES)
     mount_review(app, store, settings, render, signed_in)
+    mount_models(app, settings, render, signed_in)
