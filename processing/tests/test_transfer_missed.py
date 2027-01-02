@@ -25,7 +25,7 @@ def test_the_bands_begin_where_the_last_one_ends():
 
 
 def test_each_case_is_counted_once_in_every_way_and_in_its_own_data_set():
-    """Two cases of LI-Large and one of HI-Large with the same number: the one that is found in HI-Large is not found in LI-Large."""
+    """Two cases of LI-Large, one of them found, and one of HI-Large that is found."""
     rows = [(L, "LI|1", "a", "b", 500.0, 0, 9_000), (L, "LI|1", "a", "c", 20_000.0, 30, 1_700), (L, "LI|2", "d", "e", 60.0, 12, 40), (H, "HI|1", "a", "b", 7_000.0, 0, 3)]
     transfers = pd.DataFrame(rows, columns=["variant", "pattern_id", "from_account_key", "to_account_key", "amount", "pair_known_days", "rank"])
     began = {"LI|1": dt.date(2022, 9, 15), "LI|2": FIRST, "HI|1": FIRST}

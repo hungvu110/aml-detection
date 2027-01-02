@@ -180,6 +180,23 @@ def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_
     assert "with the model" in text and "day after day" in text and "ibm|" not in text and f"{H}|" not in text and "bad1" not in text                                     # the log holds totals
 
 
+def test_the_sorted_cases_are_those_of_the_recall_and_their_rank_is_that_of_the_day(spark, made, monkeypatch):
+    """With 10 transfers a day some cases are missed. 40 transfers of a day launder and look it: they have the ranks 1 to 40, and the quiet case comes after them."""
+    monkeypatch.setattr(J.X, "RANKS", ((11, "best"), (41, "near"), (float("inf"), "far")))
+    few = dataclasses.replace(SETUP, final=dataclasses.replace(SETUP.final, transfers_per_day=10), splits=(), checks={})
+    _, said, _ = run_job(spark, made, setup=few)
+    [step] = [step for step in said["R2"] if step.transfers_per_day == 10]
+    of = {(one.variant, one.way, one.value): (one.cases, one.found) for one in said["missed"]}
+    for v in (H, L):
+        cases, found = of[v, "all", "all"]
+        assert found < cases and found / cases == step.recall[v]
+        assert sum(of.get((v, "best rank of a day", value), (0, 0))[0] for value in ("best", "near")) == len(held(spark, [f"{v}|{n}" for n in range(20)]))
+        best = of.get((v, "best rank of a day", "best"), (0, 0))
+        assert best[0] == best[1] and of[v, "best rank of a day", "near"][1] == 0                  # in the best ten of a day is found, and no other but for the rule
+    assert sum(of.get((v, "best rank of a day", "best"), (0, 0))[0] for v in (H, L)) > 0
+    assert of[H, "best rank of a day", "far"] == (1, 1) and (L, "best rank of a day", "far") not in of
+
+
 def test_the_same_rows_give_the_same_model_in_any_order(spark, made):
     rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP).toPandas()
     first, second = (M.fit(frame, SETUP).model_to_string() for frame in (rows, rows.sample(frac=1, random_state=1)))
