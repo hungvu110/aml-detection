@@ -1,7 +1,7 @@
 """The model that scores each ACH transfer of IBM (UC6, step 2): what it learns from, how it is trained, and what it is worth beside the rules. Nothing here reads
 or writes a table.
 
-It may see labels, and the detection may not: it runs as svc-mlops, and what leaves the job are totals. The features are those of transfer_features.py. The keys of
+It may see labels, and the detection may not: it runs as svc-mlops, and what leaves the job are totals. The features are those of transfer_features.py and of pair_history. The keys of
 the accounts are never among them: a model that learns accounts has learnt the answers of these days and nothing for the next.
 
 LightGBM is imported where it is used, so that the other jobs do not need it.

@@ -41,6 +41,8 @@ settings: { learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 200, feature_
 # It learns until the end of September, as it would when it runs. Judged by the cases that it has learnt nothing from: those held back, and those that began later.
 # `looked_at`: the day of the look. With a day there the job refuses another one.
 #
+# The trial above and the look below were of the model without the history of the pair.
+#
 # The look of 2 January 2027 (run `ml_confirm`): it does NOT pass. With R6 it finds 78.2 percent of the 1 354 cases (98.4 of the 252 of HI-Large, 73.6 of the 1 102 of
 # LI-Large), and 92.2 percent of the transfers are right, at 1 362 alerts a day. The rules in use on the same days: 49.7 percent at 977. The holdout is used up: whatever
 # is changed because of these numbers needs other days or another data set to be judged on.

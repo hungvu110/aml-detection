@@ -91,7 +91,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
     labelled = M.with_labels(features, labels, setup.held_one_in)
     pairs = M.pair_history(features, setup.train.first, last).persist()          # read for the training rows and again for each day that is judged
     try:
-        if gone := M.missing_days(features, setup.variants, min(setup.train.first, history_from), last):
+        if gone := M.missing_days(features, setup.variants, min(setup.train.first - timedelta(days=M.BEFORE_DAYS), history_from), last):
             return _stop(log, f"{len(gone)} days of a data set have no transfer, the first is {gone[0][1]} of {gone[0][0]}: the features of that month were not made")
         log.section("2/5 train")
         rows = M.training_rows(labelled, setup, pairs).toPandas()

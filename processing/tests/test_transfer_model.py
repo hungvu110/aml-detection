@@ -102,12 +102,13 @@ def test_how_often_a_pair_paid_each_other_before_is_what_one_counts_by_hand(spar
         a, b = chance.choice(7, 2, replace=False)
         rows.append((str(n), day0 + dt.timedelta(days=int(chance.integers(0, 52))), f"ibm|{(H, L)[n % 2]}|1|{a}", f"ibm|{(H, L)[n % 2]}|1|{b}"))
     frame = spark.createDataFrame(rows, "txn_id string, business_date date, from_account_key string, to_account_key string")
-    got = {r["txn_id"]: (r["pair_out_n_before"], r["pair_back_n_before"]) for r in M.with_pair_history(frame.where(F.col("business_date").between(F.lit(first), F.lit(last))), M.pair_history(frame, first, last)).collect()}
+    counted = M.with_pair_history(frame.where(F.col("business_date").between(F.lit(first), F.lit(last))), M.pair_history(frame, first, last)).collect()
+    got = {r["txn_id"]: (r["pair_out_n_before"], r["pair_back_n_before"]) for r in counted}
 
     def before(day, frm, to):
         return sum(f == frm and t == to and 1 <= (day - d).days <= 28 for _, d, f, t in rows)
     want = {i: (before(d, f, t), before(d, t, f)) for i, d, f, t in rows if first <= d <= last}
-    assert got == want and len(want) > 150 and {0, 1} <= {out for out, _ in want.values()} and any(out and back for out, back in want.values())
+    assert got == want and len(counted) == len(want) > 150 and {0, 1} <= {out for out, _ in want.values()} and any(out and back for out, back in want.values())
 
 
 def test_the_history_of_a_pair_knows_no_later_day(spark):
@@ -137,6 +138,8 @@ def made(spark):
             labels.append((i, day, True, case, "CYCLE" if case == quiet else "FAN-OUT"))
 
     for v in (H, L):
+        for n in range(1, 29):                     # the month before, which the history of a pair needs
+            add(f"{v}e{n}", days[0] - dt.timedelta(days=n), v, "early", "bird", 3, 50)
         for d, day in enumerate(days):
             for n in range(60):
                 add(f"{v}o{d}-{n}", day, v, f"s{n}", f"t{n}", 1 + n % 10, 50)
@@ -225,6 +228,20 @@ def test_the_sorted_cases_are_those_of_the_recall_and_their_rank_is_that_of_the_
         assert best[0] == best[1] and of[v, "best rank of a day", "near"][1] == 0                  # in the best ten of a day is found, and no other but for the rule
     assert sum(of.get((v, "best rank of a day", "best"), (0, 0))[0] for v in (H, L)) > 0
     assert of[H, "best rank of a day", "far"] == (1, 1) and (L, "best rank of a day", "far") not in of
+
+
+def test_the_payments_of_a_pair_reach_the_transfers_that_are_scored(spark, made):
+    """A case of two accounts that pay each other on 1 September, and again on the 2nd: on that day they have paid both ways."""
+    features, labels, quiet = made
+    case = next(name for name in sorted(held(spark, [f"{H}|w{n}" for n in range(20)])))
+    row = features.where("txn_id = 'q1'").drop("txn_id", "business_date", "from_account_key", "to_account_key")
+    moves = spark.createDataFrame([("w1", dt.date(2022, 9, 1), "ibm|u", "ibm|v"), ("w2", dt.date(2022, 9, 1), "ibm|v", "ibm|u"), ("w3", dt.date(2022, 9, 2), "ibm|v", "ibm|u")],
+                                  "txn_id string, business_date date, from_account_key string, to_account_key string")
+    bad = moves.select("txn_id", "business_date", F.lit(True).alias("is_sar"), F.lit(case).alias("pattern_id"), F.lit("CYCLE").alias("typology"))
+    _, said, _ = run_job(spark, made, **{J.tables()["ach_transfer_daily"]: features.unionByName(moves.crossJoin(row)), J.tables()["txn_label"]: labels.unionByName(bad)})
+    of = {(one.variant, one.way, one.value): one.cases for one in said["missed"]}
+    assert of[H, "paid before", "both ways"] == 1 and of[H, "paid before", "never"] == of[H, "all", "all"] - 1 and (H, "paid before", "one way") not in of
+    assert run_job(spark, made, **{J.tables()["ach_transfer_daily"]: features.where("business_date <> DATE'2022-08-05'")})[:2] == (1, {})      # a hole in the month before
 
 
 def test_the_same_rows_give_the_same_model_in_any_order(spark, made):
