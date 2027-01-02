@@ -1,0 +1,67 @@
+"""The few calls of MLflow that a training job makes: a run in an experiment, its numbers, and its files. Standard library only, so that the image of the jobs does not need
+MLflow, and with the token of the job's own Keycloak client, whose audience has `mlflow` in it (deploy/values/mlflow/README.md).
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API, FILES = "/api/2.0/mlflow/", "/api/2.0/mlflow-artifacts/artifacts/"
+
+
+class MlflowError(RuntimeError):
+    """MLflow refused, or answered something else than expected. Never holds a token."""
+
+
+def own_token() -> str:
+    """Of the identity that runs the job: the same variables that the connector of Unity Catalog uses."""
+    form = {"grant_type": "client_credentials", "client_id": os.environ["UC_OAUTH_CLIENT_ID"], "client_secret": os.environ["UC_OAUTH_CLIENT_SECRET"]}
+    with urllib.request.urlopen(os.environ["UC_OAUTH_TOKEN_URL"], urllib.parse.urlencode(form).encode(), timeout=30) as answer:
+        return json.load(answer)["access_token"]
+
+
+class Mlflow:
+    def __init__(self, address: str, token=own_token):
+        self.address, self.token = address.rstrip("/"), token
+
+    def call(self, method: str, path: str, body: dict | bytes | None = None) -> dict:
+        data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
+        # a new token for each call: a training takes longer than a token lives
+        headers = {"Authorization": f"Bearer {self.token()}", "Content-Type": "application/octet-stream" if isinstance(body, bytes) else "application/json"}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.address + path, data, headers, method=method), timeout=120) as answer:
+                text = answer.read()
+        except urllib.error.HTTPError as error:
+            raise MlflowError(f"{method} {path.split('?')[0]}: {error.code} {error.read().decode(errors='replace')[:300]}") from None
+        return json.loads(text) if text else {}
+
+    def experiment(self, name: str) -> str:
+        """The id of the experiment, made when it is not there."""
+        try:
+            return self.call("GET", f"{API}experiments/get-by-name?{urllib.parse.urlencode({'experiment_name': name})}")["experiment"]["experiment_id"]
+        except MlflowError as error:
+            if ": 404 " not in str(error):
+                raise
+        return self.call("POST", API + "experiments/create", {"name": name})["experiment_id"]
+
+    def start(self, experiment_id: str, name: str, tags: dict[str, str]) -> tuple[str, str]:
+        """(the id of the run, the folder of its files in the proxy)."""
+        info = self.call("POST", API + "runs/create", {"experiment_id": experiment_id, "run_name": name, "start_time": int(time.time() * 1000),
+                                                       "tags": [{"key": k, "value": v} for k, v in tags.items()]})["run"]["info"]
+        place = info["artifact_uri"]
+        if not place.startswith("mlflow-artifacts:/"):
+            raise MlflowError(f"the files of the run would go to {place.split(':')[0]}, and not through MLflow")
+        return info["run_id"], place.removeprefix("mlflow-artifacts:").lstrip("/")
+
+    def say(self, run_id: str, params: dict[str, object], metrics: dict[str, float]) -> None:
+        now = int(time.time() * 1000)
+        self.call("POST", API + "runs/log-batch", {"run_id": run_id, "params": [{"key": k, "value": str(v)} for k, v in params.items()],
+                                                   "metrics": [{"key": k, "value": v, "timestamp": now, "step": 0} for k, v in metrics.items()]})
+
+    def store(self, folder: str, name: str, content: bytes) -> None:
+        self.call("PUT", FILES + urllib.parse.quote(f"{folder}/{name}"), content)
+
+    def end(self, run_id: str, went_well: bool) -> None:
+        self.call("POST", API + "runs/update", {"run_id": run_id, "status": "FINISHED" if went_well else "FAILED", "end_time": int(time.time() * 1000)})

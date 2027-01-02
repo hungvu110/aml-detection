@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS model_gov.model_version (
     PRIMARY KEY (model_id, version),
     CONSTRAINT validator_not_developer CHECK (validator IS NULL OR validator <> developer)
 );
+ALTER TABLE model_gov.model_version ADD COLUMN IF NOT EXISTS mlflow_run_id text CHECK (mlflow_run_id <> '');      -- where the artifact is, frozen with its hash
+CREATE UNIQUE INDEX IF NOT EXISTS one_submission_per_run ON model_gov.model_version (mlflow_run_id);
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_model ON model_gov.model_version (model_id) WHERE status = 'ACTIVE';
 
 SELECT 'ALTER TABLE model_gov.model_version ENABLE ROW LEVEL SECURITY' FROM pg_class WHERE oid = 'model_gov.model_version'::regclass AND NOT relrowsecurity \gexec
@@ -57,8 +59,9 @@ BEGIN
     RETURN n;
 END $$;
 
+DROP FUNCTION IF EXISTS model_gov.transition(text, int, text, text, text);               -- the one before the run of MLflow was kept (3 January 2027)
 CREATE OR REPLACE FUNCTION model_gov.transition(p_model text, p_version int, p_to text,
-                                                p_sha text DEFAULT NULL, p_report text DEFAULT NULL)
+                                                p_sha text DEFAULT NULL, p_report text DEFAULT NULL, p_run text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = model_gov, pg_temp
 AS $$
@@ -73,7 +76,8 @@ BEGIN
 
     -- IS NOT TRUE and not NOT: a comparison with a missing hash is NULL, and NOT NULL would let it pass
     IF (
-        (r = 'role_developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
+        (r = 'role_developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL
+                              AND p_run IS NOT NULL) OR
         (r = 'role_validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED', 'REJECTED')
                          AND a <> v.developer AND p_report IS NOT NULL) OR
         (r = 'role_mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
@@ -90,15 +94,16 @@ BEGIN
     UPDATE model_version SET
         status          = p_to,
         artifact_sha256 = CASE WHEN p_to = 'SUBMITTED' THEN p_sha ELSE artifact_sha256 END,
+        mlflow_run_id   = CASE WHEN p_to = 'SUBMITTED' THEN p_run ELSE mlflow_run_id END,
         validator       = CASE WHEN v.status = 'SUBMITTED' THEN a ELSE validator END,
         report_uri      = CASE WHEN v.status = 'SUBMITTED' THEN p_report ELSE report_uri END,
         validated_at    = CASE WHEN v.status = 'SUBMITTED' THEN current_date ELSE validated_at END
      WHERE model_id = p_model AND version = p_version;
 END $$;
 
-REVOKE ALL ON FUNCTION model_gov.draft(text), model_gov.transition(text, int, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION model_gov.draft(text), model_gov.transition(text, int, text, text, text, text) FROM PUBLIC;
 GRANT USAGE  ON SCHEMA model_gov TO role_developer, role_validator, role_mlops, role_auditor;
 GRANT SELECT ON model_gov.model_version, model_gov.v_revalidation_overdue TO role_developer, role_validator, role_mlops, role_auditor;
 GRANT EXECUTE ON FUNCTION model_gov.draft(text) TO role_developer;
-GRANT EXECUTE ON FUNCTION model_gov.transition(text, int, text, text, text) TO role_developer, role_validator, role_mlops;
+GRANT EXECUTE ON FUNCTION model_gov.transition(text, int, text, text, text, text) TO role_developer, role_validator, role_mlops;
 RESET ROLE;

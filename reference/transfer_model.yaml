@@ -30,9 +30,9 @@ splits:
 # each check.
 #
 # The model has known since then how often the two accounts of a transfer paid each other in the 28 days before, each way (`pair_history` in transfer_model.py). Without it
-# 40 of the 60 cases of LI-Large that the trial missed were between accounts that knew each other. The check is the model as it was before, on the same days.
-checks:
-  without_pair_history: { drop: [pair_out_n_before, pair_back_n_before] }
+# 40 of the 60 cases of LI-Large that the trial missed were between accounts that knew each other. On HI-Small it helped; on these days it did not (pull request 175: 98.1 and
+# 85.7 percent with it, 97.5 and 85.7 without), so `final` leaves it out, and with it the trial.
+checks: {}
 settings: { learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 200, feature_fraction: 0.8, bagging_fraction: 0.8, bagging_freq: 1, lambda_l2: 1.0 }
 # What is looked at on the holdout, once, and when it passes. Written and agreed to by the owner on 2 January 2027, before the look. The trial of `validation` (pull
 # request 168): with 1 500 transfers a day the model finds 97.8 and 85.9 percent of the cases it was kept from, and learns the pattern, not the answers. The hour and the
@@ -41,16 +41,17 @@ settings: { learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 200, feature_
 # It learns until the end of September, as it would when it runs. Judged by the cases that it has learnt nothing from: those held back, and those that began later.
 # `looked_at`: the day of the look. With a day there the job refuses another one.
 #
-# The trial above and the look below were of the model without the history of the pair.
-#
 # The look of 2 January 2027 (run `ml_confirm`): it does NOT pass. With R6 it finds 78.2 percent of the 1 354 cases (98.4 of the 252 of HI-Large, 73.6 of the 1 102 of
 # LI-Large), and 92.2 percent of the transfers are right, at 1 362 alerts a day. The rules in use on the same days: 49.7 percent at 977. The holdout is used up: whatever
 # is changed because of these numbers needs other days or another data set to be judged on.
 final:
   learn_until: 2022-09-30
-  drop: [hour_of_day, day_of_week]
+  drop: [hour_of_day, day_of_week, pair_out_n_before, pair_back_n_before]          # the last two did not exist at the look: they are left out so that it is the same model
   transfers_per_day: 1500
   beside: [R6]
   least_cases: 0.85                     # of both data sets together
   least_right: 0.70                     # of the transfers that are looked at
   looked_at: 2027-01-02
+  # What the look found, for the report that goes with the model (mode `release`)
+  look: { passes: false, cases: 0.782, cases_hi_large: 0.984, cases_li_large: 0.736, judged: 1354, right: 0.922, alerts_per_day: 1362, cases_of_the_rules: 0.497, alerts_of_the_rules: 977 }
+  why_still: The owner chose on 2 January 2027 to run it beside the rules, on trial. Its alerts are marked and nobody works on them. It does not replace a rule.

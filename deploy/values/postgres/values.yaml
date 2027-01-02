@@ -28,3 +28,17 @@ provision:
   - name: mlflow_auth
     connectionLimit: 25
     password: { namespace: aml, secret: mlflow-db, key: mlflow_auth }
+  # The approval of models (doc 07): who submits a version, and who makes a validated one active. Two logins, and the validator will be a third: what each may do is in
+  # the role that it may take. They have no database and no rights of their own.
+  - name: model_developer
+    database: false
+    connectionLimit: 5
+    memberOf: [role_developer]
+    statementTimeout: 30s
+    password: { namespace: aml, secret: model-gov-db, key: model_developer }
+  - name: model_mlops
+    database: false
+    connectionLimit: 5
+    memberOf: [role_mlops]
+    statementTimeout: 30s
+    password: { namespace: aml, secret: model-gov-db, key: model_mlops }
