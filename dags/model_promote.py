@@ -13,7 +13,7 @@ from airflow.sdk import DAG, Param
 from kubernetes.client import models as k8s
 
 from aml_common import model_promote
-from aml_common.spark_app import TOKEN_URL
+from aml_common.spark_app import MLFLOW_URI, TOKEN_URL
 
 IDENTITY, LOGIN = "svc-mlops", "model_mlops"
 
@@ -47,6 +47,6 @@ with DAG(
         task_id="promote", python_callable=promote, execution_timeout=timedelta(minutes=10), retries=2, retry_delay=timedelta(minutes=1),
         executor_config={"pod_override": k8s.V1Pod(spec=k8s.V1PodSpec(service_account_name=IDENTITY, containers=[k8s.V1Container(name="base", env=[
             _plain("UC_OAUTH_TOKEN_URL", TOKEN_URL), _plain("UC_OAUTH_CLIENT_ID", IDENTITY), _secret("UC_OAUTH_CLIENT_SECRET", "uc-clients", IDENTITY),
-            _plain("MLFLOW_URI", "http://mlflow.aml.svc.cluster.local:5000"), _plain("MODEL_GOV_HOST", "postgres.platform.svc.cluster.local"), _plain("MODEL_GOV_USER", LOGIN),
+            _plain("MLFLOW_URI", MLFLOW_URI), _plain("MODEL_GOV_HOST", "postgres.platform.svc.cluster.local"), _plain("MODEL_GOV_USER", LOGIN),
             _secret("MODEL_GOV_PASSWORD", "model-gov-db", LOGIN)])]))},
     )

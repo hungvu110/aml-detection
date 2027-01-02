@@ -20,13 +20,15 @@ says and nothing else, and what somebody got on a model because they made it is 
 | `grp_validator`, `grp_mlro`, `grp_auditor` | read | read |
 | `svc-mlops` | start runs | register versions, set aliases |
 | `access-console` | read, for the page on which a validator concludes | read |
+| `svc-detect` | read, to score with the `champion` (DAG `score_transfers_ibm`) | read |
 | `grp_investigator`, `grp_admin` | cannot sign in | |
 
 MLflow has one right, `EDIT`, for registering a version and for setting an alias. An analyst with `EDIT` on models could make any version the `champion`, so only `svc-mlops`
 has it: a model is submitted by the DAG `model_train_submit`, which an administrator of Airflow starts for an analyst.
 
-The files of the registered versions are in the experiments of `svc-mlops`, so no person can replace them. A job that loads a model still compares the file with the hash in
-`model_gov`, and takes nothing else.
+The files of the registered versions are in the experiments of `svc-mlops`, so no person can replace them. The DAG `model_promote` compares the
+file with the hash in `model_gov` before it moves `champion`. The scoring job cannot read `model_gov`: it compares the file with the hash that the version was registered with, which
+only `svc-mlops` can write.
 
 **When a person leaves:** take them out in Keycloak, and start the pod again. Their page ends with the session of Keycloak, but whoever signed in may have asked MLflow for an
 access token, which lives up to a year. The start takes back every access token of everybody; who still needs one asks again.

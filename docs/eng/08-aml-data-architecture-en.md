@@ -126,6 +126,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, pulling APIs from external s
 | `aml_weekly` | Weekly | UC6, OpenSanctions download and full re-screening, OPTIMIZE and VACUUM |
 | `model_train_submit` | Monthly or manual | Train, automatic gate, submit (document 07) |
 | `model_promote` | By hand, after a version is `VALIDATED` | Makes it `ACTIVE` in `model_gov` and sets the `champion` alias (document 07) |
+| `score_transfers_ibm` | Daily, from 30 October to 5 November 2022 to begin with | The `champion` scores the ACH transfers of IBM, in shadow: its alerts in `gold.alert_raw` are marked and nobody works on them |
 | `access_sync` | (planned, never written) | Was to generate access config and check drift; the AML Access Console (document 14) and the charts in Git do it instead |
 | `metadata_sync` | Daily | Pushes tables, owners, classes, lineage, check results and glossary into DataHub (section 8.7) |
 
@@ -338,7 +339,7 @@ The data is synthetic, so there is no deletion duty under Law 14/2022; the desig
 Two design points:
 
 - **Superset must go through Kyuubi, never read Delta directly.** If Superset held MinIO keys, every OPA mask would be bypassed. Kyuubi runs a Spark engine per user, so Superset's user name must be passed down (impersonation). Whether the Superset–Kyuubi connection can do this is **not verified**; if it cannot, dashboards only use C6 aggregate tables through a shared identity that sees C6 only.
-- **No scoring API.** M1 scores are computed in UC5 with the `champion` version and stored with the case. KServe is deferred (P3).
+- **No scoring API.** The transfer model of IBM scores in a Spark job each day (section 3.1). M1 scores are computed in UC5 with the `champion` version and stored with the case. KServe is deferred (P3).
 
 ## 6. MLOps
 
@@ -354,7 +355,8 @@ Two design points:
 | Training | Python pod (LightGBM or XGBoost) | Reads the built training set; logs runs, metrics and artifacts to MLflow |
 | Automatic gate | A task in `model_train_submit` | Minimum PR-AUC, label-leak check (T13), data tests |
 | Validation and activation | Postgres `model_gov` (document 07) | `SUBMITTED` → `VALIDATED` (validator, 8-week holdout) → `ACTIVE` (`champion` alias) |
-| Scoring | UC5, identity `svc-case` | Loads the model by the `champion` alias, scores alerts, stores the score and model version with the case |
+| Scoring of transfers | DAG `score_transfers_ibm`, identity `svc-detect` | The transfer model of IBM makes alerts of its own, so it runs with the detection and not in UC5: loads the `champion`, compares its file with the hash that was registered, scores every ACH transfer of the day, writes alerts that are always `is_shadow` |
+| Scoring of alerts (M1, not yet) | UC5, identity `svc-case` | Loads the model by the `champion` alias, scores alerts, stores the score and model version with the case |
 | Monitoring | Daily DAG | Per-feature PSI (from `features.feature_stats_daily`), score distribution, alert rate → `gold.model_monitoring` |
 | Cross-domain evaluation | UC6 | M1–M4 → `aml_analysis.evaluation.cross_domain_eval` |
 

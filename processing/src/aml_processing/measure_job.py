@@ -86,7 +86,8 @@ def run_rules(spark, source: str, first_day: str, last_day: str, run_id: str, re
     log.info("the measurement of the rules started", source=source, first_day=first, last_day=last, run_id=run_id)
     log.section("2/6 read the alerts and the labels")
     # with the alerts after the range: they can point at transactions and cases inside it, and a month must not get other numbers when it is measured alone
-    alerts, labels = read(names["alert_raw"]).where(F.col("business_date") >= F.lit(first)).persist(), read(names["txn_label"])
+    # not those of the model on trial (detector ML): a day on which only the model ran would look like a day on which the rules found nothing
+    alerts, labels = read(names["alert_raw"]).where((F.col("business_date") >= F.lit(first)) & F.col("detector").isin("RULE", "GRAPH")).persist(), read(names["txn_label"])
     found = M.evidence(alerts, labels.where(F.col("business_date") >= F.lit(first - LOOK_BACK)) if source == S.IBM else labels).persist()
     frames = [alerts, found]
     try:

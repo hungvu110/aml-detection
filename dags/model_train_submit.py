@@ -14,10 +14,9 @@ from kubernetes.client import models as k8s
 from aml_common import model_submit
 from aml_common.bronze_dag import NAMESPACE
 from aml_common.rules_dag import MANY_PARTS_CONF
-from aml_common.spark_app import TOKEN_URL, spark_application
+from aml_common.spark_app import MLFLOW_URI, TOKEN_URL, spark_application
 
 IDENTITY, LOGIN = "svc-mlops", "model_developer"
-MLFLOW = "http://mlflow.aml.svc.cluster.local:5000"
 
 
 def _plain(name: str, value: str) -> k8s.V1EnvVar:
@@ -54,7 +53,7 @@ with DAG(
         namespace=NAMESPACE,
         template_spec=spark_application(
             name="model-train-submit-{{ dag_run.run_after | ds_nodash }}", identity=IDENTITY, main_file="local:///opt/aml/train_transfer_model.py",
-            arguments=["release", "--run-id", "{{ run_id }}", "--mlflow", MLFLOW], catalogs=("aml_ibm", "aml_labels"),
+            arguments=["release", "--run-id", "{{ run_id }}", "--mlflow", MLFLOW_URI], catalogs=("aml_ibm", "aml_labels"),
             # the model is trained in Python, beside the JVM of the driver: its memory is the overhead and not the heap
             spark_conf={**MANY_PARTS_CONF, "spark.driver.memoryOverhead": "3g"}, driver_memory="2g", executor_cores=2, executor_memory="3g",
         ),
@@ -64,7 +63,7 @@ with DAG(
         task_id="submit", python_callable=submit, execution_timeout=timedelta(minutes=10), retries=2, retry_delay=timedelta(minutes=1),
         executor_config=_pod([
             _plain("UC_OAUTH_TOKEN_URL", TOKEN_URL), _plain("UC_OAUTH_CLIENT_ID", IDENTITY), _secret("UC_OAUTH_CLIENT_SECRET", "uc-clients", IDENTITY),
-            _plain("MLFLOW_URI", MLFLOW), _plain("MODEL_GOV_HOST", "postgres.platform.svc.cluster.local"), _plain("MODEL_GOV_USER", LOGIN),
+            _plain("MLFLOW_URI", MLFLOW_URI), _plain("MODEL_GOV_HOST", "postgres.platform.svc.cluster.local"), _plain("MODEL_GOV_USER", LOGIN),
             _secret("MODEL_GOV_PASSWORD", "model-gov-db", LOGIN)]),
     )
     train >> hand_over

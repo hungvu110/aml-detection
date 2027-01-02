@@ -693,7 +693,7 @@ CREATE TABLE IF NOT EXISTS aml_${src}.gold.alert_raw (
     alert_id                           STRING                NOT NULL COMMENT 'UUID',
     business_date                      DATE                  NOT NULL COMMENT 'The day the alert was raised',
     account_key                        STRING                NOT NULL COMMENT 'The account that was alerted on',
-    detector                           STRING                NOT NULL COMMENT 'SCREENING, RULE or GRAPH',
+    detector                           STRING                NOT NULL COMMENT 'SCREENING, RULE, GRAPH or ML',
     rule_id                            STRING                NOT NULL COMMENT 'Rule or pattern type',
     rule_version                       STRING                NOT NULL COMMENT 'The parameter version in force when the alert was raised',
     variant                            STRING                COMMENT 'Which variant computes it, e.g. balance or flow',
@@ -1060,7 +1060,7 @@ ALTER TABLE aml_labels.${src}.screening_truth ADD CONSTRAINT ck_screening_truth_
 ALTER TABLE aml_${src}.features.account_counterparty_daily ADD CONSTRAINT ck_account_counterparty_daily_1 CHECK (direction IN ('IN','OUT'));
 ALTER TABLE aml_amlgentex.gold.customer_risk_daily ADD CONSTRAINT ck_customer_risk_daily_1 CHECK (risk_tier IN ('LOW','MEDIUM','HIGH'));
 ALTER TABLE aml_${src}.gold.screening_hit ADD CONSTRAINT ck_screening_hit_1 CHECK (status IN ('PENDING','CONFIRMED','DISMISSED'));
-ALTER TABLE aml_${src}.gold.alert_raw ADD CONSTRAINT ck_alert_raw_1 CHECK (detector IN ('SCREENING','RULE','GRAPH'));
+ALTER TABLE aml_${src}.gold.alert_raw ADD CONSTRAINT ck_alert_raw_1 CHECK (detector IN ('SCREENING','RULE','GRAPH','ML'));
 ALTER TABLE aml_amlgentex.gold.aml_case ADD CONSTRAINT ck_aml_case_1 CHECK (status IN ('NEW','IN_REVIEW','CLOSED','STR_FILED'));
 ALTER TABLE aml_amlgentex.gold.case_decision ADD CONSTRAINT ck_case_decision_1 CHECK (decision IN ('STR_FILED','CLOSED_NO_ACTION'));
 ALTER TABLE aml_amlgentex.gold.case_decision ADD CONSTRAINT ck_case_decision_2 CHECK (decision_source IN ('SIMULATOR','HUMAN'));

@@ -1,12 +1,14 @@
-"""The few calls of MLflow that a training job makes: a run in an experiment, its numbers, and its files. Standard library only, so that the image of the jobs does not need
+"""The few calls of MLflow that the jobs make: for a training a run in an experiment, its numbers and its files, and for the scoring the champion. Standard library only, so that the image of the jobs does not need
 MLflow, and with the token of the job's own Keycloak client, whose audience has `mlflow` in it (deploy/values/mlflow/README.md).
 """
+import hashlib
 import json
 import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import NamedTuple
 
 API, FILES = "/api/2.0/mlflow/", "/api/2.0/mlflow-artifacts/artifacts/"
 
@@ -22,20 +24,41 @@ def own_token() -> str:
         return json.load(answer)["access_token"]
 
 
+class Champion(NamedTuple):
+    version: str                            # in model_gov, where it was approved; MLflow counts its own
+    text: bytes                             # the model, as LightGBM writes it
+    manifest: dict
+
+
 class Mlflow:
     def __init__(self, address: str, token=own_token):
         self.address, self.token = address.rstrip("/"), token
 
-    def call(self, method: str, path: str, body: dict | bytes | None = None) -> dict:
+    def ask(self, method: str, path: str, body: dict | bytes | None = None) -> bytes:
         data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
         # a new token for each call: a training takes longer than a token lives
         headers = {"Authorization": f"Bearer {self.token()}", "Content-Type": "application/octet-stream" if isinstance(body, bytes) else "application/json"}
         try:
             with urllib.request.urlopen(urllib.request.Request(self.address + path, data, headers, method=method), timeout=120) as answer:
-                text = answer.read()
+                return answer.read()
         except urllib.error.HTTPError as error:
             raise MlflowError(f"{method} {path.split('?')[0]}: {error.code} {error.read().decode(errors='replace')[:300]}") from None
-        return json.loads(text) if text else {}
+
+    def call(self, method: str, path: str, body: dict | bytes | None = None) -> dict:
+        return json.loads(self.ask(method, path, body) or b"{}")
+
+    def champion(self, model: str) -> Champion:
+        """The version that the DAG model_promote made the champion, when its file is the one that was registered: the hash is a tag of the version."""
+        said = self.call("GET", f"{API}registered-models/alias?{urllib.parse.urlencode({'name': model, 'alias': 'champion'})}")["model_version"]
+        tags = {t["key"]: t["value"] for t in said.get("tags", [])}
+        if not said["source"].startswith("mlflow-artifacts:/") or "model_gov_version" not in tags:
+            raise MlflowError(f"the champion of {model} is version {said['version']}, which did not come by the way of document 07")
+        folder = said["source"].removeprefix("mlflow-artifacts:").lstrip("/")
+        text, manifest = (self.ask("GET", FILES + urllib.parse.quote(f"{folder}/{name}")) for name in ("model.txt", "manifest.json"))
+        manifest, found = json.loads(manifest), hashlib.sha256(text).hexdigest()
+        if not found == manifest["model_sha256"] == tags.get("model_sha256"):
+            raise MlflowError(f"the file of the champion has the hash {found}, and version {said['version']} was registered with {tags.get('model_sha256')}: it is not the file that was approved")
+        return Champion(tags["model_gov_version"], text, manifest)
 
     def experiment(self, name: str) -> str:
         """The id of the experiment, made when it is not there."""

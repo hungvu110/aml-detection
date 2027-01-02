@@ -43,7 +43,9 @@ The row "model to `champion`: `analyst` proposes, `mlro` approves" in table 4.3 
 
 **The 8-week holdout** (Q3): the last 8 weeks, never used for training or threshold selection; it holds labels, so it belongs to the most sensitive class (C5), lives in the labels catalog and is readable only by the validator. Each revalidation cycle takes a fresh holdout, because a holdout used repeatedly slowly "leaks".
 
-**Deliberately left out:** parallel (shadow) runs, automatic demotion on drift, risk tiers, separate findings and approval tables, object lock for evidence. Each one is another state or another table; add it when there is a real need.
+**One model runs in shadow (2 January 2027).** The transfer model of IBM did not pass its look at the holdout (78 percent of the cases, where 85 were needed), and the owner chose to run it beside the rules all the same. It is `ACTIVE`, because only an approved file may score, but every alert it makes is marked `is_shadow` and nobody works on it. That is fixed in the code of the scoring job, and there is no new state for it. To let its alerts count is another decision, with days that nobody has looked at yet.
+
+**Deliberately left out:** shadow runs as a state of their own, automatic demotion on drift, risk tiers, separate findings and approval tables, object lock for evidence. Each one is another state or another table; add it when there is a real need.
 
 ## 4. One table, one function on Postgres (tested)
 
@@ -148,7 +150,7 @@ The constraints live in `CHECK validator <> developer`, in the function's condit
 | Keycloak | Add the `validator` group; add the `svc-mlops` machine client |
 | OPA / MinIO | Holdout only for `validator`: OPA filters rows for `analyst`, MinIO blocks prefixes for `svc-mlops` (document 06, section 6.5); the evidence bucket has versioning on |
 | MLflow | Only `svc-mlops` sets the `champion` alias. MLflow has no right for aliases alone: who may register a version may set one. So only `svc-mlops` may edit models, and an `analyst` submits through the DAG (checked on 2 January 2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 2 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; since 2 January 2027, started by hand, so that no model runs before a person says when). It takes the hash of the file in MLflow again, because Postgres cannot see the file, and moves `champion` after Postgres agreed. Monitoring uses the existing DAG |
+| Airflow | Two new DAGs: `model_train_submit` (train, gate, submit; for the transfer model of IBM since 2 January 2027, with a report beside the file in MLflow) and `model_promote` (activates a `VALIDATED` version; since 2 January 2027, started by hand, so that no model runs before a person says when). It takes the hash of the file in MLflow again, because Postgres cannot see the file, and moves `champion` after Postgres agreed. The champion scores in `score_transfers_ibm` (`svc-detect`, which may only read in MLflow). Monitoring uses the existing DAG |
 | Postgres | The `model_gov` schema from section 4 |
 
 ## 6. Negative tests

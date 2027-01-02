@@ -192,7 +192,7 @@ Grain answers the question "what is one row of this table". Every table below ha
 | --- | --- | --- | --- | --- | --- |
 | `customer_risk_daily` | One account on one day | account_key, business_date | (none, one file a month) | AMLGentex | UC1 |
 | `screening_hit` | One match between an account and an entity on a list | hit_id | (none: a few thousand rows for each screening) | Both | UC2 |
-| `alert_raw` | One alert: one rule matching one account on one day, or one graph pattern | alert_id | (none: a day has a handful of alerts) | Both | UC3, UC4, UC5 |
+| `alert_raw` | One alert: one rule matching one account on one day, or one graph pattern, or one sender that the transfer model of IBM points at on one day | alert_id | (none: a day has a handful of alerts) | Both | UC3, UC4, UC5 |
 | `graph_pattern_hit` | One graph pattern, on the day of its last transfer | hit_id | (none: a month has a dozen hits) | AMLGentex, IBM later | UC4 |
 | `aml_case` | One investigation case | case_id | opened_date | AMLGentex | UC5 |
 | `case_alert` | One alert belonging to one case | case_id, alert_id | (none) | AMLGentex | UC5 |

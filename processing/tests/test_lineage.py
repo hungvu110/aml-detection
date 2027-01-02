@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from aml_processing import daily_job, experiment_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job, tuning_job
+from aml_processing import daily_job, experiment_job, features_job, graph_job, labels_job, measure_job, risk_job, rules_job, screening_job, static_job, transaction_job, transfer_features_job, transfer_scoring, tuning_job
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ("amlgentex", "ibm")
@@ -60,8 +60,9 @@ def test_the_jobs_of_the_tiers_the_rules_and_the_graph():
     assert declared("amlgentex", "detect_rules_<source>") == {risk["customer_risk_daily"]: {risk["account_profile"], risk["account_edge_daily"]},
                                                               rules["alert_raw"]: {rules["transaction"], rules["account_counterparty"], rules["customer_risk_daily"], *of_the_graph},
                                                               graph["graph_pattern_hit"]: of_the_graph}
-    ibm = rules_job.tables("ibm")
-    assert declared("ibm", "detect_rules_<source>") == {ibm["alert_raw"]: {ibm["transaction"], ibm["bank"], ibm["account_counterparty"]}}
+    ibm, model = rules_job.tables("ibm"), transfer_scoring.tables()          # DataHub keeps one job for each table, so the one of the rules names what the model reads too
+    assert declared("ibm", "detect_rules_<source>") == {ibm["alert_raw"]: {ibm["transaction"], ibm["bank"], ibm["account_counterparty"], model["ach_transfer_daily"]}}
+    assert model["alert_raw"] == ibm["alert_raw"]
 
 
 @pytest.mark.parametrize("source", SOURCES)
