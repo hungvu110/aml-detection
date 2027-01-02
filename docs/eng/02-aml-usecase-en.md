@@ -230,8 +230,8 @@ The starting rule set. Thresholds are invented and would be converted into the d
 | R2 Money in then straight out | Money out ≥ 90% of money in, and money in ≥ 200 million | 2 days (AMLGentex) · 48 hours (IBM) | Pass-through | Yes, M1–M3 on 04/03 | AMLGentex (balance variant), IBM (flow variant) |
 | R3 Many counterparties | Sending to or receiving from 3 or more new accounts | 1 day (AMLGentex) · 24 hours (IBM) | Simple fan-out, fan-in | Yes, X on 03/03 and Y on 04/03 | AMLGentex, IBM |
 | R4 High-risk counterparty | Sending to or receiving from a bank on the FATF list, or a bank whose `bank_category` is `CRYPTO_EXCHANGE` | 1 day | High-risk jurisdiction, crypto exposure | No (X never deals with this group) | IBM only (needs `silver.bank`) |
-| R6 Slow spread (on trial) | 3 or more accounts first met within the window, each paid a large sum | 28 days | Fan-out over weeks | No | IBM |
-| R7 Gathering (on trial) | 4 or more accounts first met within the window, each paying in a large sum | 28 days | Fan-in over weeks | No | IBM |
+| R6 Slow spread | 3 or more accounts first met within the window, each paid a large sum | 28 days | Fan-out over weeks | No | IBM |
+| R7 Gathering (not in use) | 4 or more accounts first met within the window, each paying in a large sum | 28 days | Fan-in over weeks | No | IBM |
 | R5 High-risk customer | As R1–R3, but with thresholds 30% lower if the UC1 tier is high | As the underlying rule | Combination | Y is caught earlier | AMLGentex only (needs UC1's risk tier) |
 
 **What runs (30 Dec 2026): R2 and R3 on AMLGentex**, the DAG `detect_rules_amlgentex`, one month at a time, alerts in `gold.alert_raw`. The thresholds are in `reference/rules.yaml`, a file of the repository: a pull request is the approval of a threshold, until UC6 proposes thresholds and needs the table `aml_shared.config.rule_config`. Measured on the data, they differ from the table above:
@@ -243,7 +243,7 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **R5 (1 January 2027) is two rules, `R5_R2` and `R5_R3`:** R2 and R3 with their size 30 percent lower, for customers who were HIGH **the day before** (the tier of the day itself is made with the money of the alert). The window and the share of R2 stay, and what the rule itself raised is not raised again. `R5_R2` (1,400 in) adds 16 alerts in 2025. `R5_R3` (2 new counterparties, since 30 percent less than 3 is 2.1) would add 189, half of all alerts in use, so it runs as `SHADOW`. Measured the same day: `R5_R2` has 2 right alerts of 16 and catches one more laundering case (33 instead of 32 of 70); `R5_R3` has 6 of 189. Both stay as they are.
 - The rules read the transactions, so `features.account_txn_window_daily` is not needed here. It comes with the ranking model.
 
-**What runs on IBM since 2 January 2027** is version 2 of R2 and R3, with R4. R2: from 10,000 dollars in by ACH, 80 to 125 percent of it out by ACH, within 35 days. R3: 4 new receivers by ACH within 7 days. The threshold test chose them together, by the labels, for the most laundering cases under 1,200 alerts a day:
+**What runs on IBM since 2 January 2027** is version 2 of R2 and R3, with R4 and R6. R2: from 10,000 dollars in by ACH, 80 to 125 percent of it out by ACH, within 35 days. R3: 4 new receivers by ACH within 7 days. The threshold test chose them together, by the labels, for the most laundering cases under 1,200 alerts a day:
 
 | | Alerts a day | HI-Large: cases, laundering transactions | LI-Large: cases, laundering transactions | Right alerts, HI / LI |
 | --- | --- | --- | --- | --- |
@@ -256,8 +256,9 @@ The starting rule set. Thresholds are invented and would be converted into the d
 - **R1 is on trial (`SHADOW`):** in 97 days it raised no right alert. R4 was not tried.
 - **Most of the gain comes from looking at ACH only and for weeks.** ACH carries most of the laundering because the data was made so. On real payments expect less.
 
-- **Two rules are tried beside them: R6 and R7,** in the threshold test only. R2 and R3 can see the shape of 62 percent of the cases of HI-Large: none of the fan-ins, and a third of the fan-outs, because those take a month. R6 and R7 look for many new receivers or payers over 28 days, each with a large transfer, since ordinary accounts also meet new people, for small sums. No version of them is in use yet. On the large sets R6, with 3 receivers of 5,000 dollars or more, takes the cases caught from 68.2 to 73.0 percent of HI-Large and from 49.5 to 53.5 of LI-Large, for 118 alerts a day more. R7 is not worth its alerts: 16 and 6 percent of them are right.
-- **What more recall would cost** is in the log of `try_thresholds_ibm` as a price list: the cheapest way to each share of the cases, without the limit on alerts.
+- **R6 is in use beside them since 2 January 2027:** 3 accounts first met within 28 days, each paid 5,000 dollars or more by ACH. R2 and R3 can see the shape of 62 percent of the cases of HI-Large: none of the fan-ins, and a third of the fan-outs, because those take a month. With R6 the three catch 73.0 and 53.5 percent of the cases on 1 August to 30 September, for 1,152 alerts a day. On 1 October to 5 November R6 alone raised 55 alerts a day, of which 92 and 61 percent were right; the three together were not measured there.
+- **R7 is not in use.** Money gathered from many looks like a shop: of its alerts 29 and 9 percent were right on the days kept apart. The owner had first chosen R2, R6 and R7 without R3; on those days that caught 45.5 and 49.0 percent of the cases, not clearly better than 46.3 and 44.1 for R2 and R3.
+- **What more recall costs with rules** is in `reference/threshold_grid_ibm.yaml`, as a price list: 85 percent of the cases of August and September take about 3,745 alerts a day.
 
 Version 1, which follows, was the start.
 

@@ -232,8 +232,8 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 | R2 Tiền vào ra nhanh | Tiền ra ≥ 90% tiền vào và tiền vào ≥ 200 triệu | 2 ngày (AMLGentex) · 48 giờ (IBM) | Pass-through | Có, M1–M3 ngày 04/03 | AMLGentex (biến thể balance), IBM (biến thể flow) |
 | R3 Nhiều đối tác | Chuyển đến hoặc nhận từ ≥ 3 tài khoản mới | 1 ngày (AMLGentex) · 24 giờ (IBM) | Fan-out, fan-in đơn giản | Có, X ngày 03/03 và Y ngày 04/03 | AMLGentex, IBM |
 | R4 Đối tác rủi ro cao | Chuyển đến hoặc nhận từ ngân hàng thuộc danh sách FATF, hoặc ngân hàng có `bank_category = CRYPTO_EXCHANGE` | 1 ngày | Khu vực rủi ro cao, phơi nhiễm tiền số | Không (X không giao dịch với nhóm này) | Chỉ IBM (cần `silver.bank`) |
-| R6 Phân tán dài ngày (đang thử) | Từ 3 tài khoản mới gặp trong cửa sổ, mỗi tài khoản nhận một khoản lớn | 28 ngày | Phân tán trong nhiều tuần | Không | IBM |
-| R7 Gom tiền (đang thử) | Từ 4 tài khoản mới gặp trong cửa sổ, mỗi tài khoản gửi vào một khoản lớn | 28 ngày | Gom tiền trong nhiều tuần | Không | IBM |
+| R6 Phân tán dài ngày | Từ 3 tài khoản mới gặp trong cửa sổ, mỗi tài khoản nhận một khoản lớn | 28 ngày | Phân tán trong nhiều tuần | Không | IBM |
+| R7 Gom tiền (không dùng) | Từ 4 tài khoản mới gặp trong cửa sổ, mỗi tài khoản gửi vào một khoản lớn | 28 ngày | Gom tiền trong nhiều tuần | Không | IBM |
 | R5 Khách rủi ro cao | Như R1–R3 nhưng ngưỡng hạ 30% nếu hạng UC1 là cao | Theo rule gốc | Kết hợp | Y bị bắt sớm hơn | Chỉ AMLGentex (cần hạng rủi ro của UC1) |
 
 **Phần đang có (30/12/2026): R2 và R3 trên AMLGentex**, DAG `detect_rules_amlgentex`, mỗi lần chạy một tháng, cảnh báo ghi vào `gold.alert_raw`. Ngưỡng nằm trong `reference/rules.yaml`, một file của repo: pull request chính là bước duyệt ngưỡng, cho đến khi UC6 đề xuất ngưỡng và cần bảng `aml_shared.config.rule_config`. Đo trên dữ liệu thật, các rule khác bảng trên ở những điểm sau:
@@ -245,7 +245,7 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R5 (01/01/2027) là hai rule, `R5_R2` và `R5_R3`:** R2 và R3 với quy mô hạ 30%, cho khách ở hạng HIGH vào **ngày hôm trước** (hạng của chính ngày đó đã tính cả số tiền gây ra cảnh báo). Cửa sổ và tỷ lệ của R2 giữ nguyên, và cái gì rule gốc đã báo thì không báo lại. `R5_R2` (1.400 tiền vào) thêm 16 cảnh báo trong năm 2025. `R5_R3` (2 đối tác mới, vì 3 hạ 30% là 2,1) sẽ thêm 189, bằng nửa số cảnh báo đang dùng, nên chạy ở trạng thái `SHADOW`. Kết quả đo cùng ngày: `R5_R2` đúng 2 trên 16 cảnh báo và bắt thêm một vụ rửa tiền (33 thay vì 32 trên 70); `R5_R3` đúng 6 trên 189. Cả hai được giữ nguyên.
 - Các rule đọc thẳng giao dịch, nên ở đây không cần `features.account_txn_window_daily`. Bảng đó làm cùng mô hình xếp hạng.
 
-**Từ 02/01/2027, IBM chạy** phiên bản 2 của R2 và R3, cùng với R4. R2: nhận từ 10.000 đô la qua ACH, chuyển đi 80 đến 125% số đó qua ACH, trong 35 ngày. R3: 4 người nhận mới qua ACH trong 7 ngày. Phần thử ngưỡng chọn chúng cùng nhau, có dùng nhãn, để bắt được nhiều vụ rửa tiền nhất trong giới hạn 1.200 cảnh báo mỗi ngày:
+**Từ 02/01/2027, IBM chạy** phiên bản 2 của R2 và R3, cùng với R4 và R6. R2: nhận từ 10.000 đô la qua ACH, chuyển đi 80 đến 125% số đó qua ACH, trong 35 ngày. R3: 4 người nhận mới qua ACH trong 7 ngày. Phần thử ngưỡng chọn chúng cùng nhau, có dùng nhãn, để bắt được nhiều vụ rửa tiền nhất trong giới hạn 1.200 cảnh báo mỗi ngày:
 
 | | Cảnh báo mỗi ngày | HI-Large: số vụ, giao dịch rửa tiền | LI-Large: số vụ, giao dịch rửa tiền | Cảnh báo đúng, HI / LI |
 | --- | --- | --- | --- | --- |
@@ -258,8 +258,9 @@ Bộ rule khởi đầu, ngưỡng là giả định, quy đổi theo đơn vị
 - **R1 chuyển sang chạy thử (`SHADOW`):** trong 97 ngày nó không có cảnh báo nào đúng. R4 không được thử.
 - **Phần lớn mức tăng đến từ việc chỉ xét ACH và nhìn lại nhiều tuần.** ACH mang phần lớn giao dịch rửa tiền là do cách tạo dữ liệu. Trên thanh toán thật, kết quả sẽ thấp hơn.
 
-- **Hai rule đang được thử bên cạnh: R6 và R7,** chỉ trong phần thử ngưỡng. R2 và R3 thấy được hình dạng của 62% số vụ HI-Large: không vụ gom tiền nào, và một phần ba số vụ phân tán, vì các vụ này kéo dài cả tháng. R6 và R7 tìm nhiều người nhận hoặc người gửi mới trong 28 ngày, mỗi người với một giao dịch lớn, vì tài khoản bình thường cũng gặp người mới nhưng với số tiền nhỏ. Chưa có phiên bản nào của chúng được dùng. Trên hai bộ lớn, R6 với 3 người nhận, mỗi người từ 5.000 đô la, nâng số vụ bắt được từ 68,2 lên 73,0% ở HI-Large và từ 49,5 lên 53,5% ở LI-Large, tốn thêm 118 cảnh báo mỗi ngày. R7 không đáng số cảnh báo nó tạo ra: chỉ 16 và 6% là đúng.
-- **Giá của việc tăng recall** nằm trong log của `try_thresholds_ibm` dưới dạng bảng giá: cách rẻ nhất để đạt từng tỷ lệ vụ, không áp giới hạn cảnh báo.
+- **R6 được dùng cùng chúng từ 02/01/2027:** 3 tài khoản mới gặp trong 28 ngày, mỗi tài khoản nhận từ 5.000 đô la qua ACH. R2 và R3 thấy được hình dạng của 62% số vụ HI-Large: không vụ gom tiền nào, và một phần ba số vụ phân tán, vì các vụ này kéo dài cả tháng. Có R6, cả ba bắt được 73,0 và 53,5% số vụ trên 01/08 đến 30/09, với 1.152 cảnh báo mỗi ngày. Trên 01/10 đến 05/11, riêng R6 tạo 55 cảnh báo mỗi ngày, 92 và 61% là đúng; cả ba cùng nhau thì chưa được đo ở đó.
+- **R7 không được dùng.** Gom tiền từ nhiều người trông giống một cửa hàng: chỉ 29 và 9% cảnh báo của nó là đúng trên những ngày để dành. Chủ dự án ban đầu chọn R2, R6 và R7, bỏ R3; trên những ngày đó cách này bắt được 45,5 và 49,0% số vụ, không hơn rõ rệt so với 46,3 và 44,1% của R2 và R3.
+- **Giá của việc tăng recall bằng rule** nằm trong `reference/threshold_grid_ibm.yaml`, dưới dạng bảng giá: 85% số vụ của tháng 8 và 9 cần khoảng 3.745 cảnh báo mỗi ngày.
 
 Phiên bản 1, mô tả dưới đây, là điểm bắt đầu.
 

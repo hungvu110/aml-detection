@@ -266,7 +266,7 @@ def test_the_rules_for_high_risk_only_lower_the_size_of_their_rule():
 def test_the_rules_of_ibm():
     """R1 and R4 need its cash and its banks; R5 needs the risk tiers, which it does not have."""
     rules = R.load_rules("IBM")
-    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R1", "1", True), ("R2", "2", False), ("R3", "2", False), ("R4", "1", False)]
+    assert [(r.rule_id, r.version, r.is_shadow) for r in rules] == [("R1", "1", True), ("R2", "2", False), ("R3", "2", False), ("R6", "1", False), ("R4", "1", False)]
     assert R.lookback_days(rules) == 34
 
 

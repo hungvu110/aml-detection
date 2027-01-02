@@ -68,6 +68,9 @@ keep_in_use: true                       # R2 and R3 stay at version 2, which was
 #
 # Every combination is run by the code of the detection itself. The versions in use are always tried too. A rule that is not kept can also be left out. Not R4: it needs the
 # banks, which svc-eval does not read, and on 1 to 10 September it raised 34 alerts a day on the two sets, 19 of 337 right, and found 0.2 percent of the laundering.
+# What came of it (2 January 2027): on the holdout A caught 45.5 and 49.0 percent of the cases for 1 047 alerts a day, and what was in use 46.3 and 44.1 for 960. R6 held
+# (55 alerts a day, 92 and 61 percent right), R7 did not (224 a day, 29 and 9 percent), and R3 was worth more than in August. So R6 is in use beside R2 and R3, and A is
+# not. The holdout is used up for R2, R3, R6 and R7.
 agreed:
   R2: { window_days: 35, min_amount_in: 10000, min_out_share: 0.8, max_out_share: 1.25, ach_only: 1 }
   R6: { window_days: 28, min_new_counterparties: 3, min_amount: 5000, ach_only: 1 }
