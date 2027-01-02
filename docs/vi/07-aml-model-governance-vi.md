@@ -148,7 +148,7 @@ Ràng buộc nằm ở `CHECK validator <> developer`, trong điều kiện củ
 | Keycloak | Thêm nhóm `validator`; thêm client máy `svc-mlops` |
 | OPA / MinIO | Holdout chỉ cho `validator`: OPA lọc dòng với `analyst`, MinIO chặn prefix với `svc-mlops` (tài liệu 06, mục 6.5); bucket bằng chứng bật versioning |
 | MLflow | Chỉ `svc-mlops` ghi alias `champion`. MLflow không có quyền riêng cho alias: ai đăng ký được phiên bản thì đặt được alias. Vì vậy chỉ `svc-mlops` được sửa mô hình, còn `analyst` nộp qua DAG (đã kiểm chứng 02/01/2027, `deploy/images/mlflow/e2e`) |
-| Airflow | Hai DAG mới: `model_train_submit` (đã có cho mô hình giao dịch IBM từ 02/01/2027, kèm báo cáo cạnh file trong MLflow; train, gate, nộp) và `model_promote` (chưa có; thấy bản `VALIDATED` thì kích hoạt). Giám sát dùng DAG sẵn có |
+| Airflow | Hai DAG mới: `model_train_submit` (đã có cho mô hình giao dịch IBM từ 02/01/2027, kèm báo cáo cạnh file trong MLflow; train, gate, nộp) và `model_promote` (có từ 02/01/2027; kích hoạt một bản `VALIDATED`, do người bấm chạy, để không mô hình nào tự chạy khi chưa ai quyết định). DAG này tính lại hash của file trong MLflow, vì Postgres không thấy được file, và chỉ chuyển `champion` sau khi Postgres đã chấp nhận. Giám sát dùng DAG sẵn có |
 | Postgres | Schema `model_gov` như mục 4 |
 
 ## 6. Kiểm thử âm

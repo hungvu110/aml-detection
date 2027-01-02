@@ -125,7 +125,7 @@ Streaming (Kafka, Spark Structured Streaming), CDC, kéo API từ hệ thống n
 | `aml_daily` | Ngày, `catchup=True`, `max_active_runs=1` | Bronze → silver → features → UC1–UC5 → đồng bộ |
 | `aml_weekly` | Tuần | UC6, tải OpenSanctions và sàng lọc lại toàn bộ, OPTIMIZE và VACUUM |
 | `model_train_submit` | Tháng hoặc tay | Train, gate tự động, nộp (tài liệu 07) |
-| `model_promote` | Khi có bản `VALIDATED` | Kích hoạt alias `champion` |
+| `model_promote` | Bấm tay, sau khi có bản `VALIDATED` | Chuyển bản đó sang `ACTIVE` trong `model_gov` và gán alias `champion` (tài liệu 07) |
 | `access_sync` | (dự định, chưa bao giờ được viết) | Lẽ ra sinh và kiểm lệch cấu hình quyền; AML Access Console (tài liệu 14) và các chart trong Git làm thay |
 | `metadata_sync` | Ngày | Đẩy bảng, owner, mức phân loại, lineage, kết quả kiểm tra và thuật ngữ vào DataHub (mục 8.7) |
 
