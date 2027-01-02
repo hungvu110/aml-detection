@@ -8,6 +8,8 @@ price of recall: the rules in use alone, and with so many of the best transfers 
 model is worth a table, an alert and the approval of document 07. `try` reads no label of the holdout. `confirm` refuses when `looked_at` of the file has a day: no
 table says that it ran, so the file must, and the pull request after the look writes it. Runs as svc-mlops, and its log holds totals only.
 
+It also divides the number of `final` between the data sets in the ways of `splits`, each with its own list of best transfers, and names the best of them.
+
 Then it asks whether the model learns the pattern or the answers: how much better it is on the days it learnt from, whether it finds the cases it was kept from as well
 as those it knows, what it does for accounts that it never saw launder, whether it fades from day to day, and what changes in `checks` do to it.
 
@@ -15,6 +17,7 @@ The rules are run here on the transfers of the feature table, because svc-mlops 
 need nothing else, but for the minute of a transfer, which the table gives as an hour. R4 looks at other payments too and is left out.
 """
 import argparse
+import dataclasses
 import time
 from datetime import timedelta
 
@@ -41,10 +44,20 @@ def _named(shares: dict[str, float], before: str = "") -> dict[str, str]:
     return {f"{before}{v}".replace("-", "_").lower(): f"{share:.3f}" for v, share in shares.items()}
 
 
+def _counted(numbers: dict[str, int], before: str) -> dict[str, int]:
+    return {f"{before}{v}".replace("-", "_").lower(): n for v, n in numbers.items()}
+
+
 def _stop(log: Log, why: str) -> int:
     log.section("result: failed")
     log.error(why)
     return 1
+
+
+def _scored(one, rows: np.ndarray, was_learnt: np.ndarray) -> list[M.Scored]:
+    top = one.iloc[rows]
+    return [M.Scored(variant, sender, bool(bad), case if isinstance(case, str) else None, bool(was))
+            for variant, sender, bad, case, was in zip(top["variant"], top["from_account_key"], top["is_sar"], top["pattern_id"], was_learnt[rows])]
 
 
 def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, rules: list[R.Rule] | None = None, log: Log | None = None, said: dict | None = None) -> int:
@@ -82,7 +95,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         bad = int(rows["is_sar"].sum())
         if not bad or bad == len(rows):
             return _stop(log, f"{bad} of the {len(rows)} transfers to learn from are laundering: there is nothing to tell apart")
-        models = {"model": M.Check(drop=final.drop) if is_last_look else M.Check(), **setup.checks}
+        models = {"model": M.Check(drop=final.drop), **setup.checks}
         fitted = {name: M.fit(rows, setup, check) for name, check in models.items()}
         model = fitted["model"]
         ap_learnt = M.average_precision(rows["is_sar"].to_numpy(dtype=bool), model.predict(M.matrix(rows, models["model"].features)), rows["weight"].to_numpy())
@@ -106,6 +119,8 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         log.section("4/5 score the transfers")
         kept = {name: {} for name in models}
         scores = {name: [] for name in models}
+        most = {v: max((split[v] for split in setup.splits), default=0) for v in setup.variants}
+        best_of = {v: {} for v in setup.variants}
         truth, learnt, strangers, where, when = [], [], [], [], []
         cases = {"held": {v: set() for v in setup.variants}, "learnt": {v: set() for v in setup.variants}}
         for n in range(days):
@@ -127,10 +142,11 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
             for name, check in models.items():
                 score = fitted[name].predict(M.matrix(one, check.features)).astype(np.float32)
                 scores[name].append(score)
-                best = M.best_first(score, ids)[:max(setup.transfers_per_day)]
-                top = one.iloc[best]
-                kept[name][day] = [M.Scored(variant, sender, bool(bad), case if isinstance(case, str) else None, bool(was))
-                                   for variant, sender, bad, case, was in zip(top["variant"], top["from_account_key"], top["is_sar"], top["pattern_id"], was_learnt[best])]
+                order = M.best_first(score, ids)
+                kept[name][day] = _scored(one, order[:max(setup.transfers_per_day)], was_learnt)
+                if name == "model":
+                    for v in setup.variants:
+                        best_of[v][day] = _scored(one, order[(one["variant"] == v).to_numpy()[order]][:most[v]], was_learnt)
         held = cases["held"]
         if not all(held.values()):
             return _stop(log, "a data set has no held case in the days that are judged: its recall would be a guess")
@@ -140,7 +156,7 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         unseen, score = ~unseen, np.concatenate(scores["model"])
         log.info("scored", transfers=len(everything), laundering=int(everything.sum()), share=f"{everything.mean():.5f}", average_precision=f"{M.average_precision(everything, score):.3f}",
                  average_precision_unseen=f"{M.average_precision(everything[unseen], score[unseen]):.3f}",
-                 **{f"held_cases_{v}".replace("-", "_").lower(): len(held[v]) for v in setup.variants})
+                 **_counted({v: len(held[v]) for v in setup.variants}, "held_cases_"))
 
         log.section("5/5 the price of recall")
         in_use = sorted({rule.rule_id for rule in rules})
@@ -155,6 +171,8 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
                 log.info("with the model", rules=name, transfers_per_day=step.transfers_per_day, alerts_per_day=f"{len(accounts) / days + step.new_alerts_per_day:.0f}", right_transfers=f"{step.right:.3f}",
                          right_unseen=f"{step.right_unseen:.3f}", **_named(step.recall))
 
+        if setup.splits:
+            _each_its_own(log, final, setup, best_of, raised, hit, held, days, said)
         log.section("does it learn the pattern or the answers")
         said["learnt days"], said["new days"] = ap_learnt, M.average_precision(everything[unseen], score[unseen])
         log.info("average precision", days_it_learnt_from=f"{ap_learnt:.3f}", new_days_without_learnt_cases=f"{said['new days']:.3f}", chance=f"{everything[unseen].mean():.4f}")
@@ -163,17 +181,37 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         for name, part in (("accounts it never saw launder", unseen & stranger), ("accounts it saw launder", unseen & ~stranger)):
             log.info(name, transfers=int(part.sum()), laundering=int(everything[part].sum()), average_precision=f"{M.average_precision(everything[part], score[part]):.3f}", chance=f"{everything[part].mean():.4f}")
         log.info("day after day", **{f"{first + timedelta(days=n):%m_%d}": f"{M.average_precision(everything[part], score[part]):.3f}" for n in range(days) for part in [unseen & (day_of == n)]})
-        most = [n for n in setup.transfers_per_day if n <= 1500][-1:] or [max(setup.transfers_per_day)]
+        compared = max([n for n in setup.transfers_per_day if n <= 1500], default=max(setup.transfers_per_day))
         for name in models:
             one = np.concatenate(scores[name])
             shares = {v: M.average_precision(everything[part], one[part]) for i, v in enumerate(setup.variants) for part in [unseen & (variant_of == i)]}
-            said[name] = (shares, M.found_cases(kept[name], most[0], held))
-            log.info("check", name=name, **_named(shares, "average_precision_"), transfers_per_day=most[0], **_named(said[name][1], "cases_"))
+            said[name] = (shares, M.found_cases(kept[name], compared, held))
+            log.info("check", name=name, **_named(shares, "average_precision_"), transfers_per_day=compared, **_named(said[name][1], "cases_"))
         log.section("result: finished")
         log.info("the trial finished", seconds=f"{time.monotonic() - started:.0f}")
         return 0
     finally:
         labels.unpersist()
+
+
+def _each_its_own(log: Log, final: M.Final, setup: M.Setup, best_of: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> None:
+    """The same number of transfers, divided between the data sets before anybody looks: the one where laundering is rare does not lose its place to the other."""
+    log.section("each data set its own number")
+    accounts = {(account, day) for rule_id, account, day in raised if rule_id in final.beside}
+    rule_cases = {v: {case for rule_id, variant, case in hit if rule_id in final.beside and variant == v} for v in setup.variants}
+    found = []
+    for split in setup.splits:
+        looked_at, total = M.divided(best_of, split), sum(split.values())
+        [step] = M.steps(looked_at, accounts, rule_cases, held, dataclasses.replace(setup, transfers_per_day=(total,)))
+        found.append((split, step))
+        log.info("a split", **_counted(split, "transfers_"), rules=" + ".join(final.beside), alerts_per_day=f"{len(accounts) / days + step.new_alerts_per_day:.0f}", right_transfers=f"{step.right:.3f}",
+                 right_unseen=f"{step.right_unseen:.3f}", **_named({v: right for v, (_, right) in M.right_by_variant(looked_at, total).items()}, "right_"), mean=f"{sum(step.recall.values()) / len(step.recall):.3f}",
+                 **_named(step.recall, "cases_"))
+    said["splits"], said["best split"] = found, M.best_split(found, final.least_right)
+    if best := said["best split"]:
+        log.info("the best split", **_counted(best[0], "transfers_"), least_right=final.least_right, **_named(best[1].recall, "cases_"))
+    else:
+        log.info("no split has enough right transfers", least_right=final.least_right)
 
 
 def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> int:
@@ -197,7 +235,7 @@ def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set
 
     log.section("5/5 the last look")
     log.info("the answer", passes=said["passes"], cases=f"{share:.3f}", least_cases=final.least_cases, right=f"{step.right:.3f}", least_right=final.least_right)
-    log.info("judged by the cases it learnt nothing from", **{f"cases_{v}".replace("-", "_").lower(): len(cases) for v, cases in held.items()})
+    log.info("judged by the cases it learnt nothing from", **_counted({v: len(cases) for v, cases in held.items()}, "cases_"))
     log.info("rules alone", rules=" + ".join(in_use), alerts_per_day=f"{len(accounts) / days:.0f}", both=f"{together(rules_alone):.3f}", **_named(rules_alone))
     for beside, (n_alerts, one) in found.items():
         log.info("with the model", rules=" + ".join(beside) or "no rule", transfers_per_day=one.transfers_per_day, alerts_per_day=f"{n_alerts / days + one.new_alerts_per_day:.0f}",

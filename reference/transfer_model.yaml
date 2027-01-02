@@ -14,14 +14,20 @@ held_one_in: 2
 ordinary_one_in: 20                     # of the transfers that are not laundering, one in so many is learnt from, and counts that many times
 transfers_per_day: [100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000]      # how many of the best transfers of each day, both data sets together, are looked at
 rounds: 400
-# The same trial with something changed, to see whether the model learns the pattern or the answers. Each is judged as the model itself is. On HI-Small (2 January
-# 2027) the hour and the weekday made the model worse on new days: it had learnt when laundering happened in the days it saw.
-checks:
-  no_clock: { drop: [hour_of_day, day_of_week] }
-  smaller: { rounds: 200, settings: { num_leaves: 15 } }
-  larger: { rounds: 800, settings: { num_leaves: 127 } }
-  learnt_from_hi_large: { learn_from: [HI-Large] }
-  learnt_from_li_large: { learn_from: [LI-Large] }
+# The number of `final`, divided between the data sets before anybody looks. With one list for both, HI-Large takes most of it, because laundering is half as
+# frequent in LI-Large and the model is less sure of it there. The trial says which split has the highest mean recall of the two with enough right transfers (`least_right`).
+splits:
+  - { HI-Large: 1300, LI-Large: 200 }
+  - { HI-Large: 1200, LI-Large: 300 }
+  - { HI-Large: 1100, LI-Large: 400 }
+  - { HI-Large: 1000, LI-Large: 500 }
+  - { HI-Large: 900, LI-Large: 600 }
+  - { HI-Large: 750, LI-Large: 750 }
+  - { HI-Large: 500, LI-Large: 1000 }
+# The same trial with something changed can be asked for here: `name: { drop: [...], learn_from: [...], rounds: n, settings: {...} }`. Asked on 2 January 2027 (pull request
+# 168): without hour and weekday 97.5 and 85.7 percent of the cases, a smaller model 96.9 and 83.8, a larger one 97.2 and 85.2, learnt from HI-Large alone 97.4 and 82.7,
+# from LI-Large alone 80.1 and 85.0; the model itself 97.8 and 85.9.
+checks: {}
 settings: { learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 200, feature_fraction: 0.8, bagging_fraction: 0.8, bagging_freq: 1, lambda_l2: 1.0 }
 # What is looked at on the holdout, once, and when it passes. Written and agreed to by the owner on 2 January 2027, before the look. The trial of `validation` (pull
 # request 168): with 1 500 transfers a day the model finds 97.8 and 85.9 percent of the cases it was kept from, and learns the pattern, not the answers. The hour and the
