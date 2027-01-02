@@ -13,7 +13,7 @@ from aml_processing.experiment import Period
 
 H, L = "HI-Large", "LI-Large"
 SETUP = M.Setup((H, L), Period(dt.date(2022, 8, 29), dt.date(2022, 8, 31)), Period(dt.date(2022, 9, 1), dt.date(2022, 9, 2)), Period(dt.date(2022, 9, 3), dt.date(2022, 9, 4)), 2, 3, (2, 10, 40), 30,
-                {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3})
+                {"num_leaves": 4, "min_data_in_leaf": 5, "learning_rate": 0.3}, {"no_clock": M.Check(drop=("hour_of_day", "day_of_week")), "one_set": M.Check(learn_from=(H,), rounds=10)})
 SCHEMA = ("txn_id string, business_date date, variant string, from_account_key string, to_account_key string, "
           + ", ".join(f"{name} {'boolean' if name == 'is_cross_bank' else 'double' if name == 'amount' or '_amt_' in name or '_max_' in name else 'int'}" for name in M.FEATURES))
 LABEL = "txn_id string, business_date date, is_sar boolean, pattern_id string"
@@ -27,7 +27,8 @@ def test_the_file_of_the_repository_keeps_the_days_apart_and_no_account_is_a_fea
     assert not [name for name in M.FEATURES if "account" in name or "txn" in name or name in ("variant", "business_date", "is_sar", "pattern_id")] and len(M.FEATURES) == len(set(M.FEATURES)) == 37
 
 
-@pytest.mark.parametrize("change", [{"validation": {"first_day": dt.date(2022, 9, 15), "last_day": dt.date(2022, 9, 30)}}, {"held_one_in": 1}, {"variants": []}, {"transfers_per_day": [0]}])
+@pytest.mark.parametrize("change", [{"validation": {"first_day": dt.date(2022, 9, 15), "last_day": dt.date(2022, 9, 30)}}, {"held_one_in": 1}, {"variants": []}, {"transfers_per_day": [0]},
+                                    {"checks": {"x": {"drop": ["from_account_key"]}}}, {"checks": {"x": {"learn_from": ["HI-Small"]}}}, {"checks": {"x": {}}}, {"checks": {"x": {"leaves": 3}}}])
 def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
     with open(M.os.path.join(M.reference_dir(), "transfer_model.yaml")) as handle:
         said = yaml.safe_load(handle)
@@ -40,6 +41,21 @@ def test_a_mistake_in_the_file_stops_the_job(tmp_path, change):
 def test_the_average_precision():
     assert M.average_precision(np.array([True, True, False]), np.array([.9, .8, .1])) == 1.0
     assert M.average_precision(np.array([False, True, False, True]), np.array([.9, .8, .7, .6])) == pytest.approx((1 / 2 + 2 / 4) / 2)
+    # the ordinary one stands for three: it comes first, and then one of four is laundering
+    assert M.average_precision(np.array([False, True]), np.array([.9, .8]), np.array([3, 1])) == pytest.approx(1 / 4)
+
+
+def test_the_cases_that_the_best_transfers_point_at():
+    day, other = SETUP.validation.first, SETUP.validation.last
+    scored = {day: [M.Scored(H, "a", True, "c1", False), M.Scored(H, "a", True, "c2", True)], other: [M.Scored(L, "b", False, None, False), M.Scored(L, "b", True, "c1", False)]}
+    assert M.found_cases(scored, 1, {H: {"c1", "c2"}, L: {"c1"}}) == {H: 0.5, L: 0.0} and M.found_cases(scored, 2, {H: {"c1", "c2"}, L: {"c1"}}) == {H: 1.0, L: 1.0}
+
+
+def test_a_check_learns_from_what_it_says_and_from_nothing_else(spark, made):
+    rows = M.training_rows(M.with_labels(made[0], made[1], 2), SETUP).toPandas()
+    clock, one_set = (M.fit(rows, SETUP, SETUP.checks[name]) for name in ("no_clock", "one_set"))
+    assert clock.num_feature() == len(M.FEATURES) - 2 and not {"hour_of_day", "day_of_week"} & set(clock.feature_name()) and one_set.num_trees() == 10
+    assert one_set.model_to_string() == M.fit(rows[rows["variant"] == H], SETUP, M.Check(rounds=10)).model_to_string()
 
 
 def test_what_the_best_transfers_add_to_the_rules():
@@ -99,15 +115,20 @@ def test_the_held_cases_are_not_learnt_from_in_any_way(spark, made):
 
 def run_job(spark, made, **change):
     features, labels, _ = made
-    asked, said, names = [], [], J.tables()
+    asked, said, names = [], {}, J.tables()
     given = {names["ach_transfer_daily"]: features, names["txn_label"]: labels, names["account_counterparty"]: spark.createDataFrame([], SEEN), **change}
     code = J.run(spark, "run-1", read=lambda name: asked.append(name) or given[name], setup=SETUP, rules=[RULE], said=said)
     return code, said, asked
 
 
 def test_the_model_finds_the_cases_that_it_was_kept_from_and_the_rule_finds_the_quiet_one(spark, made, capfd):
-    code, (few, some, many), asked = run_job(spark, made)
+    code, said, asked = run_job(spark, made)
     assert code == 0 and set(asked) == set(J.tables().values())
+    few, some, many = said["R2"]
+    alone = said["no rule"][-1]
+    assert alone.recall[H] < many.recall[H] == 1.0 and alone.recall == alone.recall_of_model == many.recall_of_model and alone.new_alerts_per_day >= many.new_alerts_per_day
+    assert said["new days"] > 0.9 and said["learnt days"] == 1.0                                                  # the quiet case is the only one it misses
+    assert all(said[name][1][L] == 1.0 for name in ("model", "no_clock", "one_set"))                              # also the one that never saw LI-Large
     assert few.right == some.right == 1.0 and many.right == 1.0                                                   # 40 laundering transfers a day, and they come first
     assert many.recall == {H: 1.0, L: 1.0} and many.recall_of_model[L] == 1.0 and many.recall_of_model[H] < 1.0    # not the quiet case: only the rule points at it
     assert few.recall[H] < some.recall[H] <= many.recall[H] or few.recall[L] < some.recall[L]
@@ -124,6 +145,6 @@ def test_the_same_rows_give_the_same_model_in_any_order(spark, made):
 def test_without_laundering_or_with_a_day_missing_there_is_no_answer(spark, made):
     features, labels, _ = made
     names = J.tables()
-    assert run_job(spark, made, **{names["txn_label"]: labels.where("false")})[:2] == (1, [])
+    assert run_job(spark, made, **{names["txn_label"]: labels.where("false")})[:2] == (1, {})
     for gone in ("business_date = DATE'2022-09-02'", "business_date = DATE'2022-08-29' AND variant = 'LI-Large'"):       # a day that is judged, and one to learn from
-        assert run_job(spark, made, **{names["ach_transfer_daily"]: features.where(f"NOT ({gone})")})[:2] == (1, [])
+        assert run_job(spark, made, **{names["ach_transfer_daily"]: features.where(f"NOT ({gone})")})[:2] == (1, {})

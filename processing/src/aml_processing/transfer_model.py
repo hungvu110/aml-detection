@@ -7,7 +7,7 @@ the accounts are never among them: a model that learns accounts has learnt the a
 LightGBM is imported where it is used, so that the other jobs do not need it.
 """
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import NamedTuple
 
@@ -28,6 +28,19 @@ class ModelError(ValueError):
 
 
 @dataclass(frozen=True)
+class Check:
+    """The model with something changed."""
+    drop: tuple[str, ...] = ()
+    learn_from: tuple[str, ...] = ()        # data sets; empty is all of them
+    rounds: int | None = None
+    settings: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def features(self) -> list[str]:
+        return [name for name in FEATURES if name not in self.drop]
+
+
+@dataclass(frozen=True)
 class Setup:
     variants: tuple[str, ...]
     train: Period
@@ -38,6 +51,7 @@ class Setup:
     transfers_per_day: tuple[int, ...]
     rounds: int
     settings: dict[str, float]
+    checks: dict[str, Check] = field(default_factory=dict)
 
 
 class Scored(NamedTuple):
@@ -68,7 +82,15 @@ def load_setup(path: str | None = None) -> Setup:
     numbers = (said["held_one_in"], said["ordinary_one_in"], said["rounds"], *said["transfers_per_day"])
     if said["source"] != "IBM" or not said["variants"] or any(not isinstance(n, int) or n < 1 for n in numbers) or said["held_one_in"] < 2:
         raise ModelError("source, variants, held_one_in, ordinary_one_in, rounds or transfers_per_day is not understood")
-    return Setup(tuple(said["variants"]), train, validation, holdout, said["held_one_in"], said["ordinary_one_in"], tuple(sorted(said["transfers_per_day"])), said["rounds"], dict(said["settings"]))
+    return Setup(tuple(said["variants"]), train, validation, holdout, said["held_one_in"], said["ordinary_one_in"], tuple(sorted(said["transfers_per_day"])), said["rounds"], dict(said["settings"]),
+                 {name: _check(name, change, said["variants"]) for name, change in said.get("checks", {}).items()})
+
+
+def _check(name: str, change: dict, variants: list[str]) -> Check:
+    drop, learn_from = tuple(change.get("drop", ())), tuple(change.get("learn_from", ()))
+    if not change or not set(change) <= {"drop", "learn_from", "rounds", "settings"} or not set(drop) <= set(FEATURES) or not set(learn_from) <= set(variants):
+        raise ModelError(f"the check {name} is not understood")
+    return Check(drop, learn_from, change.get("rounds"), dict(change.get("settings", {})))
 
 
 def _in(period: Period):
@@ -97,31 +119,41 @@ def training_rows(labelled: DataFrame, setup: Setup) -> DataFrame:
     """txn_id, the features, `is_sar` and `weight`. All the laundering that is not held, and a part of the rest."""
     part = F.pmod(F.xxhash64("txn_id"), F.lit(setup.ordinary_one_in)) == 0
     return (labelled.where(_in(setup.train) & ~F.col("is_held") & (F.col("is_sar") | part))
-            .select("txn_id", *FEATURES, "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
+            .select("txn_id", "variant", *FEATURES, "is_sar", F.when(F.col("is_sar"), 1).otherwise(setup.ordinary_one_in).alias("weight")))
 
 
-def matrix(rows) -> np.ndarray:
+def matrix(rows, features: list[str] = FEATURES) -> np.ndarray:
     """The features of a pandas frame, in their order."""
-    return np.column_stack([rows[name].to_numpy(dtype=np.float32) for name in FEATURES])
+    return np.column_stack([rows[name].to_numpy(dtype=np.float32) for name in features])
 
 
-def fit(rows, setup: Setup):
+def fit(rows, setup: Setup, check: Check = Check()):
     """`rows`: `training_rows` as a pandas frame. Sorted first, so that the same rows give the same model whatever order they came in."""
     import lightgbm
 
+    if check.learn_from:
+        rows = rows[rows["variant"].isin(check.learn_from)]
     rows = rows.sort_values("txn_id")
-    data = lightgbm.Dataset(matrix(rows), rows["is_sar"].to_numpy(dtype=np.int8), weight=rows["weight"].to_numpy(dtype=np.float32), feature_name=FEATURES)
-    settings = {"objective": "binary", "verbosity": -1, "seed": SEED, "deterministic": True, "force_row_wise": True, "num_threads": 1, **setup.settings}
-    return lightgbm.train(settings, data, setup.rounds)
+    data = lightgbm.Dataset(matrix(rows, check.features), rows["is_sar"].to_numpy(dtype=np.int8), weight=rows["weight"].to_numpy(dtype=np.float32), feature_name=check.features)
+    settings = {"objective": "binary", "verbosity": -1, "seed": SEED, "deterministic": True, "force_row_wise": True, "num_threads": 1, **setup.settings, **check.settings}
+    return lightgbm.train(settings, data, check.rounds or setup.rounds)
 
 
-def average_precision(is_sar: np.ndarray, score: np.ndarray) -> float:
-    """The area under precision and recall: 1 when every laundering transfer comes before every other, and their share when the order says nothing."""
+def average_precision(is_sar: np.ndarray, score: np.ndarray, weight: np.ndarray | None = None) -> float:
+    """The area under precision and recall: 1 when every laundering transfer comes before every other, and their share when the order says nothing. `weight`: how many
+    transfers each stands for, where only a part of them is there."""
     order = np.argsort(-score, kind="stable")
-    hits = is_sar[order].astype(np.float64)
+    each = np.ones(len(order)) if weight is None else weight[order].astype(np.float64)
+    hits = is_sar[order] * each
     if not hits.sum():
         return float("nan")
-    return float((np.cumsum(hits) / np.arange(1, len(hits) + 1) * hits).sum() / hits.sum())
+    return float((np.cumsum(hits) / np.cumsum(each) * hits).sum() / hits.sum())
+
+
+def found_cases(scored: dict[date, list[Scored]], per_day: int, wanted: dict[str, set[str]]) -> dict[str, float]:
+    """data set -> the share of the wanted cases that the best transfers of each day point at."""
+    hit = {(t.variant, t.case) for best in scored.values() for t in best[:per_day] if t.is_sar and t.case}
+    return {v: sum((v, case) in hit for case in cases) / len(cases) for v, cases in wanted.items() if cases}
 
 
 def _share(found: list[bool]) -> float:
