@@ -9,7 +9,7 @@ chart renders, under the names of the cluster.
   6. the way of a model to its validator (document 07): a job stores the file, the DAG's code makes the version and submits it with the login `model_developer` that the
      provisioner made; the second time nothing; a file that was changed is refused; that login validates nothing, and `model_mlops` activates nothing that is not validated
   7. the validator concludes with the code of the page (access-console): the console reads MLflow with its own token, which may only read, keeps the conclusion in
-     aml-evidence, which it may not read back, and concludes as `model_validator`; then, and only then, `model_mlops` can activate that file
+     aml-evidence, where it may read it and not remove it, and concludes as `model_validator`; then, and only then, `model_mlops` can activate that file
   8. investigator1 (no group of MLflow), a token of another machine and no token at all are refused
 
 Needs docker, helm, psycopg2, psycopg and minio. Run from the root of the repository. Everything it starts has a name that begins with mlf-e2e, and is removed at the end.
@@ -261,13 +261,15 @@ def conclude(given, run, sha, equal):
     seen = submissions.get(run)
     equal("the page takes the hash of the file itself", (seen.model_sha256, "78,2 % của các vụ" in seen.report), (sha, True))
 
-    writer = audit_export.MinioWriter(f"http://127.0.0.1:{S3_PORT}", "aml-evidence", "access-console", given["minio-users", "access-console"])
+    writer = audit_export.MinioWriter(f"http://127.0.0.1:{S3_PORT}", "aml-evidence", "access-console", given["minio-users", "access-console"], answer_within=10)
     conclusion = {"model": "transfer_model", "version": 1, "decision": "VALIDATED", "reason": "vì chạy thử", "validator": "validator1", "artifact_sha256": sha}
-    address = models.Evidence(writer).put(conclusion)
+    evidence = models.Evidence(writer)
+    address = evidence.put(conclusion)
+    equal("the page reads the conclusion again", evidence.get(address), conclusion)
     kept = sh("docker", "exec", "mlf-e2e-minio", "mc", "--config-dir", "/tmp/mc", "cat", address.replace("s3://", "l/"))
     equal("the conclusion is in aml-evidence", json.loads(kept), conclusion)
     path = address.removeprefix("s3://aml-evidence/")
-    for what, act in (("the console reads it back", lambda: writer.client.get_object("aml-evidence", path)), ("the console removes it", lambda: writer.client.remove_object("aml-evidence", path)),
+    for what, act in (("the console reads elsewhere in the bucket", lambda: writer.client.get_object("aml-evidence", "x")), ("the console removes it", lambda: writer.client.remove_object("aml-evidence", path)),
                       ("the console writes elsewhere in the bucket", lambda: writer.client.put_object("aml-evidence", "x", io.BytesIO(b"x"), 1))):
         try:
             act()

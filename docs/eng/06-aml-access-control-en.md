@@ -238,7 +238,7 @@ Storage layout convention: **one bucket per security group**, so that MinIO poli
 | `aml-lake` | Silver (including PII columns, per D2), features, gold, ml | per matrix | per matrix |
 | `aml-config` | `aml_shared.*` | none yet: a loader identity when `aml_shared` gets data (the `access_sync` DAG planned here was never written, and its user was removed on 25 Dec 2026) | all machine identities |
 | `aml-audit` | Access logs, object lock enabled | the log sources | `auditor` |
-| `aml-evidence` | Model validation reports (document 07), versioning on | `validator` (through an app; people hold no MinIO keys) | `auditor`, `svc-mlops` (checks the path exists only) |
+| `aml-evidence` | Model validation reports (document 07), versioning on | `validator` (through an app; people hold no MinIO keys) | `auditor` (on the page Model approval), `svc-mlops` (checks the path exists only) |
 | `aml-mlflow` | MLflow artifacts (renamed from `mlflow-artifacts` to follow the `aml-*` convention) | the MLflow server, with its own key limited to this bucket (clients go through the proxy) | per MLflow rights |
 | `aml-sparklogs` | Spark event logs, folder `events/` (document 08, section 3.6); 14-day lifecycle | the six job identities (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), under `events/` | `svc-history` |
 

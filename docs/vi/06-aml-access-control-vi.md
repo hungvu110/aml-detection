@@ -238,7 +238,7 @@ Quy ước bố trí lưu trữ: **một bucket cho mỗi nhóm bảo mật**, �
 | `aml-lake` | Silver (gồm cột PII, theo D2), features, gold, ml | theo ma trận | theo ma trận |
 | `aml-config` | `aml_shared.*` | chưa có: một danh tính nạp dữ liệu khi `aml_shared` có dữ liệu (DAG `access_sync` dự định ở đây chưa bao giờ được viết, và user của nó đã bị gỡ ngày 25/12/2026) | mọi danh tính máy |
 | `aml-audit` | Nhật ký truy cập, bật khoá đối tượng (object lock) | các nguồn nhật ký | `auditor` |
-| `aml-evidence` | Báo cáo kiểm định mô hình (tài liệu 07), bật versioning | `validator` (qua ứng dụng, người không có khoá MinIO) | `auditor`, `svc-mlops` (chỉ kiểm đường dẫn tồn tại) |
+| `aml-evidence` | Báo cáo kiểm định mô hình (tài liệu 07), bật versioning | `validator` (qua ứng dụng, người không có khoá MinIO) | `auditor` (trên trang Model approval), `svc-mlops` (chỉ kiểm đường dẫn tồn tại) |
 | `aml-mlflow` | Artifact của MLflow (đổi tên từ `mlflow-artifacts` cho cùng quy ước `aml-*`) | máy chủ MLflow, bằng một khoá riêng chỉ cho bucket này (client đi qua proxy) | theo quyền MLflow |
 | `aml-sparklogs` | Event log của Spark, thư mục `events/` (tài liệu 08, mục 3.6); lifecycle 14 ngày | sáu danh tính job (`svc-pipeline`, `svc-detect`, `svc-screen`, `svc-case`, `svc-eval`, `svc-mlops`), dưới `events/` | `svc-history` |
 

@@ -68,6 +68,7 @@ spec:
             - { name: ACCESS_CONSOLE_GOLDEN_DIR, value: /app/golden }  # in the image (access-console/Dockerfile)
             - { name: ACCESS_CONSOLE_UC_URL, value: {{ .Values.ui.unityCatalogUrl | quote }} }  # Resources page (lookup identity)
             {{- if .Values.modelApproval.enabled }}
+            {{- if not .Values.audit.enabled }}{{ fail "modelApproval.enabled needs audit.enabled (the MinIO user of the console)" }}{{ end }}
             - { name: ACCESS_CONSOLE_MLFLOW_URL, value: {{ .Values.modelApproval.mlflowUrl | quote }} }
             - { name: ACCESS_CONSOLE_EVIDENCE_BUCKET, value: {{ .Values.modelApproval.evidenceBucket | quote }} }
             - { name: ACCESS_CONSOLE_MODEL_GOV_HOST, value: {{ .Values.modelApproval.database.host | quote }} }

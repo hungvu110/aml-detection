@@ -1,6 +1,8 @@
 """The approval of models (web/models.py, doc 07): who sees the page, who concludes, and what stops a conclusion. Postgres, MLflow and MinIO are real in
 deploy/images/mlflow/e2e."""
+import base64
 import dataclasses
+import io
 import json
 import sys
 from pathlib import Path
@@ -40,7 +42,7 @@ class Approvals:
 
 class Submissions:
     def __init__(self):
-        self.now = models.Submission(SHA, REPORT, {})
+        self.now = models.Submission(SHA, REPORT)
 
     def get(self, run_id):
         if self.now is None:
@@ -59,6 +61,11 @@ class Writer:
             raise OSError("disk full")
         self.kept[path] = json.loads(body.read(length))
 
+    def get_object(self, bucket, path):
+        answer = io.BytesIO(json.dumps(self.kept[path]).encode())
+        answer.release_conn = lambda: None
+        return answer
+
 
 @pytest.fixture
 def page(store, keypair):
@@ -74,9 +81,9 @@ def page(store, keypair):
         return sign_in(client, kc, "/ui/models")[0]
 
     def send(decision="VALIDATED", reason=REASON, **change):
-        text = client.get("/ui/models").text
-        csrf = text.split('name="csrf" value="')[1].split('"')[0] if 'name="csrf"' in text else ""
-        form = {"csrf": csrf, "model": "transfer_model", "version": "1", "model_sha": SHA, "report_sha": models.Submission(SHA, REPORT, {}).report_sha256, "decision": decision, "reason": reason}
+        # the token of the session itself, also of somebody to whom the page shows no form: what stops them must not be a missing token
+        session = client.cookies["aml_access_console"].split(".")[0]
+        form = {"csrf": json.loads(base64.b64decode(session))["user"]["csrf"], "model": "transfer_model", "version": "1", "model_sha": SHA, "report_sha": models.Submission(SHA, REPORT).report_sha256, "decision": decision, "reason": reason}
         return client.post("/ui/models/conclude", data={**form, **change}, follow_redirects=False)
 
     return client, enter, send, settings.models, writer
@@ -92,9 +99,11 @@ def test_a_validator_reads_the_report_and_concludes_under_their_own_name(page):
     [(path, kept)] = writer.kept.items()
     assert approval.approvals.concluded == [("validator1", "transfer_model", 1, "VALIDATED", f"s3://aml-evidence/{path}")] and path.startswith("model-validation/transfer_model/v1/")
     assert (kept["validator"], kept["developer"], kept["decision"], kept["reason"], kept["artifact_sha256"]) == ("validator1", "analyst1", "VALIDATED", REASON, SHA)
+    assert kept["report"] == REPORT          # what was judged is kept, whatever happens to the file in MLflow
     after = client.get("/ui/models").text
-    assert "validator1 concluded" in after and "Validate: it may run" not in after
-    assert send().status_code in (403, 409) and len(approval.approvals.concluded) == 1          # once
+    assert "<b>validator1</b> concluded" in after and REASON in after and "Validate: it may run" not in after
+    again = send()
+    assert again.status_code == 409 and "does not wait for a conclusion" in again.text and len(approval.approvals.concluded) == len(writer.kept) == 1
 
 
 def test_a_rejection_is_a_conclusion_too(page):
@@ -112,22 +121,51 @@ def test_a_validator_sees_nothing_else_of_the_console(page):
 
 
 @pytest.mark.parametrize("name, groups, sees", [("admin1", ("grp_admin",), True), ("auditor1", ("grp_auditor",), True), ("both", ("grp_admin", "grp_validator"), True),
+                                                ("reads", ("grp_auditor", "grp_validator"), True), ("signs", ("grp_mlro", "grp_validator"), False),
                                                 ("mlro1", ("grp_mlro",), False), ("analyst1", ("grp_analyst",), False)])
 def test_nobody_else_concludes(page, name, groups, sees):
     client, enter, send, approval, writer = page
     enter(name, *groups)
     shown = client.get("/ui/models", follow_redirects=False)
     assert (shown.status_code == 200) is sees and "Validate: it may run" not in shown.text
-    csrf = "x"
-    assert send(csrf=csrf).status_code == 403 and not approval.approvals.concluded and not writer.kept
+    assert send().status_code == 403 and not approval.approvals.concluded and not writer.kept
 
 
 def test_the_developer_does_not_conclude_on_their_own_model(page):
-    client, enter, send, approval, _ = page
+    client, enter, send, approval, writer = page
     enter("analyst1", "grp_validator", "grp_analyst")
-    assert "You are the developer" in client.get("/ui/models").text
-    approval.approvals.refuses = "model_gov refused: transition SUBMITTED -> VALIDATED not allowed"          # the page hides the form, Postgres holds the rule
-    assert send(csrf="").status_code == 403 and not approval.approvals.concluded
+    assert "You are the developer" in client.get("/ui/models").text and "Validate: it may run" not in client.get("/ui/models").text
+    answer = send()
+    assert answer.status_code == 409 and "You are the developer" in answer.text and not approval.approvals.concluded and not writer.kept
+
+
+def test_what_postgres_refuses_is_not_a_conclusion(page):
+    """The rules are in the function of model_gov; the page only asks."""
+    _, enter, send, approval, _ = page
+    enter()
+    approval.approvals.refuses = "model_gov refused: transition SUBMITTED -> VALIDATED not allowed"
+    answer = send()
+    assert answer.status_code == 409 and "model_gov refused" in answer.text and REASON in answer.text and not approval.approvals.concluded
+
+
+def test_few_ask_mlflow_at_once_and_the_rest_are_told(page):
+    """The console serves OPA from the same threads."""
+    client, enter, send, approval, _ = page
+    enter()
+    with approval.one_of_few(), approval.one_of_few():
+        assert "try again in a moment" in client.get("/ui/models").text and send().status_code == 409 and not approval.approvals.concluded
+    assert send().status_code == 303
+
+
+def test_a_conclusion_that_cannot_be_read_again_leaves_the_rest_of_the_page(page):
+    client, enter, send, approval, writer = page
+    enter()
+    send()
+    writer.kept.clear()
+    text = client.get("/ui/models").text
+    assert "<b>validator1</b> concluded" in text and "could not be read" in text
+    with pytest.raises(models.ApprovalError, match="not where this page keeps them"):
+        approval.evidence.get("s3://aml-labels/x.json")
 
 
 @pytest.mark.parametrize("change, words", [({"reason": "ok"}, "Say why"), ({"model_sha": "b" * 64}, "not the one that was submitted"), ({"report_sha": "c" * 64}, "The report changed"),
@@ -148,10 +186,9 @@ def test_a_file_that_was_changed_or_cannot_be_read_stops_everybody(page):
         text = client.get("/ui/models").text
         assert words in text and "Validate: it may run" not in text
     approval.submissions.now = good
-    text = client.get("/ui/models").text
-    csrf = text.split('name="csrf" value="')[1].split('"')[0]
+    assert "Validate: it may run" in client.get("/ui/models").text
     approval.submissions.now = dataclasses.replace(good, model_sha256="d" * 64)          # changed after the page was shown
-    answer = send(csrf=csrf)
+    answer = send()
     assert answer.status_code == 409 and "not the one that was submitted" in answer.text and not approval.approvals.concluded
 
 
@@ -191,4 +228,4 @@ Second line.
 
 def test_who_may_conclude():
     assert can_conclude({"name": "v", "groups": ["grp_validator"]}) and not can_conclude({"name": "", "groups": ["grp_validator"]})
-    assert not can_conclude({"name": "a", "groups": ["grp_validator", "grp_admin"]})
+    assert not any(can_conclude({"name": "a", "groups": ["grp_validator", other]}) for other in ("grp_admin", "grp_auditor", "grp_mlro"))

@@ -4,23 +4,31 @@ Approvals   Postgres, database aml_ops, as the login `model_validator`: it may t
             allowed (never the developer, only what was submitted, never without a report); the console only says who the person is, from their sign-in with Keycloak.
 Submissions MLflow, read as the service account of the console's own client (READ, deploy/helm/mlflow/values.yaml): the developer's report, and the file, of which only the
             hash is kept.
-Evidence    MinIO, bucket aml-evidence: the conclusion as a JSON file, with the console's own user, which may put files under this prefix and not read or delete them. The
-            bucket keeps every version of a file.
+Evidence    MinIO, bucket aml-evidence: the conclusion with its reason and the report that was judged, as a JSON file, with the console's own user, which may put and read files
+            under this prefix and not delete them. The bucket keeps every version of a file. Only the file that model_gov names is a conclusion: one that model_gov does not
+            know was an attempt that Postgres refused.
+
+The console also serves OPA its policy, from the same few threads. So whatever asks MLflow or MinIO here has a time by which it ends, and few do it at once (`busy`).
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Callable
 
-MAX_TEXT = 512 * 1024          # a report or a manifest is a few kilobytes
-TIMEOUT = 20
+MAX_TEXT = 64 * 1024           # a report is a few kilobytes
+TIMEOUT, ALL_WITHIN = 10, 30   # seconds for one answer of MLflow, and for everything that one page needs of it
+AT_ONCE = 2
 
 
 class ApprovalError(Exception):
@@ -32,7 +40,6 @@ class Submission:
     """What MLflow has now for the run that was submitted."""
     model_sha256: str
     report: str
-    manifest: dict
 
     @property
     def report_sha256(self) -> str:
@@ -90,14 +97,16 @@ class Submissions:
             if not place.startswith("mlflow-artifacts:/"):
                 raise ApprovalError("the files of this run are not kept by MLflow")
             folder = "/api/2.0/mlflow-artifacts/artifacts/" + urllib.parse.quote(place.removeprefix("mlflow-artifacts:").lstrip("/"))
-            found_hash = hashlib.sha256()
+            found_hash, end = hashlib.sha256(), time.monotonic() + ALL_WITHIN
             with self._open(folder + "/model/model.txt") as answer:
                 while part := answer.read(64 * 1024):          # the file can be larger than the memory of the console
                     found_hash.update(part)
-            return Submission(found_hash.hexdigest(), self._text(folder + "/report.md"), json.loads(self._text(folder + "/model/manifest.json")))
+                    if time.monotonic() > end:
+                        raise ApprovalError("MLflow is too slow to read the file now")
+            return Submission(found_hash.hexdigest(), self._text(folder + "/report.md"))
         except urllib.error.HTTPError as error:
             raise ApprovalError(f"MLflow answered {error.code} for the run {run_id}") from None
-        except (OSError, KeyError, ValueError) as error:
+        except (OSError, http.client.HTTPException, KeyError, ValueError) as error:
             raise ApprovalError(f"MLflow could not be read ({type(error).__name__})") from None
 
 
@@ -117,9 +126,34 @@ class Evidence:
             raise ApprovalError(f"the conclusion could not be kept in {self._writer.bucket} ({type(error).__name__}), so nothing was concluded") from None
         return f"s3://{self._writer.bucket}/{path}"
 
+    def get(self, address: str) -> dict:
+        """The conclusion at this address, which came from model_gov."""
+        start = f"s3://{self._writer.bucket}/"
+        if not address.startswith(f"{start}{self._prefix}/"):
+            raise ApprovalError("the conclusion is not where this page keeps them")
+        try:
+            answer = self._writer.client.get_object(self._writer.bucket, address.removeprefix(start))
+            try:
+                return json.loads(answer.read(4 * MAX_TEXT))
+            finally:
+                answer.close()
+                answer.release_conn()
+        except Exception as error:  # noqa: BLE001 - the page then shows the address only
+            raise ApprovalError(f"the conclusion could not be read ({type(error).__name__})") from None
+
 
 @dataclass
 class ModelApproval:
     approvals: Approvals
     submissions: Submissions
     evidence: Evidence
+    busy: threading.Semaphore = field(default_factory=lambda: threading.Semaphore(AT_ONCE))
+
+    @contextmanager
+    def one_of_few(self):
+        if not self.busy.acquire(blocking=False):
+            raise ApprovalError("others are reading this page now: try again in a moment")
+        try:
+            yield
+        finally:
+            self.busy.release()

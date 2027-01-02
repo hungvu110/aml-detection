@@ -278,8 +278,8 @@ policies:
       - { actions: [s3:PutObject], resources: ["arn:aws:s3:::aml-audit/access-console/*"] }
       # it reads the bucket's default retention before each copy, and writes nothing if the lock is not in place
       - { actions: [s3:GetBucketObjectLockConfiguration], resources: [arn:aws:s3:::aml-audit] }
-      # the conclusions of the validators of models (doc 07), one file each; it cannot read or remove them either
-      - { actions: [s3:PutObject], resources: ["arn:aws:s3:::aml-evidence/model-validation/*"] }
+      # the conclusions of the validators of models (doc 07), one file each: the page shows the reason again, and nobody can remove it
+      - { actions: [s3:PutObject, s3:GetObject], resources: ["arn:aws:s3:::aml-evidence/model-validation/*"] }
       # It must not read, list or remove what it wrote, nor loosen the lock (doc 06 s8.2: the logs are not writable by those
       # they record). Allowing none of these is enough; the Deny makes it explicit, and wins over any policy added later.
       - effect: Deny

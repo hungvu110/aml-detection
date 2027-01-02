@@ -14,11 +14,12 @@
 
 {% if chosen %}
 <h2>{{ chosen.model_id }}, version {{ chosen.version }}</h2>
-{% if unread %}<div class="flag">{{ unread }}. Without the report and the file nobody can conclude.</div>
+{% if unread %}<div class="flag">{{ unread }}.{% if chosen.status == 'SUBMITTED' %} Without the report and the file nobody can conclude.{% endif %}</div>
 {% elif submission and not same_file %}<div class="flag"><b>The file in MLflow is not the one that was submitted.</b> Submitted: <span class="mono">{{ chosen.artifact_sha256 }}</span>. Now: <span class="mono">{{ submission.model_sha256 }}</span>. Nobody can conclude on it.</div>
 {% elif submission %}<div class="card"><span class="ok">The file in MLflow is the one that was submitted.</span>
   <div class="muted">Its hash was taken again for this page: <span class="mono">{{ submission.model_sha256 }}</span></div></div>{% endif %}
-{% if chosen.report_uri %}<div class="card">{{ chosen.validator }} concluded on {{ chosen.validated_at }}. The reason is kept in <span class="mono">{{ chosen.report_uri }}</span></div>{% endif %}
+{% if chosen.report_uri %}<div class="card"><b>{{ chosen.validator }}</b> concluded on {{ chosen.validated_at }}{% if concluded %}: <b>{{ concluded.decision }}</b><p>{{ concluded.reason }}</p>{% else %}.{% endif %}
+  <div class="muted">Kept with the report that was judged in <span class="mono">{{ chosen.report_uri }}</span></div></div>{% endif %}
 
 {% if submission %}
 <h2>What the developer says</h2>
@@ -37,6 +38,6 @@
   </form>
 </fieldset>
 {% elif can_conclude and own %}<div class="flag">You are the developer of this version. Another validator must conclude.</div>
-{% elif not can_conclude and chosen.status == 'SUBMITTED' %}<p class="muted">A member of grp_validator who is not in grp_admin concludes.</p>{% endif %}
+{% elif not can_conclude and chosen.status == 'SUBMITTED' %}<p class="muted">A member of grp_validator concludes, who is neither an administrator, an auditor nor the MLRO.</p>{% endif %}
 {% endif %}
 {% endblock %}
