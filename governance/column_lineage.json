@@ -419,7 +419,7 @@
    "rule_id": {},
    "rule_version": {},
    "variant": {},
-   "observed_value": {"aml_ibm.features.account_counterparty.direction": ["CONDITIONAL"], "aml_ibm.silver.transaction.amount_base": ["AGGREGATION"]},
+   "observed_value": {"aml_ibm.features.account_counterparty.direction": ["CONDITIONAL"], "aml_ibm.silver.transaction.amount_base": ["AGGREGATION"], "aml_ibm.silver.transaction.from_account_key": ["AGGREGATION"], "aml_ibm.silver.transaction.to_account_key": ["AGGREGATION"]},
    "threshold": {},
    "txn_ids": {"aml_ibm.silver.transaction.txn_id": ["AGGREGATION", "CONDITIONAL"]},
    "is_shadow": {},
@@ -428,7 +428,7 @@
    "loaded_at": {},
    "schema_version": {}
   },
-  "rows": {"aml_ibm.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["FILTER", "JOIN"], "aml_ibm.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.bank.bank_category": ["FILTER"], "aml_ibm.silver.bank.bank_id": ["JOIN"], "aml_ibm.silver.bank.variant": ["JOIN"], "aml_ibm.silver.transaction.amount_base": ["FILTER"], "aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_bank": ["JOIN"], "aml_ibm.silver.transaction.payment_type": ["FILTER"], "aml_ibm.silver.transaction.source_partition": ["JOIN"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.to_bank": ["JOIN"], "aml_ibm.silver.transaction.txn_ts": ["FILTER"]}
+  "rows": {"aml_ibm.features.account_counterparty.account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.features.account_counterparty.cpty_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.features.account_counterparty.direction": ["FILTER", "JOIN"], "aml_ibm.features.account_counterparty.first_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.bank.bank_category": ["FILTER"], "aml_ibm.silver.bank.bank_id": ["JOIN"], "aml_ibm.silver.bank.variant": ["JOIN"], "aml_ibm.silver.transaction.amount_base": ["FILTER"], "aml_ibm.silver.transaction.business_date": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.from_bank": ["JOIN"], "aml_ibm.silver.transaction.payment_type": ["FILTER"], "aml_ibm.silver.transaction.source_partition": ["JOIN"], "aml_ibm.silver.transaction.to_account_key": ["FILTER", "GROUP_BY", "JOIN"], "aml_ibm.silver.transaction.to_bank": ["JOIN"], "aml_ibm.silver.transaction.txn_ts": ["FILTER"]}
  },
  "aml_ibm.gold.rule_performance": {
   "inputs": ["aml_ibm.features.account_daily_agg", "aml_ibm.gold.alert_raw", "aml_ibm.silver.transaction", "aml_labels.ibm.account_label_daily", "aml_labels.ibm.txn_label"],
