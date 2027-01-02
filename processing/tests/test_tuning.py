@@ -56,9 +56,17 @@ def test_a_rule_can_have_several_grids(tmp_path):
 
 
 def test_the_repository_keeps_what_runs_and_chooses_other_rules_beside_it(tmp_path):
-    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R2", "R6", "R7"}
+    assert REPOSITORY.keep_in_use and {s.rule_id for s in REPOSITORY.sets if (s.rule_id, s.version) not in REPOSITORY.in_use} == {"R6", "R7"}
     with pytest.raises(R.RuleError, match="true or false"):
         T.load_plan(changed(tmp_path, keep_in_use="yes"))
+
+
+def test_what_a_person_agreed_to_is_suggested_and_nothing_else(tmp_path):
+    """The owner chose from the price list: R2 as it runs, R6 and R7, and R3 no more."""
+    assert {rule_id for rule_id, _ in REPOSITORY.agreed} == {"R2", "R6", "R7"} and REPOSITORY.agreed - REPOSITORY.in_use == {(s.rule_id, s.version) for s in REPOSITORY.sets if s.rule_id in ("R6", "R7")}
+    assert T.chosen(REPOSITORY, {}, {H: 1, L: 1}) == REPOSITORY.agreed
+    with pytest.raises(R.RuleError, match="not tried"):
+        T.load_plan(changed(tmp_path, agreed={"R6": {"window_days": 7, "min_new_counterparties": 3, "min_amount": 5000}}))
 
 
 def test_the_price_list_has_the_cheapest_way_to_each_share_and_no_limit():
