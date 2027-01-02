@@ -4,7 +4,7 @@
 # again to exactly: LOGIN, that password, no SUPERUSER/CREATEDB/CREATEROLE, CONNECTION LIMIT $WORK/<name>.limit. PUBLIC loses
 # every right on the database. Connection: PGHOST, PGUSER (the superuser), PGPASSWORD. CI runs it twice against a real Postgres.
 # Optional files (fetch_passwords.py writes them; missing means the default): <name>.database "no" makes a login role only;
-# <name>.member_of and <name>.connect are comma lists of roles to join and of databases to CONNECT to (one that does not exist yet
+# <name>.member_of and <name>.connect are comma lists of roles to join (a role_* that is no longer listed is left) and of databases to CONNECT to (one that does not exist yet
 # is skipped, the next run grants it); <name>.read_only "on" and <name>.timeout (10s) are set on the role, or reset.
 # Before the names, because a login can be a member of a role that they make: each <database>.<schema>.sql beside this script, run as the
 # superuser in one transaction, in a database that is owned by a role of its name without a login. They too do nothing the second time.
@@ -37,6 +37,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name')
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'name') WHERE :'database' = 'yes' \gexec
 SELECT format('GRANT %I TO %I', r, :'name') FROM unnest(string_to_array(:'memberof', ',')) AS r
   WHERE r <> '' AND NOT pg_has_role(:'name', r, 'member') \gexec
+SELECT format('REVOKE %I FROM %I', r.rolname, :'name') FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles l ON l.oid = m.member
+  WHERE l.rolname = :'name' AND r.rolname LIKE 'role\_%' AND r.rolname <> ALL (string_to_array(:'memberof', ',')) \gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', d, :'name') FROM unnest(string_to_array(:'connect', ',')) AS d
   WHERE d <> '' AND EXISTS (SELECT FROM pg_database WHERE datname = d) \gexec
 SELECT format('ALTER ROLE %I SET default_transaction_read_only = on', :'name') WHERE :'readonly' = 'on' \gexec

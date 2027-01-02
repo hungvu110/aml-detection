@@ -12,15 +12,20 @@ import pytest
 FILES = Path(__file__).resolve().parents[1] / "files"
 SHA, OTHER, REPORT = "a" * 64, "b" * 64, "s3://aml-evidence/model/report.md"
 
-pytestmark = pytest.mark.skipif(not os.environ.get("PGHOST") or not shutil.which("psql"), reason="needs a Postgres (PGHOST) and psql")
+# in CI a missing Postgres is an error and not a reason to say nothing
+pytestmark = pytest.mark.skipif(not os.environ.get("CI") and (not os.environ.get("PGHOST") or not shutil.which("psql")), reason="needs a Postgres (PGHOST) and psql")
 
 
 def psql(sql, database="aml_ops"):
     return subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", database, "-c", sql], capture_output=True, text=True)
 
 
-def provision(work):
-    (work / "names").write_text("")
+def provision(work, **logins):
+    """`logins`: name -> the roles that it may take."""
+    (work / "names").write_text("".join(f"{name}\n" for name in logins))
+    for name, roles in logins.items():
+        for what, value in {"password": "x" * 20, "limit": "2", "database": "no", "member_of": roles}.items():
+            (work / f"{name}.{what}").write_text(value)
     return subprocess.run(["sh", str(FILES / "provision.sh")], env={**os.environ, "WORK": str(work)}, capture_output=True, text=True)
 
 
@@ -118,6 +123,7 @@ def test_g8_one_version_is_active_and_the_one_before_can_come_back(model):
     until(model, "ACTIVE")
     until(model, "ACTIVE", version=2)
     assert (state(model)[0], state(model, 2)[0]) == ("RETIRED", "ACTIVE")
+    assert "one_active_per_model" in psql(f"UPDATE model_gov.model_version SET status = 'ACTIVE' WHERE model_id = '{model}'").stderr          # not even by hand
     assert refused(move(model, "mlops", "svc-mlops", "ACTIVE")) and move(model, "mlops", "svc-mlops", "ACTIVE", sha=SHA)[0]
     assert (state(model)[0], state(model, 2)[0]) == ("ACTIVE", "RETIRED") and state(model)[2] == "validator1"
 
@@ -141,10 +147,23 @@ def test_a_draft_is_made_by_a_developer_who_says_who_they_are_and_nobody_else_su
 def test_a_login_acts_only_in_a_role_that_it_took_and_may_take(model):
     """A member of a role has its rights at once. The functions ask which role was taken, so that a login that has two says which."""
     psql("DROP ROLE IF EXISTS t_login; CREATE ROLE t_login NOLOGIN IN ROLE role_developer, role_mlops")
+    until(model, "DRAFT")
     nothing_taken = psql(f"SET SESSION AUTHORIZATION t_login; SET app.user_id = 'x'; SELECT model_gov.draft('{model}')")
+    nor_submits = psql(f"SET SESSION AUTHORIZATION t_login; SET app.user_id = 'analyst1'; SELECT model_gov.transition('{model}', 1, 'SUBMITTED', '{SHA}')")
     other_side = psql("SET SESSION AUTHORIZATION t_login; SET ROLE role_validator")
     psql("DROP ROLE t_login")
     assert nothing_taken.returncode != 0 and "only role_developer" in nothing_taken.stderr and "permission denied" in other_side.stderr
+    assert "not allowed for role none" in nor_submits.stderr
+
+
+def test_a_login_that_changes_sides_leaves_the_first(tmp_path):
+    def roles():
+        return psql("SELECT string_agg(r.rolname, ',' ORDER BY 1) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = 't_person'::regrole").stdout.strip()
+    try:
+        assert provision(tmp_path, t_person="role_developer,pg_monitor").returncode == 0 and roles() == "pg_monitor,role_developer"
+        assert provision(tmp_path, t_person="role_validator").returncode == 0 and roles() == "pg_monitor,role_validator"
+    finally:
+        psql("DROP ROLE IF EXISTS t_person")
 
 
 def test_the_second_run_of_the_job_changes_nothing_and_strangers_stay_out(model, tmp_path):

@@ -1,10 +1,12 @@
 -- Document 07, section 4: the states of a model version, and the one function that may change them. In the database `aml_ops`, the operational store of document 03.
 -- The provisioner Job runs this file after every sync, as the superuser and in one transaction, so every statement must do nothing the second time. A table that
--- exists is not changed by editing its CREATE: add an ALTER TABLE ... IF NOT EXISTS below it.
+-- exists is not changed by editing its CREATE: add an ALTER TABLE ... IF NOT EXISTS below it. A function with other parameters is a second function: DROP the old one
+-- here. So is a view with other columns, and a right that goes away needs its REVOKE.
 --
 -- Nobody signs in as one of these roles. A login is a member of the roles it may take, and a session says which one and for whom:
 --   SET ROLE role_developer; SET app.user_id = 'analyst1';
 -- Who the person is, is the word of the login. What holds is that the login of one side is never a member of the role of the other (document 07, section 4).
+SET LOCAL lock_timeout = '10s';          -- a session that holds the table makes this run fail and be tried again, and not everybody behind it wait
 SELECT format('CREATE ROLE %I NOLOGIN', r) FROM unnest(ARRAY['role_developer', 'role_validator', 'role_mlops', 'role_auditor']) AS r
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = r) \gexec
 GRANT CONNECT ON DATABASE aml_ops TO role_developer, role_validator, role_mlops, role_auditor;
@@ -27,9 +29,9 @@ CREATE TABLE IF NOT EXISTS model_gov.model_version (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_model ON model_gov.model_version (model_id) WHERE status = 'ACTIVE';
 
-ALTER TABLE model_gov.model_version ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS see_all ON model_gov.model_version;
-CREATE POLICY see_all ON model_gov.model_version FOR SELECT USING (true);
+SELECT 'ALTER TABLE model_gov.model_version ENABLE ROW LEVEL SECURITY' FROM pg_class WHERE oid = 'model_gov.model_version'::regclass AND NOT relrowsecurity \gexec
+SELECT 'CREATE POLICY see_all ON model_gov.model_version FOR SELECT USING (true)'
+  WHERE NOT EXISTS (SELECT FROM pg_policies WHERE schemaname = 'model_gov' AND tablename = 'model_version' AND policyname = 'see_all') \gexec
 
 -- Flag only, never block: an ACTIVE version validated more than 12 months ago shows up in this view.
 CREATE OR REPLACE VIEW model_gov.v_revalidation_overdue AS
@@ -63,7 +65,7 @@ AS $$
 DECLARE
     v model_version%ROWTYPE;
     a text := current_setting('app.user_id');
-    r text := replace(current_setting('role'), 'role_', '');
+    r text := current_setting('role');
 BEGIN
     IF a = '' THEN RAISE EXCEPTION 'app.user_id is empty: nobody would have made this change'; END IF;
     SELECT * INTO v FROM model_version WHERE model_id = p_model AND version = p_version FOR UPDATE;
@@ -71,12 +73,12 @@ BEGIN
 
     -- IS NOT TRUE and not NOT: a comparison with a missing hash is NULL, and NOT NULL would let it pass
     IF (
-        (r = 'developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
-        (r = 'validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED', 'REJECTED')
+        (r = 'role_developer' AND v.status = 'DRAFT'     AND p_to = 'SUBMITTED' AND a = v.developer AND p_sha IS NOT NULL) OR
+        (r = 'role_validator' AND v.status = 'SUBMITTED' AND p_to IN ('VALIDATED', 'REJECTED')
                          AND a <> v.developer AND p_report IS NOT NULL) OR
-        (r = 'mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
-        (r = 'mlops'     AND v.status = 'RETIRED'   AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR  -- rollback
-        (r = 'mlops'     AND v.status = 'ACTIVE'    AND p_to = 'RETIRED')
+        (r = 'role_mlops'     AND v.status = 'VALIDATED' AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR
+        (r = 'role_mlops'     AND v.status = 'RETIRED'   AND p_to = 'ACTIVE'  AND p_sha = v.artifact_sha256) OR  -- rollback
+        (r = 'role_mlops'     AND v.status = 'ACTIVE'    AND p_to = 'RETIRED')
     ) IS NOT TRUE THEN
         RAISE EXCEPTION 'transition % -> % not allowed for role % (actor %)', v.status, p_to, r, a;
     END IF;

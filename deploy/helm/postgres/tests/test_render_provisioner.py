@@ -32,3 +32,17 @@ def test_the_job_reads_that_list(docs):
     pod = docs[("Job", "postgres-provisioner")]["spec"]["template"]["spec"]
     [provision] = [e for c in [*pod.get("initContainers", []), *pod["containers"]] for e in c["env"] if e["name"] == "PROVISION"]
     assert provision["valueFrom"] == {"configMapKeyRef": {"name": "postgres-provisioner", "key": "provision.json"}}
+
+
+def test_the_job_gets_every_file_of_the_chart_as_it_is(docs):
+    """A schema that is not in the ConfigMap would be left out without an error: the script runs what it finds."""
+    files = {f.name: f.read_text().strip() for f in (ROOT / "deploy/helm/postgres/files").iterdir() if f.suffix in (".sql", ".sh", ".py")}
+    data = docs[("ConfigMap", "postgres-provisioner")]["data"]
+    assert "aml_ops.model_gov.sql" in files and {name: data.get(name, "").strip() for name in files} == files
+
+
+def test_no_login_is_on_both_sides_of_the_approval_of_a_model():
+    """Document 07: the login says who the person is, so one that may build and validate would approve its own model."""
+    for entry in yaml.safe_load(VALUES.read_text())["provision"]:
+        roles = set(entry.get("memberOf", []))
+        assert "role_validator" not in roles or not roles & {"role_developer", "role_mlops"}, entry["name"]
