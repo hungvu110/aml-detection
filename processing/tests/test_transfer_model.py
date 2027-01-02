@@ -168,16 +168,38 @@ def test_without_laundering_or_with_a_day_missing_there_is_no_answer(spark, made
 
 
 def test_what_was_fixed_looks_at_the_holdout(spark, made):
-    """The holdout is 3 and 4 September. The model learns until the 2nd. Case `late` begins on the 3rd: nobody held it back, and the model knows nothing of it."""
+    """The holdout is 3 and 4 September. The model learns until the 2nd. Case `late1` begins on the 3rd: nobody held it back, and the model knows nothing of it. The
+    other cases that were not held back go on in the holdout, and it is not judged by them."""
     features, labels, _ = made
-    late = labels.where(f"pattern_id = '{H}|3' AND business_date >= DATE'2022-09-03'").select("txn_id")
-    relabelled = labels.join(late.withColumn("is_late", F.lit(True)), "txn_id", "left").withColumn("pattern_id", F.when(F.col("is_late"), f"{H}|late").otherwise(F.col("pattern_id"))).drop("is_late")
+    late = labels.where(f"pattern_id = '{H}|1' AND business_date >= DATE'2022-09-03'").select("txn_id")
+    relabelled = labels.join(late.withColumn("is_late", F.lit(True)), "txn_id", "left").withColumn("pattern_id", F.when(F.col("is_late"), f"{H}|late1").otherwise(F.col("pattern_id"))).drop("is_late")
     log = Heard()
     code, said, _ = run_job(spark, made, "confirm", log=log, **{J.tables()["txn_label"]: relabelled})
     share, step = said["last look"]
     assert code == 0 and said["passes"] is True and share == 1.0 and (step.transfers_per_day, step.right) == (40, 1.0)
-    kept_back = held(spark, [f"{H}|{n}" for n in range(20) if n != 3])
-    assert f"held_cases_hi_large={len(kept_back) + 1}" in log.text and "passes=True" in log.text and "late" not in log.text and "ibm|" not in log.text
+    assert not held(spark, [f"{H}|1", f"{H}|late1"])
+    kept_back = {v: len(held(spark, [f"{v}|{n}" for n in range(20)])) for v in (H, L)}
+    assert f"cases_hi_large={kept_back[H] + 1} cases_li_large={kept_back[L]}\n" in log.text
+    assert "passes=True" in log.text and "late1" not in log.text and "ibm|" not in log.text
+
+
+@pytest.mark.parametrize("change, passes", [({}, True), ({"least_cases": 0.61}, False), ({"least_right": 0.76}, False), ({"beside": ()}, False)])
+def test_the_answer_counts_the_cases_of_both_data_sets_with_the_rule_beside_it(change, passes):
+    """Four cases of HI-Large and one of LI-Large. The model finds two, R2 a third, R3 the others: 3 of 5, and not the mean of 3/4 and 0. Three of four transfers are right."""
+    one, two = SETUP.holdout.first, SETUP.holdout.last
+    best = {one: [M.Scored(H, "a", True, "c1", False), M.Scored(L, "b", False, None, False)], two: [M.Scored(H, "a", True, "c2", False), M.Scored(H, "c", True, "c2", False)]}
+    raised, hit = {("R2", "x", one), ("R3", "y", one)}, {("R2", H, "c3"), ("R3", H, "c4"), ("R3", L, "d1")}
+    final = dataclasses.replace(SETUP.final, transfers_per_day=2, least_cases=0.6, least_right=0.75)
+    final, said, log = dataclasses.replace(final, **change), {}, Heard()
+    setup = M.for_the_holdout(dataclasses.replace(SETUP, final=final))
+    assert J._last_look(log, final, setup, best, raised, hit, {H: {"c1", "c2", "c3", "c4"}, L: {"d1"}}, 2, said) == 0
+    assert said["passes"] is passes and said["last look"][0] == (0.6 if final.beside else 0.4) and said["last look"][1].right == 0.75
+    assert log.text.index("the answer") < log.text.index("rules alone: rules=R2 + R3 alerts_per_day=1 both=0.600") < log.text.index("with the model")
+
+
+def test_a_rule_that_is_not_in_use_cannot_stand_beside_the_model(spark, made):
+    gone = dataclasses.replace(SETUP, final=dataclasses.replace(SETUP.final, beside=("R2", "R6")))
+    assert run_job(spark, made, "confirm", gone) == (1, {}, [])
 
 
 def test_it_does_not_pass_when_too_few_are_right_and_it_does_not_look_twice(spark, made):
@@ -188,7 +210,7 @@ def test_it_does_not_pass_when_too_few_are_right_and_it_does_not_look_twice(spar
     assert run_job(spark, made, "confirm", looked) == (1, {}, [])
 
 
-def test_the_trial_reads_no_label_of_the_holdout(spark, made):
+def test_the_trial_uses_no_label_of_the_holdout(spark, made):
     """With wrong labels on those days the trial says the same."""
     features, labels, _ = made
     wrong = labels.unionByName(features.where("business_date >= DATE'2022-09-03' AND txn_id LIKE '%o%'").select("txn_id", "business_date", F.lit(True).alias("is_sar"), F.lit(f"{H}|1").alias("pattern_id")))

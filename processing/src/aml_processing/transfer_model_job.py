@@ -61,6 +61,8 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
             return _stop(log, f"the holdout was looked at on {final.looked_at}: a second look would choose the model with it")
         setup = M.for_the_holdout(setup)
     rules = [r for r in rules or R.load_rules("IBM") if r.params.get("ach_only") and not r.is_shadow]
+    if is_last_look and (gone := set(final.beside) - {r.rule_id for r in rules}):
+        return _stop(log, f"{', '.join(sorted(gone))} should stand beside the model and is not a rule in use: the answer would be that of another set")
     days, first, last = setup.validation.days, setup.validation.first, setup.validation.last
     history_from = first - timedelta(days=R.lookback_days(rules))
 
@@ -132,14 +134,14 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
         held = cases["held"]
         if not all(held.values()):
             return _stop(log, "a data set has no held case in the days that are judged: its recall would be a guess")
+        if is_last_look:
+            return _last_look(log, final, setup, kept["model"], raised, hit, held, days, said)
         everything, unseen, stranger, variant_of, day_of = (np.concatenate(part) for part in (truth, learnt, strangers, where, when))
         unseen, score = ~unseen, np.concatenate(scores["model"])
         log.info("scored", transfers=len(everything), laundering=int(everything.sum()), share=f"{everything.mean():.5f}", average_precision=f"{M.average_precision(everything, score):.3f}",
                  average_precision_unseen=f"{M.average_precision(everything[unseen], score[unseen]):.3f}",
                  **{f"held_cases_{v}".replace("-", "_").lower(): len(held[v]) for v in setup.variants})
 
-        if is_last_look:
-            return _last_look(log, final, setup, kept["model"], raised, hit, held, days, said)
         log.section("5/5 the price of recall")
         in_use = sorted({rule.rule_id for rule in rules})
         for beside in dict.fromkeys([(), *[(rule_id,) for rule_id in in_use], tuple(in_use)]):          # no rule, each of them, and all
@@ -175,12 +177,12 @@ def run(spark, mode: str, run_id: str, read=None, setup: M.Setup | None = None, 
 
 
 def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set, hit: set, held: dict[str, set], days: int, said: dict) -> int:
-    """The answer of the holdout: what was fixed before, beside the rules in use today, and whether it passes."""
-    log.section("5/5 the last look")
-    n_cases = {v: len(cases) for v, cases in held.items()}
+    """The answer of the holdout: what was fixed before, beside the rules in use today, and whether it passes. The answer is logged first: a job that dies after
+    it has said a part of the holdout would leave a look without an answer."""
+    n_cases = sum(len(cases) for cases in held.values())
 
     def together(shares: dict[str, float]) -> float:
-        return sum(shares[v] * n for v, n in n_cases.items()) / sum(n_cases.values())
+        return sum(round(shares[v] * len(cases)) for v, cases in held.items()) / n_cases             # whole cases: a share that is exactly enough stays enough
 
     def of(beside: tuple[str, ...]) -> tuple[set, dict[str, set]]:
         return {(account, day) for rule_id, account, day in raised if rule_id in beside}, {v: {case for rule_id, variant, case in hit if rule_id in beside and variant == v} for v in setup.variants}
@@ -188,18 +190,20 @@ def _last_look(log: Log, final: M.Final, setup: M.Setup, best: dict, raised: set
     in_use = tuple(sorted({rule_id for rule_id, *_ in raised}))
     accounts, cases = of(in_use)
     rules_alone = {v: len(cases[v] & held[v]) / len(held[v]) for v in setup.variants}
+    found = {beside: (len(of(beside)[0]), M.steps(best, *of(beside), held, setup)[0]) for beside in dict.fromkeys([(), final.beside])}
+    step = found[final.beside][1]
+    share = together(step.recall)
+    said["passes"], said["last look"] = share >= final.least_cases and step.right >= final.least_right, (share, step)
+
+    log.section("5/5 the last look")
+    log.info("the answer", passes=said["passes"], cases=f"{share:.3f}", least_cases=final.least_cases, right=f"{step.right:.3f}", least_right=final.least_right)
+    log.info("judged by the cases it learnt nothing from", **{f"cases_{v}".replace("-", "_").lower(): len(cases) for v, cases in held.items()})
     log.info("rules alone", rules=" + ".join(in_use), alerts_per_day=f"{len(accounts) / days:.0f}", both=f"{together(rules_alone):.3f}", **_named(rules_alone))
+    for beside, (n_alerts, one) in found.items():
+        log.info("with the model", rules=" + ".join(beside) or "no rule", transfers_per_day=one.transfers_per_day, alerts_per_day=f"{n_alerts / days + one.new_alerts_per_day:.0f}",
+                 right_transfers=f"{one.right:.3f}", right_unseen=f"{one.right_unseen:.3f}", both=f"{together(one.recall):.3f}", **_named(one.recall))
     for v, (looked_at, right) in M.right_by_variant(best, final.transfers_per_day).items():
         log.info("transfers looked at", variant=v, per_day=f"{looked_at / days:.0f}", right=f"{right:.3f}")
-    for beside in dict.fromkeys([(), final.beside]):
-        accounts, cases = of(beside)
-        [step] = M.steps(best, accounts, cases, held, setup)
-        share = together(step.recall)
-        log.info("with the model", rules=" + ".join(beside) or "no rule", transfers_per_day=step.transfers_per_day, alerts_per_day=f"{len(accounts) / days + step.new_alerts_per_day:.0f}",
-                 right_transfers=f"{step.right:.3f}", right_unseen=f"{step.right_unseen:.3f}", both=f"{share:.3f}", **_named(step.recall))
-    said["passes"] = share >= final.least_cases and step.right >= final.least_right
-    said["last look"] = (share, step)
-    log.info("the answer", passes=said["passes"], cases=f"{share:.3f}", least_cases=final.least_cases, right=f"{step.right:.3f}", least_right=final.least_right)
     log.section("result: finished")
     return 0
 
