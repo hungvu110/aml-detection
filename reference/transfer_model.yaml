@@ -26,7 +26,8 @@ splits:
   - { HI-Large: 500, LI-Large: 1000 }
 # The same trial with something changed can be asked for here: `name: { drop: [...], learn_from: [...], rounds: n, settings: {...} }`. Asked on 2 January 2027 (pull request
 # 168): without hour and weekday 97.5 and 85.7 percent of the cases, a smaller model 96.9 and 83.8, a larger one 97.2 and 85.2, learnt from HI-Large alone 97.4 and 82.7,
-# from LI-Large alone 80.1 and 85.0; the model itself 97.8 and 85.9.
+# from LI-Large alone 80.1 and 85.0; the model itself, which had the hour and the weekday then, 97.8 and 85.9. Since then the trial leaves out what `final` drops, and so does
+# each check.
 checks: {}
 settings: { learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 200, feature_fraction: 0.8, bagging_fraction: 0.8, bagging_freq: 1, lambda_l2: 1.0 }
 # What is looked at on the holdout, once, and when it passes. Written and agreed to by the owner on 2 January 2027, before the look. The trial of `validation` (pull
