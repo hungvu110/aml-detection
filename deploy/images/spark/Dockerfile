@@ -53,9 +53,10 @@ USER root
 COPY --from=build /out/ /opt/spark/jars/
 # The quality gate (doc 08 s8): Great Expectations runs on the Spark of this image (checked on 17 Dec 2026: six expectations on a DataFrame).
 # pyspark is not installed by pip: the one of Spark is used.
+# lightgbm and pyarrow: the model that scores the transfers of IBM is trained in the driver, on rows that Arrow brings there.
 # rapidfuzz: the name comparison of UC2 (libs/common); 3.14.5 is the last version for the Python 3.10 of this image.
-RUN pip install --no-cache-dir great_expectations==1.25.0 "pyyaml>=6" rapidfuzz==3.14.5
-COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py deploy/images/spark/bronze_to_silver_static.py deploy/images/spark/bronze_to_silver_transaction.py deploy/images/spark/bronze_to_labels_static.py deploy/images/spark/silver_to_daily.py deploy/images/spark/silver_to_features.py deploy/images/spark/silver_to_transfer_features.py deploy/images/spark/score_customers.py deploy/images/spark/detect_rules.py deploy/images/spark/detect_graph.py deploy/images/spark/load_watchlist.py deploy/images/spark/screen_names.py deploy/images/spark/measure.py deploy/images/spark/try_thresholds.py deploy/images/spark/maintain_tables.py /opt/aml/
+RUN pip install --no-cache-dir great_expectations==1.25.0 "pyyaml>=6" rapidfuzz==3.14.5 lightgbm==4.6.0 pyarrow==18.1.0 && python3 -c "import lightgbm, pyarrow, pandas"      # lightgbm needs libgomp of the system: a build without it must fail here
+COPY deploy/images/spark/uc_smoke.py deploy/images/spark/landing_to_bronze.py deploy/images/spark/bronze_to_silver_static.py deploy/images/spark/bronze_to_silver_transaction.py deploy/images/spark/bronze_to_labels_static.py deploy/images/spark/silver_to_daily.py deploy/images/spark/silver_to_features.py deploy/images/spark/silver_to_transfer_features.py deploy/images/spark/score_customers.py deploy/images/spark/detect_rules.py deploy/images/spark/detect_graph.py deploy/images/spark/load_watchlist.py deploy/images/spark/screen_names.py deploy/images/spark/measure.py deploy/images/spark/try_thresholds.py deploy/images/spark/train_transfer_model.py deploy/images/spark/maintain_tables.py /opt/aml/
 # our own packages, one folder each (no pip in this image): the jobs of ingestion/ and processing/, and the quality gate of governance/
 COPY ingestion/src/aml_ingestion /opt/aml/lib/aml_ingestion
 COPY governance/src/aml_governance /opt/aml/lib/aml_governance

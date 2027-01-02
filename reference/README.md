@@ -50,3 +50,7 @@ only before the results are read; a changed file is another experiment.
 ## threshold_grid_ibm.yaml
 
 The same for the rules on IBM, read by `try_thresholds_ibm`: the sets, the days, the limit of alerts a day, and the part of the accounts that is tried. How the sets are chosen is written in the file.
+
+## transfer_model.yaml
+
+The model that scores each ACH transfer of IBM: the days it learns from and is judged on, the part of the cases that is held back from it, and its settings. Read by `train_transfer_model`.
